@@ -62,6 +62,21 @@ class AuthConfig
         return static::ensureSubclass(Config::get('haztakki-auth.models.recognised_device'), RecognisedDevice::class, 'models.recognised_device');
     }
 
+    /**
+     * Which identifier the package shows outside the app: "id", "uuid" or
+     * "sqid". The numeric key is always the internal key.
+     */
+    public static function identifier(): string
+    {
+        $identifier = static::string('identifier');
+
+        if (! in_array($identifier, ['id', 'uuid', 'sqid'], true)) {
+            throw new LogicException('[haztakki-auth.identifier] must be "id", "uuid" or "sqid".');
+        }
+
+        return $identifier;
+    }
+
     public static function table(string $name): string
     {
         return static::string('tables.' . $name);

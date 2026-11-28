@@ -23,7 +23,7 @@ class AuthEmailService
     public function verificationUrl(User $notifiable): string
     {
         return URL::temporarySignedRoute(AuthConfig::routeName('verify_email'), $this->verificationExpiresAt(), [
-            'sqid' => $notifiable->sqid,
+            'user' => $notifiable->identifier(),
             'hash' => sha1($notifiable->getEmailForVerification()),
         ]);
     }

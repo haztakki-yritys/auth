@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Http\Controllers;
 
 use Haztakki\Auth\AuthConfig;
-use Haztakki\Auth\Http\Controllers\Concerns\FindsUserBySqid;
+use Haztakki\Auth\Http\Controllers\Concerns\FindsUserByIdentifier;
 use Haztakki\Auth\Services\ProfileService;
 use Haztakki\Auth\Services\SignInService;
 use Illuminate\Http\RedirectResponse;
@@ -18,11 +18,11 @@ use Illuminate\Support\Facades\Redirect;
  * Undoes an email change from the signed link sent to the old address. Route
  * it as POST, with a GET page at the same URL showing a button, so a mail
  * scanner opening the link changes nothing. The route takes the user's
- * sqid as {user}, and the signature is checked here.
+ * identifier as {user}, and the signature is checked here.
  */
 class UndoEmailChangeController
 {
-    use FindsUserBySqid;
+    use FindsUserByIdentifier;
 
     public function __invoke(Request $request, string $user, ProfileService $profileService, SignInService $signInService): RedirectResponse
     {

@@ -52,7 +52,7 @@ abstract class TestCase extends BaseTestCase
             'security.edit' => '/account/security',
             'password.request' => '/forgot-password',
             'password.reset' => '/reset-password/{token}',
-            'verification.verify' => '/email/verify/{sqid}/{hash}',
+            'verification.verify' => '/email/verify/{user}/{hash}',
             'email.change.confirm' => '/email/change/{user}',
             'email.change.undo' => '/email/undo/{user}',
         ] as $name => $uri) {

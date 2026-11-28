@@ -33,7 +33,7 @@ class ConfirmEmailChange extends QueuedMailNotification
     protected function confirmationUrl(object $notifiable): string
     {
         return URL::temporarySignedRoute(AuthConfig::routeName('confirm_email_change'), Date::now()->addMinutes(AuthConfig::integer('email_changes.expire')), [
-            'user' => $notifiable instanceof User ? $notifiable->sqid : null,
+            'user' => $notifiable instanceof User ? $notifiable->identifier() : null,
             'email' => $this->email,
         ]);
     }

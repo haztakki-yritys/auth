@@ -17,7 +17,7 @@ use function Illuminate\Support\defer;
 
 class SessionsSignedOut implements ShouldBroadcastNow
 {
-    public function __construct(public string $userSqid) {}
+    public function __construct(public string $userIdentifier) {}
 
     /**
      * Asks the person's open browsers to check their session once the response
@@ -31,12 +31,12 @@ class SessionsSignedOut implements ShouldBroadcastNow
         }
 
         $event = App::make(static::class, [
-            'userSqid' => (string) $user->sqid,
+            'userIdentifier' => $user->identifier(),
         ]);
 
         defer(function () use ($event): void {
             static::deliver($event);
-        }, 'sessions-signed-out-' . $event->userSqid);
+        }, 'sessions-signed-out-' . $event->userIdentifier);
     }
 
     /**
@@ -45,7 +45,7 @@ class SessionsSignedOut implements ShouldBroadcastNow
     public function broadcastOn(): array
     {
         return [
-            new PrivateChannel(AuthConfig::string('broadcasting.channel') . '.' . $this->userSqid),
+            new PrivateChannel(AuthConfig::string('broadcasting.channel') . '.' . $this->userIdentifier),
         ];
     }
 

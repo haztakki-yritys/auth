@@ -141,7 +141,7 @@ Then list the signed-in devices and sign them out:
 
 ```php
 $devices->active($user);
-$security->signOutDevice($user, $sqid, $request->session()->getId());
+$security->signOutDevice($user, $device->identifier(), $request->session()->getId());
 $security->signOutOtherDevices($user, $request->session()->getId(), SignOutReason::SignedOut);
 ```
 
@@ -160,6 +160,16 @@ Each optional feature can be switched off in the config:
 ```
 
 A switched-off feature registers nothing, and its methods throw a `FeatureDisabledException`. Its tables and columns are still migrated, so you can switch it on later without a new migration.
+
+### Identifiers
+
+Users, signed-in devices and passkeys appear in links, routes and broadcast channels by the identifier you choose in the config: their `id`, `uuid` or `sqid`. The numeric key always stays the internal key.
+
+```php
+'identifier' => 'sqid',
+```
+
+Use `$model->identifier()` wherever you show one, and `User::findByIdentifier($value)` to look one up. A value that can't be an identifier finds nothing.
 
 ### Customising
 

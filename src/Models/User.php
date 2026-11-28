@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Models;
 
 use Haztakki\Auth\AuthConfig;
-use Haztakki\Auth\Models\Concerns\HasSqids;
+use Haztakki\Auth\Models\Concerns\HasConfiguredIdentifier;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -55,10 +55,10 @@ use Laravel\Passkeys\PasskeyAuthenticatable;
 ])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
+    use HasConfiguredIdentifier;
+
     /** @use HasFactory<Factory<static>> */
     use HasFactory;
-
-    use HasSqids;
     use Notifiable;
     use PasskeyAuthenticatable;
 
@@ -138,21 +138,5 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return Str::length($initials) > 1
             ? Str::substr($initials, 0, 1) . Str::substr($initials, -1)
             : $initials;
-    }
-
-    protected static function booted(): void
-    {
-        static::creating(function (User $user): void {
-            if (! $user->hasUuid()) {
-                $user->uuid = (string) Str::uuid();
-            }
-        });
-    }
-
-    protected function hasUuid(): bool
-    {
-        $uuid = $this->getAttribute('uuid');
-
-        return is_string($uuid) && $uuid !== '';
     }
 }

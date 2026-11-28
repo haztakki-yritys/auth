@@ -406,7 +406,7 @@ class ProfileService
     protected function undoEmailChangeUrl(User $user, string $oldEmail, string $newEmail): string
     {
         return URL::temporarySignedRoute(AuthConfig::routeName('undo_email_change'), Date::now()->addMinutes(AuthConfig::integer('email_changes.undo_expire')), [
-            'user' => $user->sqid,
+            'user' => $user->identifier(),
             'from' => $newEmail,
             'to' => $oldEmail,
         ]);

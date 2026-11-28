@@ -11,6 +11,7 @@ use Haztakki\Auth\Services\SignOutNoticeService;
 use Haztakki\Auth\Tests\Fixtures\User;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
@@ -48,7 +49,9 @@ test('a password change signs out other devices and leaves a notice for them', f
     Notification::assertSentTo($user, PasswordChanged::class);
 });
 
-test('a device is signed out by its sqid but never the current one', function () {
+test('a device is signed out by its identifier but never the current one', function (string $identifier) {
+    Config::set('haztakki-auth.identifier', $identifier);
+
     $user = User::factory()
         ->create();
 
@@ -62,14 +65,19 @@ test('a device is signed out by its sqid but never the current one', function ()
 
     $accountSecurityService = App::make(AccountSecurityService::class);
 
-    $accountSecurityService->signOutDevice($user, (string) $current->sqid, $current->session_id);
-    $accountSecurityService->signOutDevice($user, (string) $other->sqid, $current->session_id, 'Lost phone');
+    $accountSecurityService->signOutDevice($user, $current->identifier(), $current->session_id);
+    $accountSecurityService->signOutDevice($user, $other->identifier(), $current->session_id, 'Lost phone');
 
     expect(DeviceSession::query()->pluck('session_id')->all())->toBe([
         $current->session_id,
     ])
         ->and(App::make(SignOutNoticeService::class)->pullForSession($other->session_id)['note'] ?? null)->toBe('Lost phone');
-});
+})
+    ->with([
+        'id',
+        'uuid',
+        'sqid',
+    ]);
 
 test('signing out another device stops its remember me cookie signing it back in', function () {
     $user = User::factory()
@@ -82,7 +90,7 @@ test('signing out another device stops its remember me cookie signing it back in
         ->create();
     $oldToken = $user->remember_token;
 
-    App::make(AccountSecurityService::class)->signOutDevice($user, (string) $other->sqid, $current->session_id);
+    App::make(AccountSecurityService::class)->signOutDevice($user, $other->identifier(), $current->session_id);
 
     expect($user->fresh()?->remember_token)->not->toBe($oldToken);
 });

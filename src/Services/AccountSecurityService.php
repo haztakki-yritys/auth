@@ -55,11 +55,11 @@ class AccountSecurityService
         }
     }
 
-    public function signOutDevice(User $user, string $sqid, string $currentSessionId, ?string $note = null): void
+    public function signOutDevice(User $user, string $identifier, string $currentSessionId, ?string $note = null): void
     {
         Feature::DeviceSessions->ensureEnabled();
 
-        $device = $this->otherDevice($user, $sqid, $currentSessionId);
+        $device = $this->otherDevice($user, $identifier, $currentSessionId);
 
         if ($device instanceof DeviceSession) {
             $this->rotateRememberToken($user);
@@ -103,17 +103,12 @@ class AccountSecurityService
         return is_numeric($duration) ? (int) $duration : 576000;
     }
 
-    protected function otherDevice(User $user, string $sqid, string $currentSessionId): ?DeviceSession
+    protected function otherDevice(User $user, string $identifier, string $currentSessionId): ?DeviceSession
     {
-        $key = AuthConfig::deviceSessionModel()::keyFromSqid($sqid);
-
-        if ($key === null) {
-            return null;
-        }
-
         return $user->deviceSessions()
             ->where('session_id', '!=', $currentSessionId)
-            ->find($key);
+            ->whereIdentifier($identifier)
+            ->first();
     }
 
     protected function signOutSession(string $sessionId, SignOutReason $reason, ?string $note = null): void

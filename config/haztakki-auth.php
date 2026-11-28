@@ -84,6 +84,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Identifier
+    |--------------------------------------------------------------------------
+    |
+    | How users, signed-in devices and passkeys are shown outside the app,
+    | in links, routes and broadcast channels: "id", "uuid" or "sqid".
+    | The numeric key is always the internal key.
+    |
+    */
+
+    'identifier' => 'id',
+
+    /*
+    |--------------------------------------------------------------------------
     | Routes
     |--------------------------------------------------------------------------
     |

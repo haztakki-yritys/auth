@@ -6,7 +6,7 @@ namespace Haztakki\Auth\Models;
 
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Database\Factories\DeviceSessionFactory;
-use Haztakki\Auth\Models\Concerns\HasSqids;
+use Haztakki\Auth\Models\Concerns\HasConfiguredIdentifier;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * @property int $id
+ * @property string $uuid
  * @property int $user_id
  * @property string $session_id
  * @property string|null $ip_address
@@ -34,10 +35,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[WithoutTimestamps]
 class DeviceSession extends Model
 {
+    use HasConfiguredIdentifier;
+
     /** @use HasFactory<DeviceSessionFactory> */
     use HasFactory;
-
-    use HasSqids;
 
     /**
      * @return array<string, string>

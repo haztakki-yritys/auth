@@ -137,7 +137,7 @@ test('the email change link is refused without a valid signature, even on an uns
         ->name('email.change.confirm');
 
     $this->get(URL::route('email.change.confirm', [
-        'user' => $user->sqid,
+        'user' => $user->identifier(),
         'email' => 'new@example.com',
     ]))
         ->assertForbidden();
@@ -150,13 +150,13 @@ test('the verify email link is refused without a valid signature, even on an uns
         ->unverified()
         ->create();
 
-    Route::get('/email/verify/{sqid}/{hash}', VerifyEmailController::class)
+    Route::get('/email/verify/{user}/{hash}', VerifyEmailController::class)
         ->middleware('auth')
         ->name('verification.verify');
 
     $this->actingAs($user)
         ->get(URL::route('verification.verify', [
-            'sqid' => $user->sqid,
+            'user' => $user->identifier(),
             'hash' => sha1($user->email),
         ]))
         ->assertForbidden();

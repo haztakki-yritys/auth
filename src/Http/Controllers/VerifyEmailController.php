@@ -16,38 +16,39 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Redirect;
 
 /**
- * The signature is checked here too, so a route left without the "signed"
- * middleware is still safe.
+ * The route takes the user's identifier as {user} and the email hash as
+ * {hash}. The signature is checked here too, so a route left without
+ * the "signed" middleware is still safe.
  */
 class VerifyEmailController
 {
-    public function __invoke(Request $request, string $sqid, string $hash, #[CurrentUser] User $user, SignInRedirectService $signInRedirectService): RedirectResponse
+    public function __invoke(Request $request, string $user, string $hash, #[CurrentUser] User $account, SignInRedirectService $signInRedirectService): RedirectResponse
     {
         if (! $request->hasValidSignature()) {
             throw new InvalidSignatureException;
         }
 
-        $this->ensureLinkBelongsTo($user, $sqid, $hash);
+        $this->ensureLinkBelongsTo($account, $user, $hash);
 
-        if (! $user->hasVerifiedEmail()) {
-            $user->markEmailAsVerified();
+        if (! $account->hasVerifiedEmail()) {
+            $account->markEmailAsVerified();
 
-            Event::dispatch(new Verified($user));
+            Event::dispatch(new Verified($account));
         }
 
         return Redirect::to($signInRedirectService->home());
     }
 
-    protected function ensureLinkBelongsTo(User $user, string $sqid, string $hash): void
+    protected function ensureLinkBelongsTo(User $user, string $identifier, string $hash): void
     {
-        if (! $this->matchesUser($user, $sqid) || ! $this->matchesEmail($user, $hash)) {
+        if (! $this->matchesUser($user, $identifier) || ! $this->matchesEmail($user, $hash)) {
             throw new AuthorizationException;
         }
     }
 
-    protected function matchesUser(User $user, string $sqid): bool
+    protected function matchesUser(User $user, string $identifier): bool
     {
-        return hash_equals((string) $user->sqid, $sqid);
+        return hash_equals($user->identifier(), $identifier);
     }
 
     protected function matchesEmail(User $user, string $hash): bool

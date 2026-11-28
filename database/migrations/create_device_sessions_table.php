@@ -13,6 +13,7 @@ return new class extends Migration
     {
         Schema::create(AuthConfig::table('device_sessions'), function (Blueprint $table): void {
             $table->id();
+            $table->uuid('uuid')->unique();
             $table->foreignId('user_id')->constrained(AuthConfig::table('users'))->cascadeOnDelete();
             $table->string('session_id')->unique();
             $table->string('ip_address', 45)->nullable();

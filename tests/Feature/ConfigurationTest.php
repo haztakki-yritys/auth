@@ -94,13 +94,37 @@ test('a home class can send each person somewhere of their own', function () {
 
     $this->actingAs($user);
 
-    expect(App::make(SignInRedirectService::class)->home())->toBe('https://example.test/people/' . $user->sqid);
+    expect(App::make(SignInRedirectService::class)->home())->toBe('https://example.test/people/' . $user->identifier());
 });
 
 class PersonalHome implements Home
 {
     public function url(BaseUser $user): string
     {
-        return 'https://example.test/people/' . $user->sqid;
+        return 'https://example.test/people/' . $user->identifier();
     }
 }
+
+test('a user is found by the configured identifier and nothing else', function (string $identifier, string $other) {
+    Config::set('haztakki-auth.identifier', $identifier);
+
+    $user = User::factory()
+        ->create();
+
+    expect(User::findByIdentifier($user->identifier())?->is($user))->toBeTrue()
+        ->and(User::findByIdentifier((string) $user->getAttribute($other)))->toBeNull()
+        ->and(User::findByIdentifier('nonsense'))->toBeNull()
+        ->and(User::findByIdentifier(['not', 'a', 'value']))->toBeNull();
+})
+    ->with([
+        'id' => ['id', 'uuid'],
+        'uuid' => ['uuid', 'id'],
+        'sqid' => ['sqid', 'uuid'],
+    ]);
+
+test('an identifier other than id, uuid or sqid is refused', function () {
+    Config::set('haztakki-auth.identifier', 'email');
+
+    AuthConfig::identifier();
+})
+    ->throws(LogicException::class);
