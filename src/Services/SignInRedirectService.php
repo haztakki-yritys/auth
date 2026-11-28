@@ -1,0 +1,81 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Haztakki\Auth\Services;
+
+use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Contracts\Home;
+use Haztakki\Auth\Models\User;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Str;
+
+class SignInRedirectService
+{
+    public function __construct(protected Home $home) {}
+
+    public function home(): string
+    {
+        $user = Auth::user();
+
+        if (! $user instanceof User) {
+            return AuthConfig::route('login');
+        }
+
+        return $this->home->url($user);
+    }
+
+    public function destination(): string
+    {
+        $intended = Session::pull('url.intended');
+
+        if (is_string($intended) && $this->isInternal($intended)) {
+            return $intended;
+        }
+
+        return $this->home();
+    }
+
+    public function isInternal(string $url): bool
+    {
+        $parts = parse_url($url);
+
+        if (! is_array($parts) || $this->hasCredentials($parts)) {
+            return false;
+        }
+
+        return $this->isWebScheme($parts['scheme'] ?? null) && $this->isAppHost($parts['host'] ?? null);
+    }
+
+    protected function appHost(): ?string
+    {
+        $host = parse_url(Config::string('app.url'), PHP_URL_HOST);
+
+        return is_string($host) ? $host : null;
+    }
+
+    /**
+     * @param  array<string, int|string>  $parts
+     */
+    private function hasCredentials(array $parts): bool
+    {
+        return isset($parts['user']) || isset($parts['pass']);
+    }
+
+    private function isWebScheme(?string $scheme): bool
+    {
+        return is_string($scheme) && in_array(Str::lower($scheme), [
+            'http',
+            'https',
+        ], true);
+    }
+
+    private function isAppHost(?string $host): bool
+    {
+        $appHost = $this->appHost();
+
+        return is_string($host) && is_string($appHost) && Str::lower($host) === Str::lower($appHost);
+    }
+}

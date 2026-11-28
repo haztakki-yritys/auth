@@ -1,0 +1,28 @@
+<?php
+
+declare(strict_types=1);
+
+use Haztakki\Auth\AuthConfig;
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create(AuthConfig::table('device_sessions'), function (Blueprint $table): void {
+            $table->id();
+            $table->foreignId('user_id')->constrained(AuthConfig::table('users'))->cascadeOnDelete();
+            $table->string('session_id')->unique();
+            $table->string('ip_address', 45)->nullable();
+            $table->text('user_agent')->nullable();
+            $table->integer('last_activity');
+
+            $table->index([
+                'user_id',
+                'last_activity',
+            ]);
+        });
+    }
+};

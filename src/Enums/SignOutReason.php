@@ -1,0 +1,25 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Haztakki\Auth\Enums;
+
+use Haztakki\Auth\Attributes\Message;
+use Haztakki\Auth\Enums\Concerns\HasMessage;
+
+enum SignOutReason: string
+{
+    use HasMessage;
+
+    #[Message('You were signed out.')]
+    case SignedOut = 'signed_out';
+
+    #[Message('You have been signed out because your password was changed.')]
+    case PasswordChanged = 'password_changed';
+
+    #[Message('You have been signed out because your password was reset.')]
+    case PasswordReset = 'password_reset';
+
+    #[Message('You have been signed out because a change to your email address was undone.')]
+    case EmailChangeUndone = 'email_change_undone';
+}

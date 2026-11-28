@@ -1,0 +1,69 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Haztakki\Auth\Models;
+
+use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Database\Factories\DeviceSessionFactory;
+use Haztakki\Auth\Models\Concerns\HasSqids;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\UseFactory;
+use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+/**
+ * @property int $id
+ * @property int $user_id
+ * @property string $session_id
+ * @property string|null $ip_address
+ * @property string|null $user_agent
+ * @property int $last_activity
+ * @property-read string|null $sqid
+ */
+#[Fillable([
+    'user_id',
+    'session_id',
+    'ip_address',
+    'user_agent',
+    'last_activity',
+])]
+#[UseFactory(DeviceSessionFactory::class)]
+#[WithoutTimestamps]
+class DeviceSession extends Model
+{
+    /** @use HasFactory<DeviceSessionFactory> */
+    use HasFactory;
+
+    use HasSqids;
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'last_activity' => 'integer',
+        ];
+    }
+
+    public function getTable(): string
+    {
+        return $this->table ?? AuthConfig::table('device_sessions');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(AuthConfig::userModel(), 'user_id');
+    }
+
+    public function isFor(User $user): bool
+    {
+        return $this->user_id === $user->getKey();
+    }
+}

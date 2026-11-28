@@ -1,0 +1,54 @@
+<?php
+
+declare(strict_types=1);
+
+use Haztakki\Auth\Contracts\SmsTransport;
+use Haztakki\Auth\Enums\OneTimeCodePurpose;
+use Haztakki\Auth\Models\OneTimeCode;
+use Haztakki\Auth\Services\OneTimeCodeService;
+use Haztakki\Auth\Tests\Fixtures\FakeSmsTransport;
+use Haztakki\Auth\Tests\Fixtures\User;
+use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Config;
+
+test('a code sent for one user cannot be used or worn out by another', function () {
+    $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
+    $owner = User::factory()
+        ->create();
+    $other = User::factory()
+        ->create();
+    $oneTimeCodeService = App::make(OneTimeCodeService::class);
+
+    $oneTimeCodeService->sendVerification($owner, '+358401234567');
+
+    expect($oneTimeCodeService->verify('+358401234567', OneTimeCodePurpose::VerifyPhone, $sms->lastCode(), $other))->toBeNull()
+        ->and(OneTimeCode::query()->sole()->attempts)->toBe(0)
+        ->and($oneTimeCodeService->verify('+358401234567', OneTimeCodePurpose::VerifyPhone, $sms->lastCode(), $owner))->toBeInstanceOf(OneTimeCode::class);
+});
+
+test('a code is refused after the allowed number of tries, even the right one', function () {
+    Config::set('haztakki-auth.one_time_codes.max_attempts', 2);
+    $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
+    $user = User::factory()
+        ->create();
+    $oneTimeCodeService = App::make(OneTimeCodeService::class);
+
+    $oneTimeCodeService->sendVerification($user, '+358401234567');
+    $oneTimeCodeService->verify('+358401234567', OneTimeCodePurpose::VerifyPhone, '000000', $user);
+    $oneTimeCodeService->verify('+358401234567', OneTimeCodePurpose::VerifyPhone, '000001', $user);
+
+    expect($oneTimeCodeService->verify('+358401234567', OneTimeCodePurpose::VerifyPhone, $sms->lastCode(), $user))->toBeNull()
+        ->and(OneTimeCode::query()->sole()->attempts)->toBe(2);
+});
+
+test('a code works only once', function () {
+    $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
+    $user = User::factory()
+        ->create();
+    $oneTimeCodeService = App::make(OneTimeCodeService::class);
+
+    $oneTimeCodeService->sendVerification($user, '+358401234567');
+
+    expect($oneTimeCodeService->verify('+358401234567', OneTimeCodePurpose::VerifyPhone, $sms->lastCode(), $user))->toBeInstanceOf(OneTimeCode::class)
+        ->and($oneTimeCodeService->verify('+358401234567', OneTimeCodePurpose::VerifyPhone, $sms->lastCode(), $user))->toBeNull();
+});
