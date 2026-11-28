@@ -3,7 +3,7 @@
     "name": "haztakki-yritys/auth",
     "type": "library",
     "description": "Sign-in, registration, passkeys, two-factor, device sessions and security emails for Laravel.",
-    "license": "proprietary",
+    "license": "MIT",
     "require": {
         "php": "^8.5",
         "bacon/bacon-qr-code": "^3.1",
