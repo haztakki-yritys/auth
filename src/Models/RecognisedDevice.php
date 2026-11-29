@@ -17,16 +17,16 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $user_id
  * @property string $device_id
- * @property string|null $user_agent
  * @property string|null $ip_address
+ * @property string|null $user_agent
  * @property string|null $country
  * @property Carbon|null $last_seen_at
  */
 #[Fillable([
     'user_id',
     'device_id',
-    'user_agent',
     'ip_address',
+    'user_agent',
     'country',
     'last_seen_at',
 ])]

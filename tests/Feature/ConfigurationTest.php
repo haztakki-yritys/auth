@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Carbon\CarbonInterface;
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Contracts\Home;
 use Haztakki\Auth\Enums\SignOutReason;
@@ -11,6 +12,7 @@ use Haztakki\Auth\Notifications\PasswordChanged;
 use Haztakki\Auth\Services\AccountSecurityService;
 use Haztakki\Auth\Services\SignInRedirectService;
 use Haztakki\Auth\Tests\Fixtures\User;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
@@ -128,3 +130,31 @@ test('an identifier other than id, uuid or sqid is refused', function () {
     AuthConfig::identifier();
 })
     ->throws(LogicException::class);
+
+test('an application user model with its own hidden and casts keeps the package ones', function () {
+    $user = (new HiddenNameAccount)->forceFill([
+        'name' => 'Aino',
+        'two_factor_secret' => 'secret',
+        'two_factor_confirmed_at' => '2026-11-28 09:41:00',
+        'password' => 'password',
+    ]);
+
+    expect($user->toArray())
+        ->not->toHaveKeys(['name', 'two_factor_secret', 'password'])
+        ->and($user->two_factor_confirmed_at)->toBeInstanceOf(CarbonInterface::class)
+        ->and($user->pending_phone_removal)->toBeFalse();
+});
+
+#[Hidden(['name'])]
+class HiddenNameAccount extends User
+{
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'email_verified_at' => 'datetime',
+        ];
+    }
+}

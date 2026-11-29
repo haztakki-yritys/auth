@@ -27,9 +27,10 @@ class SignInService
         protected TwoFactorService $twoFactorService,
         protected OneTimeCodeService $oneTimeCodeService,
         protected ThrottleService $throttleService,
+        protected DeviceSessionService $deviceSessionService,
     ) {}
 
-    public function attemptPassword(Request $request, string $email, string $password, bool $remember): SignInResult
+    public function attemptPassword(string $email, string $password, bool $remember, Request $request): SignInResult
     {
         $throttleKey = $this->throttleKey($request, $email);
 
@@ -56,7 +57,7 @@ class SignInService
      * Signs in the owner of a phone sign-in code. A code is only one factor,
      * so an account with two-factor authentication is challenged too.
      */
-    public function attemptPhoneCode(Request $request, string $phone, string $code, bool $remember): SignInResult
+    public function attemptPhoneCode(string $phone, string $code, bool $remember, Request $request): SignInResult
     {
         $user = $this->phoneCodeOwner($phone, $code);
 
@@ -75,7 +76,7 @@ class SignInService
      */
     public function beginSignIn(User $user, bool $remember, Request $request): SignInResult
     {
-        if ($this->twoFactorService->enabled($user)) {
+        if ($this->twoFactorService->isEnabledFor($user)) {
             $this->startChallenge($user, $remember);
 
             return SignInResult::TwoFactorRequired;
@@ -130,6 +131,8 @@ class SignInService
     {
         Auth::login($user, $remember);
         Session::regenerate();
+
+        $this->deviceSessionService->start($user, $request);
         $this->signInHistoryService->record($user, $request);
     }
 
@@ -142,7 +145,7 @@ class SignInService
 
     protected function throttleKey(Request $request, string $email): string
     {
-        return Str::lower($email) . '|' . $request->ip();
+        return Str::transliterate(AuthConfig::userModel()::normaliseEmail($email)) . '|' . $request->ip();
     }
 
     protected function phoneCodeOwner(string $phone, string $code): ?User
@@ -202,7 +205,7 @@ class SignInService
     private function validUser(Timebox $timebox, string $email, string $password): ?User
     {
         $user = AuthConfig::userModel()::query()
-            ->where('email', $email)
+            ->where('email', AuthConfig::userModel()::normaliseEmail($email))
             ->first();
 
         if (! $user instanceof User) {

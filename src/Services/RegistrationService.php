@@ -15,13 +15,16 @@ use Illuminate\Support\Facades\Session;
 
 class RegistrationService
 {
-    public function __construct(protected SignInHistoryService $signInHistoryService) {}
+    public function __construct(
+        protected SignInHistoryService $signInHistoryService,
+        protected DeviceSessionService $deviceSessionService,
+    ) {}
 
     /**
      * Creates the account and signs it in. Laravel's Registered event fires
      * inside the transaction, so a listener that sets up the rest of the
-     * account (a workspace, say) fails or succeeds with it. Laravel's
-     * own listener sends the verification email.
+     * account fails or succeeds with it. Laravel's own listener sends
+     * the verification email.
      *
      * @param  array{name: string, email: string, password: string}  $input
      */
@@ -60,6 +63,7 @@ class RegistrationService
         Auth::login($user);
         Session::regenerate();
 
+        $this->deviceSessionService->start($user, $request);
         $this->signInHistoryService->record($user, $request, alert: false);
     }
 }

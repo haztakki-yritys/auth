@@ -10,6 +10,7 @@ use Haztakki\Auth\Events\DeviceSessionsEnding;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
@@ -37,6 +38,20 @@ class DeviceSessionService
             ]);
 
         $this->pruneExpired($user);
+    }
+
+    /**
+     * Records the session straight after signing in, so signing out other
+     * devices or resetting the password reaches it before its next
+     * request. It does nothing when device sessions are off.
+     */
+    public function start(User $user, Request $request): void
+    {
+        if (! Feature::DeviceSessions->isEnabled() || ! $request->hasSession()) {
+            return;
+        }
+
+        $this->touch($user, $request->session()->getId(), $request->ip(), $request->userAgent());
     }
 
     /**
@@ -83,18 +98,30 @@ class DeviceSessionService
     }
 
     /**
-     * @return Collection<int, string>
+     * @return Collection<int, DeviceSession>
      */
-    public function otherIds(User $user, ?string $except): Collection
+    public function others(User $user, ?string $except): Collection
     {
         Feature::DeviceSessions->ensureEnabled();
 
         return $this->query()
             ->where('user_id', $user->getKey())
             ->when(is_string($except) && $except !== '', fn (Builder $query): Builder => $query->where('session_id', '!=', $except))
-            ->pluck('session_id')
-            ->map(fn (mixed $id): string => (string) $id)
-            ->values();
+            ->get();
+    }
+
+    /**
+     * The device the person is using now, so a page can tell whether a
+     * sign-out broadcast is about it.
+     */
+    public function current(User $user, string $sessionId): ?DeviceSession
+    {
+        Feature::DeviceSessions->ensureEnabled();
+
+        return $this->query()
+            ->where('user_id', $user->getKey())
+            ->where('session_id', $sessionId)
+            ->first();
     }
 
     public function refreshAfterSeconds(): int

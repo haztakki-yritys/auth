@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\SignInResult;
 use Haztakki\Auth\Enums\SignOutReason;
 use Haztakki\Auth\Models\User;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Timebox;
 use Illuminate\Validation\ValidationException;
 
 class PasswordService
@@ -41,9 +44,9 @@ class PasswordService
     {
         $this->throttleService->hit('password_reset_links', (string) $request->ip(), 'email');
 
-        return Password::sendResetLink([
-            'email' => $email,
-        ]);
+        return App::make(Timebox::class)->call(fn (): string => Password::sendResetLink([
+            'email' => AuthConfig::userModel()::normaliseEmail($email),
+        ]), AuthConfig::integer('sign_in.timebox'));
     }
 
     /**
@@ -57,6 +60,8 @@ class PasswordService
     public function reset(array $credentials, Request $request): SignInResult
     {
         $result = SignInResult::TwoFactorRequired;
+
+        $credentials['email'] = AuthConfig::userModel()::normaliseEmail($credentials['email']);
 
         $status = Password::reset($credentials, function (User $user, string $password) use ($request, &$result): void {
             $result = $this->completeReset($user, $password, $request);

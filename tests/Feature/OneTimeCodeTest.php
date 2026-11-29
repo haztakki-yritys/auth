@@ -6,10 +6,13 @@ use Haztakki\Auth\Contracts\SmsTransport;
 use Haztakki\Auth\Enums\OneTimeCodePurpose;
 use Haztakki\Auth\Models\OneTimeCode;
 use Haztakki\Auth\Services\OneTimeCodeService;
+use Haztakki\Auth\Sms\SendSms;
 use Haztakki\Auth\Tests\Fixtures\FakeSmsTransport;
 use Haztakki\Auth\Tests\Fixtures\User;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Queue;
 
 test('a code sent for one user cannot be used or worn out by another', function () {
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
@@ -51,4 +54,15 @@ test('a code works only once', function () {
 
     expect($oneTimeCodeService->verify('+358401234567', OneTimeCodePurpose::VerifyPhone, $sms->lastCode(), $user))->toBeInstanceOf(OneTimeCode::class)
         ->and($oneTimeCodeService->verify('+358401234567', OneTimeCodePurpose::VerifyPhone, $sms->lastCode(), $user))->toBeNull();
+});
+
+test('sign-in codes are texted from the queue, encrypted', function () {
+    Queue::fake();
+    User::factory()
+        ->withPhone()
+        ->create();
+
+    App::make(OneTimeCodeService::class)->sendLogin('+358401234567');
+
+    Queue::assertPushed(SendSms::class, fn (SendSms $job): bool => $job->to === '+358401234567' && $job instanceof ShouldBeEncrypted);
 });

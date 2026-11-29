@@ -3,9 +3,11 @@
 declare(strict_types=1);
 
 use Haztakki\Auth\Enums\SignInResult;
+use Haztakki\Auth\Notifications\QueuedResetPassword;
 use Haztakki\Auth\Services\PasswordService;
 use Haztakki\Auth\Services\SignInService;
 use Haztakki\Auth\Tests\Fixtures\User;
+use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -50,4 +52,14 @@ test('a reset asks a two-factor account for its second factor before signing in'
         ->and(Auth::check())->toBeFalse()
         ->and(App::make(SignInService::class)->challengedUser()?->is($user))->toBeTrue()
         ->and(Hash::check('new-password-123', (string) $user->fresh()?->password))->toBeTrue();
+});
+
+test('the reset email is queued', function () {
+    Notification::fake();
+    $user = User::factory()
+        ->create();
+
+    App::make(PasswordService::class)->sendResetLink($user->email, Request::instance());
+
+    Notification::assertSentTo($user, QueuedResetPassword::class, fn (QueuedResetPassword $notification): bool => $notification instanceof ShouldQueue);
 });

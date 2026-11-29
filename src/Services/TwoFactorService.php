@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Lang;
+use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use PragmaRX\Google2FA\Google2FA;
@@ -32,7 +33,7 @@ class TwoFactorService
         protected ThrottleService $throttleService,
     ) {}
 
-    public function enabled(User $user): bool
+    public function isEnabledFor(User $user): bool
     {
         return Feature::TwoFactor->isEnabled() && $this->hasSecret($user) && $user->hasConfirmedTwoFactor();
     }
@@ -81,7 +82,7 @@ class TwoFactorService
             return;
         }
 
-        $wasEnabled = $this->enabled($user);
+        $wasEnabled = $this->isEnabledFor($user);
 
         $this->clearTwoFactorData($user);
 
@@ -105,7 +106,7 @@ class TwoFactorService
     {
         Feature::TwoFactor->ensureEnabled();
 
-        $this->throttleService->hit('two_factor', $this->throttleKey($user), 'recovery_code');
+        $this->throttle($user, 'recovery_code');
 
         $used = DB::transaction(function () use ($user, $code): bool {
             $this->reloadRecoveryCodesForUpdate($user);
@@ -123,7 +124,7 @@ class TwoFactorService
         });
 
         if ($used) {
-            $this->throttleService->clear('two_factor', $this->throttleKey($user));
+            $this->clearThrottle($user);
         }
 
         return $used;
@@ -198,6 +199,15 @@ class TwoFactorService
     }
 
     /**
+     * Removes two-factor authentication without an email, when the
+     * account is being taken back from someone else.
+     */
+    public function remove(User $user): void
+    {
+        $this->clearTwoFactorData($user);
+    }
+
+    /**
      * @phpstan-assert-if-true non-empty-string $user->two_factor_secret
      */
     protected function hasSecret(User $user): bool
@@ -241,7 +251,7 @@ class TwoFactorService
             return false;
         }
 
-        $this->throttleService->hit('two_factor', $this->throttleKey($user), 'code');
+        $this->throttle($user, 'code');
 
         $timestamp = $this->google2fa->verifyKeyNewer($secret, $code, $this->lastUsedTimestamp($user));
 
@@ -249,14 +259,31 @@ class TwoFactorService
             return false;
         }
 
-        $this->throttleService->clear('two_factor', $this->throttleKey($user));
+        $this->clearThrottle($user);
 
         return true;
     }
 
+    /**
+     * Guesses are limited per account and IP address, so a stranger who knows
+     * the password can't lock the owner out from elsewhere, and per account
+     * overall, so spreading guesses across addresses doesn't help.
+     */
+    protected function throttle(User $user, string $field): void
+    {
+        $this->throttleService->hit('two_factor', $this->throttleKey($user), $field);
+        $this->throttleService->hit('two_factor_account', (string) $user->getKey(), $field);
+    }
+
+    protected function clearThrottle(User $user): void
+    {
+        $this->throttleService->clear('two_factor', $this->throttleKey($user));
+        $this->throttleService->clear('two_factor_account', (string) $user->getKey());
+    }
+
     protected function throttleKey(User $user): string
     {
-        return (string) $user->getKey();
+        return $user->getKey() . '|' . Request::ip();
     }
 
     protected function forgetUsedCodes(User $user): void

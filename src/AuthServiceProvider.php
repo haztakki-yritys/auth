@@ -99,11 +99,23 @@ class AuthServiceProvider extends ServiceProvider
 
     protected function configureMorphMap(): void
     {
-        $morphMap = Config::get('haztakki-auth.morph_map');
+        $morphMap = Config::get('haztakki-auth.morph_map') ?? $this->defaultMorphMap();
 
         if (is_array($morphMap) && $morphMap !== []) {
             Relation::morphMap($morphMap);
         }
+    }
+
+    /**
+     * @return array<string, class-string>
+     */
+    protected function defaultMorphMap(): array
+    {
+        return [
+            'device_session' => AuthConfig::deviceSessionModel(),
+            'one_time_code' => AuthConfig::oneTimeCodeModel(),
+            'recognised_device' => AuthConfig::recognisedDeviceModel(),
+        ];
     }
 
     protected function configureAuthEmails(): void
@@ -118,14 +130,18 @@ class AuthServiceProvider extends ServiceProvider
         }
     }
 
+    /**
+     * The models are set even when passkeys are off, so laravel/passkeys'
+     * migration still finds the user model if the app publishes it.
+     */
     protected function configurePasskeys(): void
     {
+        Passkeys::useUserModel(AuthConfig::userModel());
+        Passkeys::usePasskeyModel(AuthConfig::passkeyModel());
+
         if (! Feature::Passkeys->isEnabled()) {
             return;
         }
-
-        Passkeys::useUserModel(AuthConfig::userModel());
-        Passkeys::usePasskeyModel(AuthConfig::passkeyModel());
 
         $this->app->singleton(PasskeyLoginResponse::class, AuthConfig::ensureSubclass(Config::get('haztakki-auth.passkeys.login_response'), PasskeyLoginResponse::class, 'passkeys.login_response'));
 

@@ -26,4 +26,9 @@ return new class extends Migration
             ]);
         });
     }
+
+    public function down(): void
+    {
+        Schema::dropIfExists(AuthConfig::table('device_sessions'));
+    }
 };

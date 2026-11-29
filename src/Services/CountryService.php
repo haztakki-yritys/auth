@@ -59,9 +59,7 @@ class CountryService
 
     protected function baseUrl(): ?string
     {
-        $url = AuthConfig::nullableString('countries.url');
-
-        return $url;
+        return AuthConfig::nullableString('countries.url');
     }
 
     protected function rememberCountryCode(string $ip): ?string

@@ -9,20 +9,20 @@ use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\OneTimeCodePurpose;
 use Haztakki\Auth\Models\OneTimeCode;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Sms\SendSms;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Request;
+use Illuminate\Support\Timebox;
 use Illuminate\Validation\ValidationException;
 
 class OneTimeCodeService
 {
-    public function __construct(
-        protected SmsService $smsService,
-        protected ThrottleService $throttleService,
-    ) {}
+    public function __construct(protected ThrottleService $throttleService) {}
 
     /**
      * The resend wait applies whether or not the number belongs to anyone,
@@ -35,11 +35,7 @@ class OneTimeCodeService
         $this->throttleService->hit('one_time_code_requests', (string) Request::ip(), 'phone');
         $this->ensureNoRecentCode($phone, OneTimeCodePurpose::Login);
 
-        $user = $this->verifiedPhoneOwner($phone);
-
-        if ($user instanceof User) {
-            $this->issue($phone, OneTimeCodePurpose::Login, $user);
-        }
+        App::make(Timebox::class)->call(fn () => $this->issueLoginCode($phone), AuthConfig::integer('sign_in.timebox'));
     }
 
     public function sendVerification(User $user, string $phone): void
@@ -88,6 +84,15 @@ class OneTimeCodeService
         return $record;
     }
 
+    protected function issueLoginCode(string $phone): void
+    {
+        $user = $this->verifiedPhoneOwner($phone);
+
+        if ($user instanceof User) {
+            $this->issue($phone, OneTimeCodePurpose::Login, $user);
+        }
+    }
+
     /**
      * @return Builder<OneTimeCode>
      */
@@ -110,7 +115,7 @@ class OneTimeCodeService
 
         $this->storeCode($user, $phone, $purpose, $code);
 
-        $this->smsService->send($phone, $purpose->message([
+        SendSms::dispatch($phone, $purpose->message([
             'code' => $code,
         ]));
     }
@@ -122,6 +127,8 @@ class OneTimeCodeService
                 'phone' => Lang::get('Please wait a minute before requesting another code.'),
             ]);
         }
+
+        $this->throttleService->hit('texts_per_number', $phone, 'phone');
     }
 
     protected function resendKey(string $phone, OneTimeCodePurpose $purpose): string

@@ -6,6 +6,7 @@ use Haztakki\Auth\AuthServiceProvider;
 use Haztakki\Auth\Enums\SignInResult;
 use Haztakki\Auth\Enums\SignOutReason;
 use Haztakki\Auth\Exceptions\FeatureDisabledException;
+use Haztakki\Auth\Http\Middleware\TrackDeviceSession;
 use Haztakki\Auth\Notifications\PasswordChanged;
 use Haztakki\Auth\Services\AccountSecurityService;
 use Haztakki\Auth\Services\DeviceSessionService;
@@ -26,7 +27,7 @@ test('a password signs in without a device record or a country lookup', function
     $user = User::factory()
         ->create();
 
-    $result = App::make(SignInService::class)->attemptPassword(Request::instance(), $user->email, 'password', false);
+    $result = App::make(SignInService::class)->attemptPassword($user->email, 'password', false, Request::instance());
 
     expect($result)->toBe(SignInResult::SignedIn)
         ->and(Auth::id())->toBe($user->getKey());
@@ -83,4 +84,13 @@ test('passkey routes are not registered', function () {
 
 test('every migration is still published', function () {
     expect(ServiceProvider::pathsToPublish(AuthServiceProvider::class, 'haztakki-auth-migrations'))->toHaveKey(dirname(__DIR__, 2) . '/database/migrations');
+});
+
+test('the device middleware lets requests through when device sessions are off', function () {
+    Route::middleware(['web', TrackDeviceSession::class])
+        ->get('/tracked', fn (): string => 'ok');
+
+    $this->actingAs(User::factory()->create())
+        ->get('/tracked')
+        ->assertOk();
 });

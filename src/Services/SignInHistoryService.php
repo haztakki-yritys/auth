@@ -126,13 +126,13 @@ class SignInHistoryService
     }
 
     /**
-     * @return array{user_agent: string|null, ip_address: string, country: string|null, last_seen_at: CarbonInterface}
+     * @return array{ip_address: string, user_agent: string|null, country: string|null, last_seen_at: CarbonInterface}
      */
     protected function sighting(Request $request): array
     {
         return [
-            'user_agent' => $request->userAgent(),
             'ip_address' => $this->ip($request),
+            'user_agent' => $request->userAgent(),
             'country' => $this->country($request),
             'last_seen_at' => Date::now(),
         ];

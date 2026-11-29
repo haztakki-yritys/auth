@@ -41,7 +41,6 @@ abstract class TestCase extends BaseTestCase
     {
         $this->loadMigrationsFrom(__DIR__ . '/Fixtures/database');
         $this->loadMigrationsFrom(dirname(__DIR__) . '/database/migrations');
-        $this->loadMigrationsFrom(dirname(__DIR__) . '/vendor/laravel/passkeys/database/migrations');
     }
 
     protected function defineRoutes($router): void

@@ -15,8 +15,8 @@ return new class extends Migration
             $table->id();
             $table->foreignId('user_id')->constrained(AuthConfig::table('users'))->cascadeOnDelete();
             $table->string('device_id');
-            $table->text('user_agent')->nullable();
             $table->string('ip_address', 45)->nullable();
+            $table->text('user_agent')->nullable();
             $table->string('country', 2)->nullable();
             $table->timestamp('last_seen_at')->nullable();
             $table->timestamp('created_at')->nullable();
@@ -26,5 +26,10 @@ return new class extends Migration
                 'device_id',
             ]);
         });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists(AuthConfig::table('recognised_devices'));
     }
 };

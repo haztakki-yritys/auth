@@ -21,7 +21,7 @@ test('the right password signs in and remembers the device', function () {
     $user = User::factory()
         ->create();
 
-    $result = App::make(SignInService::class)->attemptPassword(Request::instance(), $user->email, 'password', false);
+    $result = App::make(SignInService::class)->attemptPassword($user->email, 'password', false, Request::instance());
 
     expect($result)->toBe(SignInResult::SignedIn)
         ->and(Auth::id())->toBe($user->getKey())
@@ -34,7 +34,7 @@ test('a wrong password is refused', function () {
     $user = User::factory()
         ->create();
 
-    App::make(SignInService::class)->attemptPassword(Request::instance(), $user->email, 'wrong', false);
+    App::make(SignInService::class)->attemptPassword($user->email, 'wrong', false, Request::instance());
 })
     ->throws(ValidationException::class);
 
@@ -45,7 +45,7 @@ test('two-factor accounts are challenged before signing in', function () {
 
     $signInService = App::make(SignInService::class);
 
-    expect($signInService->attemptPassword(Request::instance(), $user->email, 'password', true))->toBe(SignInResult::TwoFactorRequired)
+    expect($signInService->attemptPassword($user->email, 'password', true, Request::instance()))->toBe(SignInResult::TwoFactorRequired)
         ->and(Auth::check())->toBeFalse()
         ->and($signInService->challengedUser()?->is($user))->toBeTrue();
 });
@@ -57,7 +57,7 @@ test('switching two-factor off signs a two-factor account straight in', function
         ->withTwoFactor()
         ->create();
 
-    expect(App::make(SignInService::class)->attemptPassword(Request::instance(), $user->email, 'password', false))->toBe(SignInResult::SignedIn)
+    expect(App::make(SignInService::class)->attemptPassword($user->email, 'password', false, Request::instance()))->toBe(SignInResult::SignedIn)
         ->and(Auth::id())->toBe($user->getKey());
 });
 
@@ -69,7 +69,7 @@ test('a phone code signs in its owner', function () {
 
     App::make(SignInService::class)->sendPhoneCode('+358401234567');
 
-    expect(App::make(SignInService::class)->attemptPhoneCode(Request::instance(), '+358401234567', $sms->lastCode(), false))->toBe(SignInResult::SignedIn)
+    expect(App::make(SignInService::class)->attemptPhoneCode('+358401234567', $sms->lastCode(), false, Request::instance()))->toBe(SignInResult::SignedIn)
         ->and(Auth::id())->toBe($user->getKey());
 });
 
@@ -82,7 +82,7 @@ test('a wrong phone code is refused', function () {
 
     $signInService->sendPhoneCode('+358401234567');
 
-    expect(fn () => $signInService->attemptPhoneCode(Request::instance(), '+358401234567', '000000', false))->toThrow(ValidationException::class)
+    expect(fn () => $signInService->attemptPhoneCode('+358401234567', '000000', false, Request::instance()))->toThrow(ValidationException::class)
         ->and(Auth::check())->toBeFalse();
 });
 
@@ -96,7 +96,7 @@ test('a phone code still asks a two-factor account for its second factor', funct
 
     App::make(SignInService::class)->sendPhoneCode('+358401234567');
 
-    expect($signInService->attemptPhoneCode(Request::instance(), '+358401234567', $sms->lastCode(), false))->toBe(SignInResult::TwoFactorRequired)
+    expect($signInService->attemptPhoneCode('+358401234567', $sms->lastCode(), false, Request::instance()))->toBe(SignInResult::TwoFactorRequired)
         ->and(Auth::check())->toBeFalse()
         ->and($signInService->challengedUser()?->is($user))->toBeTrue();
 });
@@ -114,7 +114,7 @@ test('a phone code is refused once its number has left the account', function ()
     ])
         ->save();
 
-    expect(fn () => App::make(SignInService::class)->attemptPhoneCode(Request::instance(), '+358401234567', $sms->lastCode(), false))->toThrow(ValidationException::class)
+    expect(fn () => App::make(SignInService::class)->attemptPhoneCode('+358401234567', $sms->lastCode(), false, Request::instance()))->toThrow(ValidationException::class)
         ->and(Auth::check())->toBeFalse();
 });
 
@@ -143,8 +143,18 @@ test('a two-factor challenge expires', function () {
         ->create();
     $signInService = App::make(SignInService::class);
 
-    $signInService->attemptPassword(Request::instance(), $user->email, 'password', false);
+    $signInService->attemptPassword($user->email, 'password', false, Request::instance());
     $this->travel(11)->minutes();
 
     expect($signInService->challengedUser())->toBeNull();
+});
+
+test('an email address signs in whatever its case', function () {
+    $user = User::factory()
+        ->create([
+            'email' => 'Aino.Virtanen@Example.fi',
+        ]);
+
+    expect($user->email)->toBe('aino.virtanen@example.fi')
+        ->and(App::make(SignInService::class)->attemptPassword('AINO.virtanen@example.FI', 'password', false, Request::instance()))->toBe(SignInResult::SignedIn);
 });

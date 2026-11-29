@@ -5,17 +5,20 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Models;
 
 use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Models\Concerns\HasAuthAttributes;
 use Haztakki\Auth\Models\Concerns\HasConfiguredIdentifier;
+use Haztakki\Auth\Models\Concerns\ManagesDevices;
+use Haztakki\Auth\Models\Concerns\ManagesPassword;
+use Haztakki\Auth\Models\Concerns\ManagesProfile;
+use Haztakki\Auth\Models\Concerns\ManagesTwoFactor;
+use Haztakki\Auth\Notifications\QueuedResetPassword;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
-use Illuminate\Database\Eloquent\Attributes\Fillable;
-use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Str;
 use Laravel\Passkeys\Contracts\PasskeyUser;
 use Laravel\Passkeys\PasskeyAuthenticatable;
 
@@ -42,46 +45,20 @@ use Laravel\Passkeys\PasskeyAuthenticatable;
  * @property string|null $remember_token
  * @property-read string|null $sqid
  */
-#[Fillable([
-    'name',
-    'email',
-    'password',
-])]
-#[Hidden([
-    'password',
-    'two_factor_secret',
-    'two_factor_recovery_codes',
-    'remember_token',
-])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
+    use HasAuthAttributes;
     use HasConfiguredIdentifier;
 
     /** @use HasFactory<Factory<static>> */
     use HasFactory;
+
+    use ManagesDevices;
+    use ManagesPassword;
+    use ManagesProfile;
+    use ManagesTwoFactor;
     use Notifiable;
     use PasskeyAuthenticatable;
-
-    /**
-     * @var array<string, mixed>
-     */
-    protected $attributes = [
-        'pending_phone_removal' => false,
-    ];
-
-    /**
-     * @return array<string, string>
-     */
-    protected function casts(): array
-    {
-        return [
-            'email_verified_at' => 'datetime',
-            'phone_verified_at' => 'datetime',
-            'pending_phone_removal' => 'boolean',
-            'password' => 'hashed',
-            'two_factor_confirmed_at' => 'datetime',
-        ];
-    }
 
     public function getTable(): string
     {
@@ -114,6 +91,17 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         $this->getConnection()->afterCommit(fn () => parent::sendEmailVerificationNotification());
     }
 
+    /**
+     * Queued, so the time it takes doesn't show which addresses
+     * have accounts.
+     *
+     * @param  string  $token
+     */
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new QueuedResetPassword($token));
+    }
+
     public function hasPhone(): bool
     {
         return is_string($this->phone) && $this->phone !== '';
@@ -129,14 +117,5 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->two_factor_secret !== null
             || $this->two_factor_recovery_codes !== null
             || $this->hasConfirmedTwoFactor();
-    }
-
-    public function initials(): string
-    {
-        $initials = Str::initials($this->name, true);
-
-        return Str::length($initials) > 1
-            ? Str::substr($initials, 0, 1) . Str::substr($initials, -1)
-            : $initials;
     }
 }

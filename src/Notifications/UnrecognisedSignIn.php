@@ -45,9 +45,9 @@ class UnrecognisedSignIn extends QueuedMailNotification
     {
         return array_filter([
             Lang::get('Time') => $this->time(),
+            Lang::get('IP address') => $this->ip,
             Lang::get('Device') => DeviceName::fromUserAgent($this->userAgent),
             Lang::get('Location') => $this->location(),
-            Lang::get('IP address') => $this->ip,
         ], is_string(...));
     }
 

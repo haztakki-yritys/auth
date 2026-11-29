@@ -33,6 +33,43 @@ return new class extends Migration
     }
 
     /**
+     * Drops the package's columns, with their indexes first, which SQLite
+     * needs. Any of them the table already had before are dropped too.
+     */
+    public function down(): void
+    {
+        $users = AuthConfig::table('users');
+
+        Schema::table($users, function (Blueprint $table) use ($users): void {
+            foreach ($this->indexes() as $column => $index) {
+                if (Schema::hasIndex($users, [$column])) {
+                    $table->{$index}([$column]);
+                }
+            }
+        });
+
+        Schema::table($users, function (Blueprint $table) use ($users): void {
+            $table->dropColumn(array_values(array_filter(
+                ['uuid', ...array_keys($this->columns())],
+                fn (string $column): bool => Schema::hasColumn($users, $column),
+            )));
+        });
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function indexes(): array
+    {
+        return [
+            'uuid' => 'dropUnique',
+            'pending_email' => 'dropIndex',
+            'phone' => 'dropUnique',
+            'pending_phone' => 'dropIndex',
+        ];
+    }
+
+    /**
      * @return array<string, Closure(Blueprint): void>
      */
     protected function columns(): array

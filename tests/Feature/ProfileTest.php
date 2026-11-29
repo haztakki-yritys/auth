@@ -9,6 +9,7 @@ use Haztakki\Auth\Http\Controllers\VerifyEmailController;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Notifications\ConfirmEmailChange;
 use Haztakki\Auth\Notifications\EmailChanged;
+use Haztakki\Auth\Rules\NotTakenByAnotherUser;
 use Haztakki\Auth\Services\ProfileService;
 use Haztakki\Auth\Services\RegistrationService;
 use Haztakki\Auth\Tests\Fixtures\FakeSmsTransport;
@@ -19,10 +20,13 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 
 test('registering creates the account, fires Registered and signs in', function () {
     Event::fake([
@@ -243,14 +247,23 @@ test('only the old address gets a link to undo an email change', function () {
     Notification::assertSentTo($user, EmailChanged::class, fn (EmailChanged $notification): bool => $notification->undoUrl === null);
 });
 
-test('undoing an email change puts the old address back and signs out everywhere', function () {
+test('undoing an email change takes the account back', function () {
     $user = User::factory()
+        ->withPhone()
+        ->withTwoFactor()
         ->create([
             'email' => 'old@example.com',
         ]);
     $device = DeviceSession::factory()
         ->for($user)
         ->create();
+    DB::table('passkeys')->insert([
+        'uuid' => (string) Str::uuid(),
+        'user_id' => $user->getKey(),
+        'name' => 'Added by someone else',
+        'credential_id' => 'credential',
+        'credential' => '{}',
+    ]);
     $rememberToken = $user->remember_token;
 
     $undoUrl = changeEmailAndGetUndoUrl($user);
@@ -260,14 +273,20 @@ test('undoing an email change puts the old address back and signs out everywhere
             'email_change_undone' => 1,
         ]));
 
-    expect($user->fresh())
+    $user = $user->fresh();
+
+    expect($user)
         ->email->toBe('old@example.com')
         ->email_verified_at->not->toBeNull()
         ->remember_token->not->toBe($rememberToken)
-        ->and(DeviceSession::query()->whereKey($device->getKey())->exists())->toBeFalse();
+        ->phone->toBeNull()
+        ->two_factor_secret->toBeNull()
+        ->and(Hash::check('password', (string) $user?->password))->toBeFalse()
+        ->and(DeviceSession::query()->whereKey($device->getKey())->exists())->toBeFalse()
+        ->and(DB::table('passkeys')->where('user_id', $user?->getKey())->exists())->toBeFalse();
 });
 
-test('an email change is not undone once the address has changed again', function () {
+test('an undo link still works after a second email change', function () {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -281,11 +300,11 @@ test('an email change is not undone once the address has changed again', functio
         ->save();
 
     $this->post($undoUrl)
-        ->assertRedirect(URL::route('login', [
-            'email_change_undo_failed' => 1,
+        ->assertRedirect(URL::route('password.request', [
+            'email_change_undone' => 1,
         ]));
 
-    expect($user->fresh()?->email)->toBe('newer@example.com');
+    expect($user->fresh()?->email)->toBe('old@example.com');
 });
 
 test('an email change is not undone when another account has the old address', function () {
@@ -321,4 +340,22 @@ test('the undo link is refused without a valid signature', function () {
         ->assertForbidden();
 
     expect($user->fresh()?->email)->toBe('new@example.com');
+});
+
+test('an email address in another case counts as taken', function () {
+    $taken = User::factory()
+        ->create([
+            'email' => 'aino@example.fi',
+        ]);
+
+    $this->actingAs(User::factory()->create());
+
+    $passes = Validator::make([
+        'email' => 'AINO@example.fi',
+    ], [
+        'email' => [new NotTakenByAnotherUser(['email'])],
+    ])->passes();
+
+    expect($passes)->toBeFalse()
+        ->and($taken->email)->toBe('aino@example.fi');
 });

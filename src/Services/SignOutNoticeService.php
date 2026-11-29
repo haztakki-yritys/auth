@@ -8,6 +8,7 @@ use Carbon\CarbonInterface;
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\SignOutReason;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 
@@ -22,11 +23,15 @@ class SignOutNoticeService
     }
 
     /**
+     * The notice stays for as long as the session could, so a request that
+     * was still running when the device was signed out can't bring the
+     * session back. Each request with that session is signed out.
+     *
      * @return array{reason: SignOutReason, note: string|null}|null
      */
-    public function pullForSession(string $sessionId): ?array
+    public function forSession(string $sessionId): ?array
     {
-        $stored = Cache::pull($this->sessionKey($sessionId));
+        $stored = Cache::get($this->sessionKey($sessionId));
 
         if (! is_array($stored)) {
             return null;
@@ -78,7 +83,9 @@ class SignOutNoticeService
 
     protected function expiresAt(): CarbonInterface
     {
-        return Date::now()->addMinutes(AuthConfig::integer('sign_out_notices.expire'));
+        $minutes = Config::get('haztakki-auth.sign_out_notices.expire') ?? Config::get('session.lifetime');
+
+        return Date::now()->addMinutes(is_numeric($minutes) ? (int) $minutes : 120);
     }
 
     /**

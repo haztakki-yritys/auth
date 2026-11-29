@@ -24,6 +24,7 @@ class AccountSecurityService
     public function __construct(
         protected SignOutNoticeService $signOutNoticeService,
         protected DeviceSessionService $deviceSessionService,
+        protected TwoFactorService $twoFactorService,
     ) {}
 
     /**
@@ -40,6 +41,28 @@ class AccountSecurityService
         }
 
         $user->notify(AuthConfig::notification('password_changed', $reason));
+    }
+
+    /**
+     * Takes the account back after someone else got into it. The password
+     * is replaced, so they can't sign back in with it and the app's
+     * AuthenticateSession middleware ends their sessions. Their
+     * phone number, two-factor and passkeys are removed too.
+     */
+    public function secureAccount(User $user, SignOutReason $reason): void
+    {
+        $user->forceFill([
+            'password' => Str::random(64),
+            'phone' => null,
+            'pending_phone' => null,
+            'phone_verified_at' => null,
+            'pending_phone_removal' => false,
+        ])
+            ->save();
+
+        $this->twoFactorService->remove($user);
+        $this->removePasskeys($user);
+        $this->signOutEverywhere($user, $reason);
     }
 
     /**
@@ -65,25 +88,27 @@ class AccountSecurityService
             $this->rotateRememberToken($user);
             $this->signOutSession($device->session_id, SignOutReason::SignedOut, $note);
 
-            SessionsSignedOut::announce($user);
+            SessionsSignedOut::announce($user, [
+                $device->identifier(),
+            ]);
         }
     }
 
     public function signOutOtherDevices(User $user, ?string $currentSessionId, SignOutReason $reason): void
     {
-        $sessionIds = $this->deviceSessionService->otherIds($user, $currentSessionId);
+        $devices = $this->deviceSessionService->others($user, $currentSessionId);
 
-        if ($sessionIds->isNotEmpty()) {
-            $this->rotateRememberToken($user);
+        if ($devices->isEmpty()) {
+            return;
         }
 
-        foreach ($sessionIds as $sessionId) {
-            $this->signOutSession($sessionId, $reason);
+        $this->rotateRememberToken($user);
+
+        foreach ($devices as $device) {
+            $this->signOutSession($device->session_id, $reason);
         }
 
-        if ($sessionIds->isNotEmpty()) {
-            SessionsSignedOut::announce($user);
-        }
+        SessionsSignedOut::announce($user, array_values($devices->map(fn (DeviceSession $device): string => $device->identifier())->all()));
     }
 
     protected function sessionGuard(): ?SessionGuard
@@ -109,6 +134,13 @@ class AccountSecurityService
             ->where('session_id', '!=', $currentSessionId)
             ->whereIdentifier($identifier)
             ->first();
+    }
+
+    protected function removePasskeys(User $user): void
+    {
+        if (Feature::Passkeys->isEnabled()) {
+            $user->passkeys()->delete();
+        }
     }
 
     protected function signOutSession(string $sessionId, SignOutReason $reason, ?string $note = null): void

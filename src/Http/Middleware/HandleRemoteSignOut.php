@@ -24,7 +24,7 @@ class HandleRemoteSignOut
             return $next($request);
         }
 
-        $signOut = $this->signOutNoticeService->pullForSession($request->session()->getId());
+        $signOut = $this->signOutNoticeService->forSession($request->session()->getId());
 
         if ($signOut === null) {
             return $next($request);

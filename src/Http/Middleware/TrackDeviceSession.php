@@ -18,13 +18,8 @@ class TrackDeviceSession
     {
         $user = $request->user();
 
-        if ($user instanceof User && $request->hasSession()) {
-            $this->deviceSessionService->touch(
-                $user,
-                $request->session()->getId(),
-                $request->ip(),
-                $request->userAgent(),
-            );
+        if ($user instanceof User) {
+            $this->deviceSessionService->start($user, $request);
         }
 
         return $next($request);

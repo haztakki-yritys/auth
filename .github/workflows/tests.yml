@@ -1,0 +1,98 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: SQLite
+            database: sqlite
+            image: ''
+            port: ''
+            username: ''
+          - name: MySQL 8.4
+            database: mysql
+            image: mysql:8.4
+            port: 3306
+            username: root
+          - name: MySQL 9.7
+            database: mysql
+            image: mysql:9.7
+            port: 3306
+            username: root
+          - name: Postgres 15
+            database: pgsql
+            image: postgres:15
+            port: 5432
+            username: postgres
+          - name: Postgres 18
+            database: pgsql
+            image: postgres:18
+            port: 5432
+            username: postgres
+
+    services:
+      mysql:
+        image: ${{ matrix.database == 'mysql' && matrix.image || '' }}
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: yes
+          MYSQL_DATABASE: auth_testing
+        ports:
+          - 3306:3306
+        options: --health-cmd="mysqladmin ping -h 127.0.0.1" --health-interval=10s --health-timeout=5s --health-retries=10
+
+      redis:
+        image: ${{ matrix.database == 'sqlite' && 'redis:7' || '' }}
+        ports:
+          - 6379:6379
+        options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=10
+
+      postgres:
+        image: ${{ matrix.database == 'pgsql' && matrix.image || '' }}
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: auth_testing
+        ports:
+          - 5432:5432
+        options: --health-cmd="pg_isready" --health-interval=10s --health-timeout=5s --health-retries=10
+
+    name: ${{ matrix.name }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: intl, pdo_sqlite, pdo_mysql, pdo_pgsql, redis
+          coverage: none
+
+      - run: composer update --no-interaction --prefer-dist
+
+      - run: vendor/bin/pint --test
+        if: matrix.database == 'sqlite'
+
+      - run: vendor/bin/phpstan analyse --no-progress
+        if: matrix.database == 'sqlite'
+
+      - run: vendor/bin/pest --compact
+        if: matrix.database == 'sqlite'
+        env:
+          REDIS_HOST: 127.0.0.1
+
+      - run: vendor/bin/pest --compact
+        if: matrix.database != 'sqlite'
+        env:
+          DB_CONNECTION: ${{ matrix.database }}
+          DB_HOST: 127.0.0.1
+          DB_PORT: ${{ matrix.port }}
+          DB_DATABASE: auth_testing
+          DB_USERNAME: ${{ matrix.username }}
+          DB_PASSWORD: ${{ matrix.database == 'pgsql' && 'postgres' || '' }}

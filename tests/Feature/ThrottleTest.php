@@ -40,9 +40,9 @@ test('the right password is refused after five wrong ones', function () {
         ->create();
     $signInService = App::make(SignInService::class);
 
-    attemptTimes(5, fn (): SignInResult => $signInService->attemptPassword(Request::instance(), $user->email, 'wrong', false));
+    attemptTimes(5, fn (): SignInResult => $signInService->attemptPassword($user->email, 'wrong', false, Request::instance()));
 
-    $signInService->attemptPassword(Request::instance(), $user->email, 'password', false);
+    $signInService->attemptPassword($user->email, 'password', false, Request::instance());
 })
     ->throws(ValidationException::class, 'Too many attempts.');
 
@@ -51,11 +51,11 @@ test('a successful sign-in starts the count again', function () {
         ->create();
     $signInService = App::make(SignInService::class);
 
-    attemptTimes(4, fn (): SignInResult => $signInService->attemptPassword(Request::instance(), $user->email, 'wrong', false));
-    $signInService->attemptPassword(Request::instance(), $user->email, 'password', false);
-    attemptTimes(4, fn (): SignInResult => $signInService->attemptPassword(Request::instance(), $user->email, 'wrong', false));
+    attemptTimes(4, fn (): SignInResult => $signInService->attemptPassword($user->email, 'wrong', false, Request::instance()));
+    $signInService->attemptPassword($user->email, 'password', false, Request::instance());
+    attemptTimes(4, fn (): SignInResult => $signInService->attemptPassword($user->email, 'wrong', false, Request::instance()));
 
-    expect($signInService->attemptPassword(Request::instance(), $user->email, 'password', false))->toBe(SignInResult::SignedIn);
+    expect($signInService->attemptPassword($user->email, 'password', false, Request::instance()))->toBe(SignInResult::SignedIn);
 });
 
 test('the right authenticator code is refused after five wrong ones', function () {
@@ -121,9 +121,9 @@ test('the package does not throttle when the application turns it off', function
         ->create();
     $signInService = App::make(SignInService::class);
 
-    attemptTimes(5, fn (): SignInResult => $signInService->attemptPassword(Request::instance(), $user->email, 'wrong', false));
+    attemptTimes(5, fn (): SignInResult => $signInService->attemptPassword($user->email, 'wrong', false, Request::instance()));
 
-    expect($signInService->attemptPassword(Request::instance(), $user->email, 'password', false))->toBe(SignInResult::SignedIn);
+    expect($signInService->attemptPassword($user->email, 'password', false, Request::instance()))->toBe(SignInResult::SignedIn);
 });
 
 test('guesses from one IP address do not lock the owner out of phone sign-in', function () {
@@ -152,3 +152,75 @@ test('one account can send only three phone codes a minute from profile saves', 
     }
 })
     ->throws(ValidationException::class, 'Too many attempts.');
+
+test('accented spellings of an email address share one sign-in limit', function () {
+    $user = User::factory()
+        ->create([
+            'email' => 'aino@example.fi',
+        ]);
+    $signInService = App::make(SignInService::class);
+
+    attemptTimes(5, fn (): SignInResult => $signInService->attemptPassword('äino@example.fi', 'wrong', false, Request::instance()));
+
+    $signInService->attemptPassword($user->email, 'password', false, Request::instance());
+})
+    ->throws(ValidationException::class, 'Too many attempts.');
+
+test('an account can only send so many phone codes a day', function () {
+    Config::set([
+        'haztakki-auth.throttle.limiters.phone_codes.max_attempts' => 100,
+        'haztakki-auth.throttle.limiters.phone_codes_daily.max_attempts' => 2,
+    ]);
+    App::instance(SmsTransport::class, new FakeSmsTransport);
+    $user = User::factory()
+        ->create([
+            'pending_phone' => '+358401234567',
+        ]);
+    $profileService = App::make(ProfileService::class);
+
+    foreach (range(1, 2) as $day) {
+        $this->travel(2)->minutes();
+        $profileService->resendPhoneVerification($user);
+    }
+
+    $this->travel(2)->minutes();
+    $profileService->resendPhoneVerification($user);
+})
+    ->throws(ValidationException::class, 'Too many attempts.');
+
+test('a number can only be texted so many times a day, whether or not it is registered', function (bool $registered) {
+    Config::set('haztakki-auth.throttle.limiters.texts_per_number.max_attempts', 1);
+    App::instance(SmsTransport::class, new FakeSmsTransport);
+
+    if ($registered) {
+        User::factory()
+            ->withPhone()
+            ->create();
+    }
+
+    $oneTimeCodeService = App::make(OneTimeCodeService::class);
+    $oneTimeCodeService->sendLogin('+358401234567');
+
+    $this->travel(2)->minutes();
+    $oneTimeCodeService->sendLogin('+358401234567');
+})
+    ->with([
+        'registered' => true,
+        'unregistered' => false,
+    ])
+    ->throws(ValidationException::class, 'Too many attempts.');
+
+test('wrong two-factor codes from one address do not lock out another', function () {
+    Config::set('haztakki-auth.throttle.limiters.two_factor.max_attempts', 1);
+    $user = User::factory()
+        ->withTwoFactor('TESTSECRET234567')
+        ->create();
+    $twoFactorService = App::make(TwoFactorService::class);
+
+    Request::instance()->server->set('REMOTE_ADDR', '203.0.113.7');
+    $twoFactorService->verify($user, '000000');
+
+    Request::instance()->server->set('REMOTE_ADDR', '198.51.100.23');
+
+    expect($twoFactorService->verify($user, (new Google2FA)->getCurrentOtp('TESTSECRET234567')))->toBeTrue();
+});

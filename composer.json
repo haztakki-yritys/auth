@@ -2,12 +2,33 @@
     "$schema": "https://getcomposer.org/schema.json",
     "name": "haztakki-yritys/auth",
     "type": "library",
-    "description": "Sign-in, registration, passkeys, two-factor, device sessions and security emails for Laravel.",
+    "description": "Auth is a frontend agnostic authentication backend for Laravel. It includes sign-in, registration, password resets, email verification, email changes, passkeys, two-factor authentication, SMS codes, device management and sign-in alerts.",
+    "keywords": [
+        "laravel",
+        "auth",
+        "authentication",
+        "passkeys",
+        "two-factor",
+        "sessions"
+    ],
+    "homepage": "https://github.com/haztakki-yritys/auth",
     "license": "MIT",
+    "authors": [
+        {
+            "name": "Häztäkki Solutions",
+            "homepage": "https://haztakki.solutions"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/haztakki-yritys/auth/issues",
+        "source": "https://github.com/haztakki-yritys/auth",
+        "security": "https://github.com/haztakki-yritys/auth/security/policy"
+    },
     "require": {
         "php": "^8.5",
+        "ext-intl": "*",
         "bacon/bacon-qr-code": "^3.1",
-        "laravel/framework": "^13.17",
+        "laravel/framework": "^13.32",
         "laravel/passkeys": "^0.2.1",
         "pragmarx/google2fa": "^9.1",
         "red-explosion/laravel-sqids": "^2.1"

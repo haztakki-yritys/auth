@@ -17,26 +17,35 @@ use function Illuminate\Support\defer;
 
 class SessionsSignedOut implements ShouldBroadcastNow
 {
-    public function __construct(public string $userIdentifier) {}
+    /**
+     * @param  list<string>  $devices
+     */
+    public function __construct(
+        public string $userIdentifier,
+        public array $devices,
+    ) {}
 
     /**
-     * Asks the person's open browsers to check their session once the response
-     * has gone out. It carries no session IDs, so each browser finds out on
-     * its next request whether it was the one signed out.
+     * Tells the person's open pages which devices were signed out, once the
+     * response has gone out. It names them by their identifiers, never by
+     * session ID, so each page compares them with its own device.
+     *
+     * @param  list<string>  $devices
      */
-    public static function announce(User $user): void
+    public static function announce(User $user, array $devices): void
     {
-        if (! AuthConfig::boolean('broadcasting.enabled')) {
+        if (! AuthConfig::boolean('broadcasting.enabled') || $devices === []) {
             return;
         }
 
         $event = App::make(static::class, [
             'userIdentifier' => $user->identifier(),
+            'devices' => $devices,
         ]);
 
         defer(function () use ($event): void {
             static::deliver($event);
-        }, 'sessions-signed-out-' . $event->userIdentifier);
+        }, 'sessions-signed-out-' . $event->userIdentifier . '-' . implode(',', $devices));
     }
 
     /**
@@ -46,6 +55,16 @@ class SessionsSignedOut implements ShouldBroadcastNow
     {
         return [
             new PrivateChannel(AuthConfig::string('broadcasting.channel') . '.' . $this->userIdentifier),
+        ];
+    }
+
+    /**
+     * @return array{devices: list<string>}
+     */
+    public function broadcastWith(): array
+    {
+        return [
+            'devices' => $this->devices,
         ];
     }
 

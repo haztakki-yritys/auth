@@ -139,25 +139,25 @@ class ProfileService
     }
 
     /**
-     * Puts the old address back from the undo link sent to it. The change
-     * is only undone while the new address is still on the account and
-     * the old one is still free. The old address is verified, since
-     * the link proved it, and every device is signed out.
+     * Puts the old address back from the undo link sent to it, even after
+     * further changes, as long as no other account has it. The address
+     * is verified, since the link proved it, and the account is then
+     * secured, because whoever changed the address may still be in.
      */
-    public function undoEmailChange(User $user, string $from, string $to): bool
+    public function undoEmailChange(User $user, string $email): bool
     {
-        if ($user->email !== $from || $this->isEmailTaken($user, $to)) {
+        if ($this->isEmailTaken($user, $email)) {
             return false;
         }
 
         $user->forceFill([
-            'email' => $to,
+            'email' => $email,
             'pending_email' => null,
             'email_verified_at' => Date::now(),
         ])
             ->save();
 
-        $this->accountSecurityService->signOutEverywhere($user, SignOutReason::EmailChangeUndone);
+        $this->accountSecurityService->secureAccount($user, SignOutReason::EmailChangeUndone);
 
         return true;
     }
@@ -175,7 +175,7 @@ class ProfileService
         $user->notify(AuthConfig::notification('confirm_email_change', $email));
     }
 
-    public function resendVerification(User $user): void
+    public function resendEmailVerification(User $user): void
     {
         $this->throttleService->hit('email_verifications', (string) $user->getKey(), 'email');
 
@@ -189,6 +189,8 @@ class ProfileService
 
     protected function newEmail(User $user, string $email): ?string
     {
+        $email = $user::normaliseEmail($email);
+
         return $email !== $user->email && $email !== $user->pending_email ? $email : null;
     }
 
@@ -210,6 +212,7 @@ class ProfileService
     protected function throttlePhoneCodes(User $user): void
     {
         $this->throttleService->hit('phone_codes', (string) $user->getKey(), 'phone');
+        $this->throttleService->hit('phone_codes_daily', (string) $user->getKey(), 'phone');
     }
 
     protected function stagePhone(User $user, ?string $phone): void
@@ -381,7 +384,7 @@ class ProfileService
     protected function isEmailTaken(User $user, string $email): bool
     {
         return AuthConfig::userModel()::query()
-            ->where('email', $email)
+            ->where('email', $user::normaliseEmail($email))
             ->whereKeyNot($user->getKey())
             ->exists();
     }
@@ -398,17 +401,16 @@ class ProfileService
 
     protected function notifyEmailChanged(User $user, string $oldEmail, string $newEmail): void
     {
-        Notification::route('mail', $oldEmail)->notify(AuthConfig::notification('email_changed', $oldEmail, $newEmail, $this->undoEmailChangeUrl($user, $oldEmail, $newEmail)));
+        Notification::route('mail', $oldEmail)->notify(AuthConfig::notification('email_changed', $oldEmail, $newEmail, $this->undoEmailChangeUrl($user, $oldEmail)));
 
         $user->notify(AuthConfig::notification('email_changed', $oldEmail, $newEmail));
     }
 
-    protected function undoEmailChangeUrl(User $user, string $oldEmail, string $newEmail): string
+    protected function undoEmailChangeUrl(User $user, string $oldEmail): string
     {
         return URL::temporarySignedRoute(AuthConfig::routeName('undo_email_change'), Date::now()->addMinutes(AuthConfig::integer('email_changes.undo_expire')), [
             'user' => $user->identifier(),
-            'from' => $newEmail,
-            'to' => $oldEmail,
+            'email' => $oldEmail,
         ]);
     }
 }

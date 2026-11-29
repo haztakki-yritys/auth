@@ -1,0 +1,90 @@
+<?php
+
+declare(strict_types=1);
+
+use Haztakki\Auth\Models\DeviceSession;
+use Haztakki\Auth\Services\AccountSecurityService;
+use Haztakki\Auth\Tests\Fixtures\User;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Str;
+
+/**
+ * Points the session store at the driver, as an application would. Redis
+ * is skipped when no server is running, and the file driver gets its
+ * own folder, so the tests never touch real sessions.
+ */
+function useSessionDriver(string $driver): void
+{
+    match ($driver) {
+        'file' => useSessionFolder(),
+        'redis' => ensureRedisIsRunning(),
+        'database' => Schema::create('sessions', function (Blueprint $table): void {
+            $table->string('id')->primary();
+            $table->foreignId('user_id')->nullable()->index();
+            $table->string('ip_address', 45)->nullable();
+            $table->text('user_agent')->nullable();
+            $table->longText('payload');
+            $table->integer('last_activity')->index();
+        }),
+    };
+
+    Config::set('session.driver', $driver);
+    App::make('session')->forgetDrivers();
+}
+
+function useSessionFolder(): void
+{
+    $folder = sys_get_temp_dir() . '/haztakki-auth-sessions-' . Str::random(8);
+
+    File::ensureDirectoryExists($folder);
+    Config::set('session.files', $folder);
+
+    test()->beforeApplicationDestroyed(fn () => File::deleteDirectory($folder));
+}
+
+function ensureRedisIsRunning(): void
+{
+    try {
+        Redis::connection()->ping();
+    } catch (Throwable) {
+        test()->markTestSkipped('Redis is not running.');
+    }
+}
+
+test('signing a device out ends its session, whichever driver stores it', function (string $driver) {
+    useSessionDriver($driver);
+
+    $user = User::factory()
+        ->create();
+    $current = DeviceSession::factory()
+        ->for($user)
+        ->create();
+    $other = DeviceSession::factory()
+        ->for($user)
+        ->create([
+            'session_id' => Str::random(40),
+        ]);
+
+    $handler = Session::getHandler();
+    $handler->write($other->session_id, serialize([
+        'signed_in' => true,
+    ]));
+
+    expect($handler->read($other->session_id))->not->toBe('');
+
+    App::make(AccountSecurityService::class)->signOutDevice($user, $other->identifier(), $current->session_id);
+
+    expect($handler->read($other->session_id))->toBe('')
+        ->and(DeviceSession::query()->whereKey($other->getKey())->exists())->toBeFalse();
+})
+    ->with([
+        'file',
+        'redis',
+        'database',
+    ]);

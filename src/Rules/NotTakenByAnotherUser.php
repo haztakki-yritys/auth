@@ -33,8 +33,17 @@ readonly class NotTakenByAnotherUser implements ValidationRule
     protected function isTaken(mixed $value): bool
     {
         return AuthConfig::userModel()::query()
-            ->whereAny($this->columns, $value)
+            ->whereAny($this->columns, $this->normalised($value))
             ->whereKeyNot(Auth::id())
             ->exists();
+    }
+
+    /**
+     * Email addresses are stored in lowercase, so one is compared
+     * in lowercase too.
+     */
+    protected function normalised(mixed $value): mixed
+    {
+        return is_string($value) && in_array('email', $this->columns, true) ? AuthConfig::userModel()::normaliseEmail($value) : $value;
     }
 }

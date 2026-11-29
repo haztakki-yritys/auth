@@ -25,8 +25,8 @@ class RecognisedDeviceFactory extends Factory
         return [
             'user_id' => AuthConfig::userModel()::factory(),
             'device_id' => (string) Str::uuid(),
-            'user_agent' => $this->faker->userAgent(),
             'ip_address' => $this->faker->ipv4(),
+            'user_agent' => $this->faker->userAgent(),
             'country' => 'FI',
             'last_seen_at' => Date::now(),
         ];

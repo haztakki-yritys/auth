@@ -32,7 +32,7 @@ class UndoEmailChangeController
 
         $account = $this->findUser($user);
 
-        if (! $profileService->undoEmailChange($account, $request->string('from')->toString(), $request->string('to')->toString())) {
+        if (! $profileService->undoEmailChange($account, $request->string('email')->toString())) {
             return Redirect::to(AuthConfig::route('login', [
                 'email_change_undo_failed' => 1,
             ]));

@@ -1,0 +1,95 @@
+<?php
+
+declare(strict_types=1);
+
+use Haztakki\Auth\Contracts\SmsTransport;
+use Haztakki\Auth\Models\DeviceSession;
+use Haztakki\Auth\Notifications\PasswordChanged;
+use Haztakki\Auth\Notifications\TwoFactorChanged;
+use Haztakki\Auth\Tests\Fixtures\FakeSmsTransport;
+use Haztakki\Auth\Tests\Fixtures\User;
+use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Session;
+use PragmaRX\Google2FA\Google2FA;
+
+beforeEach(function (): void {
+    Notification::fake();
+});
+
+test('a user changes their own password', function () {
+    $user = User::factory()
+        ->create();
+
+    $user->changePassword('a-new-long-password');
+
+    expect(Hash::check('a-new-long-password', $user->fresh()?->password ?? ''))->toBeTrue();
+
+    Notification::assertSentTo($user, PasswordChanged::class);
+});
+
+test('a user turns two-factor on and off', function () {
+    $user = User::factory()
+        ->create();
+
+    $user->enableTwoFactor();
+
+    expect($user->hasTwoFactorEnabled())->toBeFalse()
+        ->and($user->twoFactorQrCodeSvg())->toContain('<svg')
+        ->and($user->twoFactorRecoveryCodes())->toHaveCount(8);
+
+    $user->confirmTwoFactor((new Google2FA)->getCurrentOtp((string) $user->twoFactorSecret()));
+
+    expect($user->hasTwoFactorEnabled())->toBeTrue()
+        ->and($user->verifyTwoFactorRecoveryCode($user->twoFactorRecoveryCodes()[0]))->toBeTrue();
+
+    $user->disableTwoFactor();
+
+    expect($user->hasTwoFactorEnabled())->toBeFalse();
+
+    Notification::assertSentToTimes($user, TwoFactorChanged::class, 2);
+});
+
+test('a user updates their profile and confirms a new phone number', function () {
+    $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
+    $user = User::factory()
+        ->create();
+
+    $user->updateProfile([
+        'name' => 'Aino Virtanen',
+        'email' => $user->email,
+        'phone' => '+358401234567',
+    ]);
+
+    $user->verifyPhone((string) $sms->lastCode());
+
+    expect($user->fresh())
+        ->name->toBe('Aino Virtanen')
+        ->phone->toBe('+358401234567');
+});
+
+test('a user signs out their other devices but never this one', function () {
+    $user = User::factory()
+        ->create();
+    $current = DeviceSession::factory()
+        ->for($user)
+        ->create([
+            'session_id' => Session::getId(),
+        ]);
+    $lost = DeviceSession::factory()
+        ->for($user)
+        ->create();
+    $other = DeviceSession::factory()
+        ->for($user)
+        ->create();
+
+    $user->signOutDevice($current->identifier());
+    $user->signOutDevice($lost->identifier(), 'Lost phone');
+
+    expect($user->activeDevices()->modelKeys())->toEqualCanonicalizing([$current->getKey(), $other->getKey()]);
+
+    $user->signOutOtherDevices();
+
+    expect($user->activeDevices()->modelKeys())->toBe([$current->getKey()]);
+});
