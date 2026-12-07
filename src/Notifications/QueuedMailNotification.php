@@ -4,20 +4,16 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Notifications;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Concerns\RetriesWithConfiguredBackoff;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Notifications\Notification;
-use Illuminate\Queue\Attributes\Tries;
 
-/**
- * Queued once any surrounding transaction commits, so an email never goes
- * out for a change that was rolled back.
- */
-#[Tries(3)]
-abstract class QueuedMailNotification extends Notification implements ShouldQueueAfterCommit
+abstract class QueuedMailNotification extends Notification implements ShouldBeEncrypted, ShouldQueueAfterCommit
 {
     use Queueable;
+    use RetriesWithConfiguredBackoff;
 
     /**
      * @return array<int, string>
@@ -27,13 +23,5 @@ abstract class QueuedMailNotification extends Notification implements ShouldQueu
         return [
             'mail',
         ];
-    }
-
-    /**
-     * @return list<int>
-     */
-    public function backoff(): array
-    {
-        return array_values(array_map(intval(...), AuthConfig::array('mail.backoff')));
     }
 }

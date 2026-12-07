@@ -3,10 +3,11 @@
 declare(strict_types=1);
 
 use Haztakki\Auth\Contracts\SmsTransport;
+use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Notifications\PasswordChanged;
 use Haztakki\Auth\Notifications\TwoFactorChanged;
-use Haztakki\Auth\Tests\Fixtures\FakeSmsTransport;
+use Haztakki\Auth\Testing\FakeSmsTransport;
 use Haztakki\Auth\Tests\Fixtures\User;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Hash;
@@ -33,17 +34,19 @@ test('a user turns two-factor on and off', function () {
     $user = User::factory()
         ->create();
 
+    $this->confirmIdentity($user, ConfirmationMethod::Password);
     $user->enableTwoFactor();
 
     expect($user->hasTwoFactorEnabled())->toBeFalse()
         ->and($user->twoFactorQrCodeSvg())->toContain('<svg')
-        ->and($user->twoFactorRecoveryCodes())->toHaveCount(8);
+        ->and($user->twoFactorRecoveryCodes())->toBe([]);
 
     $user->confirmTwoFactor((new Google2FA)->getCurrentOtp((string) $user->twoFactorSecret()));
 
     expect($user->hasTwoFactorEnabled())->toBeTrue()
         ->and($user->verifyTwoFactorRecoveryCode($user->twoFactorRecoveryCodes()[0]))->toBeTrue();
 
+    $this->confirmIdentity($user);
     $user->disableTwoFactor();
 
     expect($user->hasTwoFactorEnabled())->toBeFalse();
@@ -55,6 +58,7 @@ test('a user updates their profile and confirms a new phone number', function ()
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
     $user = User::factory()
         ->create();
+    $this->confirmIdentity($user, ConfirmationMethod::Password);
 
     $user->updateProfile([
         'name' => 'Aino Virtanen',

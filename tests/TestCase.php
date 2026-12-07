@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Tests;
 
 use Haztakki\Auth\AuthServiceProvider;
+use Haztakki\Auth\Testing\InteractsWithAuth;
 use Haztakki\Auth\Tests\Fixtures\User;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -15,6 +16,7 @@ use RedExplosion\Sqids\SqidsServiceProvider;
 
 abstract class TestCase extends BaseTestCase
 {
+    use InteractsWithAuth;
     use RefreshDatabase;
 
     /**
@@ -51,9 +53,11 @@ abstract class TestCase extends BaseTestCase
             'security.edit' => '/account/security',
             'password.request' => '/forgot-password',
             'password.reset' => '/reset-password/{token}',
+            'password.confirm' => '/confirm-password',
+            'identity.confirm' => '/confirm-identity',
             'verification.verify' => '/email/verify/{user}/{hash}',
             'email.change.confirm' => '/email/change/{user}',
-            'email.change.undo' => '/email/undo/{user}',
+            'account.reclaim' => '/account/reclaim/{user}',
         ] as $name => $uri) {
             Route::get($uri, fn (): string => $name)->name($name);
         }

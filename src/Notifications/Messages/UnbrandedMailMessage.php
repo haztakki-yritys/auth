@@ -5,12 +5,10 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Notifications\Messages;
 
 use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Support\EmailUrl;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Lang;
 
-/**
- * A plain message with no Laravel header, footer, greeting or sign-off.
- */
 class UnbrandedMailMessage extends MailMessage
 {
     public function __construct()
@@ -21,10 +19,6 @@ class UnbrandedMailMessage extends MailMessage
         ]);
     }
 
-    /**
-     * Every security notice opens with what happened, as the subject
-     * and again as the first line, so the two always agree.
-     */
     public function notice(string $summary): static
     {
         return $this
@@ -32,26 +26,27 @@ class UnbrandedMailMessage extends MailMessage
             ->line($summary . '.');
     }
 
-    /**
-     * For changes to how someone signs in, such as their email address,
-     * password or phone number, and for sign-ins from somewhere new.
-     */
     public function resetPasswordAction(?string $warning = null): static
     {
         return $this
             ->line($warning ?? Lang::get('If you didn\'t do this, reset your password now.'))
-            ->action(Lang::get('Reset your password'), AuthConfig::route('password_request'));
+            ->action(Lang::get('Reset your password'), EmailUrl::route('password_request'));
     }
 
-    /**
-     * For changes to security settings, such as two-factor
-     * authentication and passkeys.
-     */
     public function reviewSecurityAction(): static
     {
         return $this
             ->line(Lang::get('If you didn\'t do this, review your security settings now.'))
-            ->action(Lang::get('Review your security settings'), AuthConfig::route('security'));
+            ->action(Lang::get('Review your security settings'), EmailUrl::route('security'));
+    }
+
+    public function linkExpiresIn(int $minutes): static
+    {
+        return $this->line(match (true) {
+            $minutes % (60 * 24) === 0 => Lang::choice('This link expires in :count day.|This link expires in :count days.', intdiv($minutes, 60 * 24)),
+            $minutes % 60 === 0 => Lang::choice('This link expires in :count hour.|This link expires in :count hours.', intdiv($minutes, 60)),
+            default => Lang::choice('This link expires in :count minute.|This link expires in :count minutes.', $minutes),
+        });
     }
 
     /**

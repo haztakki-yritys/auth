@@ -7,10 +7,6 @@ namespace Haztakki\Auth\Notifications\Messages;
 use Illuminate\Contracts\Support\Htmlable;
 use Stringable;
 
-/**
- * A short list of labelled facts, such as when and where a sign-in
- * happened. It renders as a table in HTML and as lines in text.
- */
 class MailDetails implements Htmlable, Stringable
 {
     /**

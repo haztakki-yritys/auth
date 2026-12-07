@@ -3,22 +3,21 @@
 declare(strict_types=1);
 
 use Haztakki\Auth\Models\DeviceSession;
+use Haztakki\Auth\Services\AccountDeletionService;
 use Haztakki\Auth\Services\AccountSecurityService;
 use Haztakki\Auth\Tests\Fixtures\User;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Session\CacheBasedSessionHandler;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 
-/**
- * Points the session store at the driver, as an application would. Redis
- * is skipped when no server is running, and the file driver gets its
- * own folder, so the tests never touch real sessions.
- */
 function useSessionDriver(string $driver): void
 {
     match ($driver) {
@@ -88,3 +87,23 @@ test('signing a device out ends its session, whichever driver stores it', functi
         'redis',
         'database',
     ]);
+
+test('deleting an account ends every session, even when one has already gone from the store', function () {
+    Session::extend('forgetful', fn () => new CacheBasedSessionHandler(Cache::store('array'), 120));
+    Config::set('session.driver', 'forgetful');
+    App::make('session')->forgetDrivers();
+
+    $user = User::factory()->create(['deletion_scheduled_at' => Date::now()->subDay()]);
+    $gone = DeviceSession::factory()->for($user)->create();
+    $live = DeviceSession::factory()->for($user)->create();
+
+    $handler = Session::getHandler();
+    $handler->write($live->session_id, serialize(['signed_in' => true]));
+
+    expect($handler->read($gone->session_id))->toBe('')
+        ->and($handler->read($live->session_id))->not->toBe('');
+
+    App::make(AccountDeletionService::class)->deleteDue();
+
+    expect($handler->read($live->session_id))->toBe('');
+});

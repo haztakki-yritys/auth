@@ -10,13 +10,17 @@ use Haztakki\Auth\Http\Middleware\TrackDeviceSession;
 use Haztakki\Auth\Notifications\PasswordChanged;
 use Haztakki\Auth\Services\AccountSecurityService;
 use Haztakki\Auth\Services\DeviceSessionService;
+use Haztakki\Auth\Services\PasswordService;
 use Haztakki\Auth\Services\ProfileService;
+use Haztakki\Auth\Services\RegistrationService;
 use Haztakki\Auth\Services\SignInService;
 use Haztakki\Auth\Services\TwoFactorService;
 use Haztakki\Auth\Tests\Fixtures\User;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
@@ -75,6 +79,7 @@ test('a switched-off feature refuses to run', function (Closure $call) {
         'phone verification' => fn (User $user) => App::make(ProfileService::class)->verifyPhone($user, '123456'),
         'device sessions' => fn (User $user) => App::make(DeviceSessionService::class)->active($user),
         'remote sign-out' => fn (User $user) => App::make(AccountSecurityService::class)->signOutDevice($user, 'abc', 'session'),
+        'email verification' => fn (User $user) => App::make(ProfileService::class)->resendEmailVerification($user),
     ])
     ->throws(FeatureDisabledException::class);
 
@@ -93,4 +98,27 @@ test('the device middleware lets requests through when device sessions are off',
     $this->actingAs(User::factory()->create())
         ->get('/tracked')
         ->assertOk();
+});
+
+test('registering sends no verification email, and a password reset still verifies the address', function () {
+    Notification::fake();
+
+    $user = App::make(RegistrationService::class)->register([
+        'name' => 'Ada Lovelace',
+        'email' => 'ada@example.com',
+        'password' => 'password',
+    ], false, Request::instance());
+
+    $user->sendEmailVerificationNotification();
+
+    Notification::assertNotSentTo($user, VerifyEmail::class);
+
+    App::make(PasswordService::class)->reset([
+        'email' => 'ada@example.com',
+        'password' => 'new-password-123',
+        'password_confirmation' => 'new-password-123',
+        'token' => Password::createToken($user),
+    ], false, Request::instance());
+
+    expect($user->fresh()?->hasVerifiedEmail())->toBeTrue();
 });

@@ -4,24 +4,29 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Enums;
 
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Exceptions\FeatureDisabledException;
-use Illuminate\Support\Facades\Config;
 
-/**
- * The parts of the package an application can switch off under the
- * "features" config. A feature left out of that config is on.
- */
 enum Feature: string
 {
-    case Passkeys = 'passkeys';
-    case TwoFactor = 'two_factor';
-    case Phone = 'phone';
+    case AccountDeletion = 'account_deletion';
     case DeviceSessions = 'device_sessions';
+    case EmailSignIn = 'email_sign_in';
+    case EmailVerification = 'email_verification';
+    case Impersonation = 'impersonation';
+    case Invitations = 'invitations';
+    case NewDeviceVerification = 'new_device_verification';
+    case Passkeys = 'passkeys';
+    case Phone = 'phone';
+    case SecurityLog = 'security_log';
     case SignInAlerts = 'sign_in_alerts';
+    case TrustedDevices = 'trusted_devices';
+    case TwoFactor = 'two_factor';
+    case TwoFactorReset = 'two_factor_reset';
 
     public function isEnabled(): bool
     {
-        return Config::boolean('haztakki-auth.features.' . $this->value, true);
+        return AuthConfig::boolean('features.' . $this->value);
     }
 
     public function ensureEnabled(): void

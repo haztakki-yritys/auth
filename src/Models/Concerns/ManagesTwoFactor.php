@@ -4,13 +4,10 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Models\Concerns;
 
+use Haztakki\Auth\Services\TrustedDeviceService;
 use Haztakki\Auth\Services\TwoFactorService;
 use Illuminate\Support\Facades\App;
 
-/**
- * Two-factor authentication for a signed-in person, through
- * TwoFactorService. It isn't on until a code confirms it.
- */
 trait ManagesTwoFactor
 {
     public function enableTwoFactor(bool $force = false): void
@@ -69,5 +66,10 @@ trait ManagesTwoFactor
     public function verifyTwoFactorRecoveryCode(string $code): bool
     {
         return App::make(TwoFactorService::class)->verifyRecoveryCode($this, $code);
+    }
+
+    public function forgetTrustedDevices(): void
+    {
+        App::make(TrustedDeviceService::class)->forgetAllDevices($this);
     }
 }

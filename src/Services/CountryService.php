@@ -6,7 +6,8 @@ namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
 use Haztakki\Auth\AuthConfig;
-use Illuminate\Container\Attributes\Singleton;
+use Haztakki\Auth\Support\RequestDetails;
+use Illuminate\Container\Attributes\Scoped;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Date;
@@ -14,7 +15,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Throwable;
 
-#[Singleton]
+#[Scoped]
 class CountryService
 {
     /**
@@ -22,13 +23,10 @@ class CountryService
      */
     protected array $codes = [];
 
-    public function countryCodeOrFallback(?string $ip): string
-    {
-        return $this->countryCode($ip) ?? $this->fallbackCountryCode();
-    }
-
     public function countryCode(?string $ip): ?string
     {
+        $ip = RequestDetails::unmapped($ip);
+
         if (! is_string($ip) || ! $this->isPublicIp($ip)) {
             return null;
         }
@@ -40,11 +38,6 @@ class CountryService
         }
 
         return $this->codes[$key];
-    }
-
-    protected function fallbackCountryCode(): string
-    {
-        return AuthConfig::string('countries.fallback');
     }
 
     protected function isPublicIp(string $ip): bool
@@ -113,7 +106,7 @@ class CountryService
         }
 
         try {
-            return Http::timeout(AuthConfig::integer('countries.timeout'))
+            return Http::timeout(AuthConfig::integer('countries.timeout_in_seconds'))
                 ->acceptJson()
                 ->get(rtrim($baseUrl, '/') . '/ip/' . $ip);
         } catch (Throwable) {
@@ -123,6 +116,6 @@ class CountryService
 
     protected function cacheExpiry(?string $code): CarbonInterface
     {
-        return Date::now()->addMinutes(AuthConfig::integer($code === null ? 'countries.cache_misses_for' : 'countries.cache_for'));
+        return Date::now()->addMinutes(AuthConfig::integer($code === null ? 'countries.miss_cache_lifetime_in_minutes' : 'countries.cache_lifetime_in_minutes'));
     }
 }

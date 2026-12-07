@@ -20,6 +20,6 @@ enum SignOutReason: string
     #[Message('You have been signed out because your password was reset.')]
     case PasswordReset = 'password_reset';
 
-    #[Message('You have been signed out because a change to your email address was undone.')]
-    case EmailChangeUndone = 'email_change_undone';
+    #[Message('You have been signed out because the account was reclaimed by its previous email address.')]
+    case AccountReclaimed = 'account_reclaimed';
 }

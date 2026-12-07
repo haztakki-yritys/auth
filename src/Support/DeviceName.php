@@ -6,10 +6,6 @@ namespace Haztakki\Auth\Support;
 
 use Illuminate\Support\Facades\Lang;
 
-/**
- * Turns a user agent into a name people recognise, such as
- * "Safari on macOS". It only knows the common browsers.
- */
 class DeviceName
 {
     /**

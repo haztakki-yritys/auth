@@ -8,12 +8,14 @@ use Carbon\CarbonInterface;
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\SignOutReason;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
 
 class SignOutNoticeService
 {
+    /**
+     * @internal
+     */
     public function record(string $sessionId, SignOutReason $reason, ?string $note = null): void
     {
         Cache::put($this->sessionKey($sessionId), [
@@ -23,9 +25,7 @@ class SignOutNoticeService
     }
 
     /**
-     * The notice stays for as long as the session could, so a request that
-     * was still running when the device was signed out can't bring the
-     * session back. Each request with that session is signed out.
+     * @internal
      *
      * @return array{reason: SignOutReason, note: string|null}|null
      */
@@ -49,6 +49,9 @@ class SignOutNoticeService
         ];
     }
 
+    /**
+     * @internal
+     */
     public function storeNote(string $note): string
     {
         $token = Str::random(40);
@@ -83,9 +86,7 @@ class SignOutNoticeService
 
     protected function expiresAt(): CarbonInterface
     {
-        $minutes = Config::get('haztakki-auth.sign_out_notices.expire') ?? Config::get('session.lifetime');
-
-        return Date::now()->addMinutes(is_numeric($minutes) ? (int) $minutes : 120);
+        return Date::now()->addMinutes(AuthConfig::nullableInteger('sign_out_notices.expiry_in_minutes') ?? AuthConfig::sessionLifetimeInMinutes());
     }
 
     /**
@@ -95,7 +96,11 @@ class SignOutNoticeService
     {
         $reason = $stored['reason'] ?? null;
 
-        return is_string($reason) ? SignOutReason::tryFrom($reason) : null;
+        if (! is_string($reason)) {
+            return null;
+        }
+
+        return SignOutReason::tryFrom($reason) ?? SignOutReason::SignedOut;
     }
 
     protected function noteKey(string $token): string

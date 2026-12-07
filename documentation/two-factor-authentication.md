@@ -1,0 +1,176 @@
+# Two-factor authentication
+
+- [Introduction](#introduction)
+- [Setting it up](#setting-it-up)
+- [Recovery codes](#recovery-codes)
+- [Turning it off](#turning-it-off)
+- [Trusted devices](#trusted-devices)
+- [Two-factor reset](#two-factor-reset)
+- [Configuration](#configuration)
+
+## Introduction
+
+Two-factor authentication asks for a code from an authenticator app after the password. These docs call that a two-factor code. Requires the `two_factor` [feature](configuration.md#features). For signing in with a code, see [the two-factor challenge](signing-in.md#the-two-factor-challenge).
+
+## Setting it up
+
+Setting up takes two steps, so a person can't lock themselves out with an app that was never set up.
+
+Put the setup routes behind Laravel's `password.confirm` middleware, so someone who finds a signed-in device can't set up two-factor without the password. Setting it up needs a recent identity confirmation of any kind, and `enableTwoFactor()` throws a `ValidationException` on `code` without one.
+
+Put the recovery code routes behind `RequireSecondFactor`, since a password isn't enough to see them once two-factor is on:
+
+```php
+use Haztakki\Auth\Http\Middleware\RequireSecondFactor;
+
+Route::middleware(['auth', 'password.confirm'])->group(function () {
+    Route::post('/two-factor', [TwoFactorController::class, 'store']);
+    Route::get('/two-factor/confirm', [TwoFactorController::class, 'show'])->name('two-factor.confirm');
+    Route::post('/two-factor/confirm', [TwoFactorController::class, 'confirm']);
+});
+
+Route::middleware(['auth', RequireSecondFactor::class])->group(function () {
+    Route::get('/two-factor/recovery-codes', [TwoFactorController::class, 'codes'])->name('two-factor.recovery-codes');
+    Route::post('/two-factor/recovery-codes', [TwoFactorController::class, 'regenerate']);
+});
+```
+
+First, create a secret and show the QR code:
+
+```php
+public function store(Request $request): RedirectResponse
+{
+    $request->user()->enableTwoFactor();
+
+    return redirect()->route('two-factor.confirm');
+}
+
+public function show(Request $request): View
+{
+    return view('auth.two-factor-confirm', [
+        'qrCode' => $request->user()->twoFactorQrCodeSvg(),
+    ]);
+}
+```
+
+Then confirm it with a two-factor code:
+
+```php
+public function confirm(Request $request): RedirectResponse
+{
+    $request->validate(['code' => ['required', 'string']]);
+
+    $request->user()->confirmTwoFactor($request->string('code')->toString());
+
+    return redirect()->route('two-factor.recovery-codes');
+}
+```
+
+Two-factor authentication isn't on until `confirmTwoFactor()` gets a valid code. A wrong code throws a `ValidationException`. Once it's on, the person gets an email, and the code they entered counts as confirming with a second factor, so the recovery codes page opens straight away. Until then, codes from the new secret don't count anywhere else, such as for [confirming identity](confirming-identity.md).
+
+`enableTwoFactor()` keeps an unconfirmed secret if there is one, so reloading the page doesn't change the QR code. Calling it from another session replaces the unconfirmed secret, since the secret only works from the session that created it. Pass `force: true` to start again with a new secret. Once two-factor is on, `enableTwoFactor()` throws a `LogicException`, so call `disableTwoFactor()` first.
+
+To draw your own QR code, use `twoFactorQrCodeUrl()` for the `otpauth://` address, or `twoFactorSecret()` for the secret on its own. `twoFactorQrCodeSvg()`, `twoFactorQrCodeUrl()` and `twoFactorSecret()` only work during setup, from the session that started it. Once two-factor is on, the secret is never shown again.
+
+## Recovery codes
+
+```php
+$codes = $request->user()->twoFactorRecoveryCodes();
+
+$request->user()->regenerateTwoFactorRecoveryCodes();
+```
+
+Recovery codes only exist once two-factor is confirmed. Each works once, in place of a two-factor code. Seeing the codes, and making new ones, need a recent [identity confirmation with a second factor](confirming-identity.md#requiring-a-second-factor). Without one, both throw a `ValidationException` on `code`.
+
+To check a code yourself, `verifyTwoFactorCode($code)` and `verifyTwoFactorRecoveryCode($code)` return whether it's right, and `TwoFactorService::verifyCodeOrRecoveryCode($user, $code)` accepts either. They return `false` until two-factor authentication is confirmed, count towards the two-factor limits, and cancel a pending [reset](#two-factor-reset).
+
+## Turning it off
+
+```php
+$request->user()->hasTwoFactorEnabled();
+
+$request->user()->disableTwoFactor();
+```
+
+Turning it off needs a recent [identity confirmation with a second factor](confirming-identity.md#requiring-a-second-factor), such as a two-factor code, a recovery code or a passkey. Put the route behind `RequireSecondFactor`. Without one, `disableTwoFactor()` throws a `ValidationException` on `code`. Someone who has lost their app uses a recovery code, or a [two-factor reset](#two-factor-reset).
+
+For support staff, `TwoFactorService::forceDisable($user)` turns it off without a confirmation, and still emails the person and logs it. Check that whoever calls it is allowed to.
+
+## Trusted devices
+
+With the `trusted_devices` [feature](configuration.md#features) on, a person can choose not to be asked for a code on a device for 30 days (`trusted_devices.trust_duration_in_days`). Pass their choice when completing the challenge:
+
+```php
+$signInService->completeTwoFactorChallenge($request->string('code')->toString(), $request, trustDevice: $request->boolean('trust_device'));
+```
+
+With the feature off, `trustDevice` is ignored. `TrustedDeviceService::isTrusted($user, $request)` says whether the device in use is trusted.
+
+Other devices stop being trusted when the password changes, two-factor authentication is turned on again, or devices are signed out. The device in use stays trusted. Turning two-factor authentication off forgets every device, including the one in use. To ask every device for a code again:
+
+```php
+$request->user()->forgetTrustedDevices();
+```
+
+## Two-factor reset
+
+Someone who has lost both their authenticator app and their recovery codes can turn two-factor off by email, after a wait. It requires the `two_factor_reset` [feature](configuration.md#features).
+
+It's off by default. It takes the password, the inbox and the wait together, so it's only as strong as the person's email account. Switch it on only if your support team can help people who miss the emails.
+
+A reset is only offered to someone who reached the [two-factor challenge](signing-in.md#the-two-factor-challenge) with their password. Signing in with a code sent by email or SMS, or by resetting the password, isn't enough.
+
+```php
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Services\TwoFactorResetService;
+use Illuminate\Http\RedirectResponse;
+
+class TwoFactorResetController
+{
+    public function store(TwoFactorResetService $twoFactorResetService): RedirectResponse
+    {
+        $availableAt = $twoFactorResetService->request();
+
+        $when = $availableAt->setTimezone(AuthConfig::mailTimezone())->toDayDateTimeString();
+
+        return back()->with('status', "You can turn off two-factor authentication after {$when}.");
+    }
+
+    public function update(TwoFactorResetService $twoFactorResetService): RedirectResponse
+    {
+        $twoFactorResetService->sendCompletionLink();
+
+        return back()->with('status', 'Check your email for a link to turn off two-factor authentication.');
+    }
+}
+```
+
+1. `request()` emails the account's address straight away, with a link to cancel.
+2. After `two_factor_reset.wait_in_hours`, 72 by default, the person signs in with their password again, and `sendCompletionLink()` emails the account's address a link that turns two-factor off. Asking early throws a `ValidationException` saying when they can.
+3. The link works until the request lapses, `two_factor_reset.completion_window_in_hours` after the wait, 24 by default. It turns two-factor off and sends the person to your sign-in page, where they sign in with just their password. [New device checks](signing-in.md#new-device-checks) still apply.
+
+The password alone never turns two-factor off, so someone who has only stolen it can't finish a reset, however long the owner takes to notice. Someone who has only the inbox can't start one, since a password reset by email blocks it.
+
+Using a two-factor code or passkey, changing the password, or turning two-factor off or on cancels the request, and any link sent for it stops working. After a password reset, a new request can't be made until the person uses a two-factor code, recovery code or passkey again. `TwoFactorResetService::canRequest()` tells you whether to offer it.
+
+For a page that shows where a request stands, `isPending($user)` says whether there's one, `availableAt($user)` when it can be finished, and `lapsesAt($user)` when it stops counting. `cancel($user)` cancels it and returns whether there was one.
+
+The emailed links open your `two-factor.reset.cancel` and `two-factor.reset.complete` [routes](routes.md#named-routes-your-app-needs), pages with a button that posts to the package's `CancelTwoFactorResetController` or `CompleteTwoFactorResetController`. Each acts only on the request it was sent for.
+
+- Cancelling sends the person to your forgot password page with `?two_factor_reset_cancelled=1`, or `?two_factor_reset_cancel_failed=1` when there was nothing to cancel.
+- Finishing sends them to your sign-in page with `?two_factor_reset_completed=1`, or `?two_factor_reset_complete_failed=1` when nothing changed.
+
+## Configuration
+
+The `two_factor` config sets:
+
+- `issuer`, the name authenticator apps show, which defaults to `app.name`,
+- `recovery_code_count` and `recovery_code_length`,
+- `qr_code`, its `size_in_pixels` and colours,
+- `cache_prefix`, where used codes are kept so none works twice.
+
+`trusted_devices` sets `trust_duration_in_days` and the `cookie` name, and `two_factor_reset` sets the wait and window above.

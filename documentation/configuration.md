@@ -1,0 +1,121 @@
+# Configuration
+
+- [Introduction](#introduction)
+- [Features](#features)
+- [Models and tables](#models-and-tables)
+- [Home page](#home-page)
+- [Environment variables](#environment-variables)
+- [All options](#all-options)
+
+## Introduction
+
+Auth's config lives in `config/haztakki-auth.php`. Publish it with:
+
+```bash
+php artisan vendor:publish --tag=haztakki-auth-config
+```
+
+Each option is commented in the file. This page covers the ones most apps change. Settings with a unit say so in their name, such as `expiry_in_minutes`.
+
+## Features
+
+Email and password sign-in, registration, password resets and email changes are always on. Everything else can be switched on or off:
+
+```php
+'features' => [
+    'passkeys' => true,
+    'two_factor' => true,
+    'phone' => true,
+    'device_sessions' => true,
+    'sign_in_alerts' => true,
+    'security_log' => true,
+    'email_verification' => true,
+    'email_sign_in' => true,
+    'invitations' => true,
+    'account_deletion' => true,
+    'two_factor_reset' => false,
+    'trusted_devices' => false,
+    'new_device_verification' => false,
+    'impersonation' => false,
+],
+```
+
+`two_factor_reset`, `trusted_devices`, `new_device_verification` and `impersonation` change how signing in works for everyone, or give admins more power, so they're off until you switch them on.
+
+A switched-off feature registers no listeners or emails, and with `passkeys` off, laravel/passkeys registers no routes. Calling one of its actions, such as `trust()` or `sendEmailCode()`, throws a `Haztakki\Auth\Exceptions\FeatureDisabledException`.
+
+Checks such as `isTrusted()` return `false`, so you don't need to guard them.
+
+The feature's tables and columns are still migrated, so you can switch it on later.
+
+To hide a page or button for a feature that's off, ask the `Feature` enum:
+
+```php
+use Haztakki\Auth\Enums\Feature;
+
+if (Feature::Passkeys->isEnabled()) {
+    // ...
+}
+```
+
+> [!WARNING]
+> Switching `two_factor` off signs people in without a code, even if they had set it up.
+
+## Models and tables
+
+The user model is taken from the `users` auth provider unless you set `models.user`. It must extend `Haztakki\Auth\Models\User`.
+
+Every other model can be swapped for a subclass, and every table can be renamed:
+
+```php
+'models' => [
+    'user' => null,
+    'device_session' => App\Models\DeviceSession::class,
+    // ...
+],
+
+'tables' => [
+    'device_sessions' => 'auth_device_sessions',
+    // ...
+],
+```
+
+## Home page
+
+`home` is where people go after signing in, unless they were on their way to another page. It's the name of a route, `profile.edit` by default. See [Routes](routes.md#the-home-page) for sending each person somewhere different.
+
+## Environment variables
+
+Only secrets and per-deployment values come from the environment. Set everything else in the config file.
+
+| Variable | What it is | Default |
+|---|---|---|
+| `HAZTAKKI_AUTH_MAIL_TIMEZONE` | The time zone [emails](emails.md#times-in-emails) show times in, such as `Europe/London`. | `app.timezone` |
+| `HAZTAKKI_AUTH_SMS_SENDER` | Who [SMS messages](sms.md) come from, as a name of up to 11 characters or a number you own. | `app.name` |
+| `HAZTAKKI_AUTH_SMS_46ELKS_API_USERNAME` | Your 46elks API username, for sending [SMS messages](sms.md). | None |
+| `HAZTAKKI_AUTH_SMS_46ELKS_API_PASSWORD` | Your 46elks API password. | None |
+| `HAZTAKKI_AUTH_COUNTRY_LOOKUP_URL` | The service that finds the country of an IP address, for [sign-in alerts](emails.md#sign-in-alerts). | `https://countries.dev` |
+
+## All options
+
+| Option | Covered in |
+|---|---|
+| `features` | [Features](#features) |
+| `models`, `tables`, `morph_map` | [Models and tables](#models-and-tables) |
+| `identifier` | [Identifiers](identifiers.md) |
+| `routes`, `home` | [Routes](routes.md) |
+| `passkeys` | [Passkeys](passkeys.md) |
+| `notifications`, `mail` | [Emails](emails.md) |
+| `email_verification`, `email_changes` | [Profile](profile.md) |
+| `sign_in` | [Signing in](signing-in.md) |
+| `remember` | [Remember me](remember-me.md) |
+| `security_log` | [Security log](security-log.md) |
+| `invitations` | [Invitations](invitations.md) |
+| `account_deletion` | [Account deletion](account-deletion.md) |
+| `two_factor_reset` | [Two-factor reset](two-factor-authentication.md#two-factor-reset) |
+| `throttle` | [Rate limiting](rate-limiting.md) |
+| `two_factor` | [Two-factor authentication](two-factor-authentication.md) |
+| `trusted_devices` | [Trusted devices](two-factor-authentication.md#trusted-devices) |
+| `phone`, `one_time_codes`, `sms` | [SMS](sms.md) |
+| `device_sessions`, `sign_out_notices`, `broadcasting` | [Devices](devices.md) |
+| `recognised_devices`, `countries` | [Emails](emails.md#sign-in-alerts) |

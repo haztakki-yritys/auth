@@ -12,10 +12,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Session;
 
-/**
- * The person's signed-in devices. The device they're using now is never
- * signed out from here, so they can't lock themselves out by mistake.
- */
 trait ManagesDevices
 {
     /**
@@ -26,22 +22,14 @@ trait ManagesDevices
         return App::make(DeviceSessionService::class)->active($this);
     }
 
-    /**
-     * The device in use now. Pass its identifier to the page, so it can tell
-     * whether a "sessions.signed-out" broadcast is about this browser.
-     */
     public function currentDevice(): ?DeviceSession
     {
         return App::make(DeviceSessionService::class)->current($this, Session::getId());
     }
 
-    /**
-     * Takes the device's configured identifier. The note is shown on the
-     * signed-out device, such as "Lost phone".
-     */
-    public function signOutDevice(string $identifier, ?string $note = null): void
+    public function signOutDevice(DeviceSession|string $device, ?string $note = null): bool
     {
-        App::make(AccountSecurityService::class)->signOutDevice($this, $identifier, Session::getId(), $note);
+        return App::make(AccountSecurityService::class)->signOutDevice($this, $device, note: $note);
     }
 
     public function signOutOtherDevices(): void

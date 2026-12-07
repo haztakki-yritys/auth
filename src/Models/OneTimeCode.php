@@ -7,6 +7,7 @@ namespace Haztakki\Auth\Models;
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\OneTimeCodePurpose;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -15,7 +16,8 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int|null $user_id
  * @property OneTimeCodePurpose $purpose
- * @property string $phone
+ * @property string|null $phone
+ * @property string|null $email
  * @property string $code_hash
  * @property int $attempts
  * @property Carbon $expires_at
@@ -26,9 +28,14 @@ use Illuminate\Support\Carbon;
     'user_id',
     'purpose',
     'phone',
+    'email',
     'code_hash',
     'attempts',
     'expires_at',
+])]
+#[Hidden([
+    'code_hash',
+    'user_id',
 ])]
 class OneTimeCode extends Model
 {

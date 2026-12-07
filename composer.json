@@ -2,7 +2,7 @@
     "$schema": "https://getcomposer.org/schema.json",
     "name": "haztakki-yritys/auth",
     "type": "library",
-    "description": "Auth is a frontend agnostic authentication backend for Laravel. It includes sign-in, registration, password resets, email verification, email changes, passkeys, two-factor authentication, SMS codes, device management and sign-in alerts.",
+    "description": "A frontend-agnostic authentication backend for Laravel.",
     "keywords": [
         "laravel",
         "auth",
@@ -30,15 +30,18 @@
         "bacon/bacon-qr-code": "^3.1",
         "laravel/framework": "^13.32",
         "laravel/passkeys": "^0.2.1",
-        "pragmarx/google2fa": "^9.1",
-        "red-explosion/laravel-sqids": "^2.1"
+        "pragmarx/google2fa": "^9.1"
     },
     "require-dev": {
         "larastan/larastan": "^3.9",
         "laravel/pint": "^1.27",
         "orchestra/testbench": "^11.0",
         "pestphp/pest": "^5.3",
-        "pestphp/pest-plugin-laravel": "^5.0"
+        "pestphp/pest-plugin-laravel": "^5.0",
+        "red-explosion/laravel-sqids": "^2.1"
+    },
+    "suggest": {
+        "red-explosion/laravel-sqids": "Required to use SqidIdentifier (^2.1)."
     },
     "autoload": {
         "psr-4": {

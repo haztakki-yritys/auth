@@ -2,19 +2,30 @@
 
 declare(strict_types=1);
 
+use Haztakki\Auth\Http\Responses\PasskeyConfirmationResponse;
 use Haztakki\Auth\Http\Responses\PasskeyLoginResponse;
+use Haztakki\Auth\Identifiers\KeyIdentifier;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\OneTimeCode;
 use Haztakki\Auth\Models\Passkey;
 use Haztakki\Auth\Models\RecognisedDevice;
+use Haztakki\Auth\Models\SecurityEvent;
+use Haztakki\Auth\Notifications\AccountDeletionCancelled;
+use Haztakki\Auth\Notifications\AccountDeletionScheduled;
+use Haztakki\Auth\Notifications\AccountReclaimed;
 use Haztakki\Auth\Notifications\ConfirmEmailChange;
 use Haztakki\Auth\Notifications\EmailChangeCancelled;
 use Haztakki\Auth\Notifications\EmailChanged;
+use Haztakki\Auth\Notifications\Invitation;
 use Haztakki\Auth\Notifications\PasskeyChanged;
 use Haztakki\Auth\Notifications\PasswordChanged;
 use Haztakki\Auth\Notifications\PhoneChangeCancelled;
 use Haztakki\Auth\Notifications\PhoneChanged;
+use Haztakki\Auth\Notifications\QueuedResetPassword;
+use Haztakki\Auth\Notifications\SignInCode;
 use Haztakki\Auth\Notifications\TwoFactorChanged;
+use Haztakki\Auth\Notifications\TwoFactorResetReady;
+use Haztakki\Auth\Notifications\TwoFactorResetRequested;
 use Haztakki\Auth\Notifications\UnrecognisedSignIn;
 use Haztakki\Auth\Sms\Transport\FortySixElksTransport;
 
@@ -25,11 +36,12 @@ return [
     | Features
     |--------------------------------------------------------------------------
     |
-    | Email and password sign-in, registration, password resets, email
-    | verification and email changes are always on. Each feature here
-    | can be switched off, after which it registers nothing and its
-    | methods throw a FeatureDisabledException. Its tables and
-    | columns are still migrated, so it can return later.
+    | Email and password sign-in, registration, password resets and email
+    | changes are always on. A feature that's switched off registers
+    | nothing, and its actions throw an exception. Its tables and
+    | columns are still migrated, so it can be switched back on.
+    | The last four change how signing in works, or give admins
+    | more power, so they're off by default.
     |
     */
 
@@ -39,6 +51,15 @@ return [
         'phone' => true,
         'device_sessions' => true,
         'sign_in_alerts' => true,
+        'security_log' => true,
+        'email_verification' => true,
+        'email_sign_in' => true,
+        'invitations' => true,
+        'account_deletion' => true,
+        'two_factor_reset' => false,
+        'trusted_devices' => false,
+        'new_device_verification' => false,
+        'impersonation' => false,
     ],
 
     /*
@@ -46,9 +67,9 @@ return [
     | Models
     |--------------------------------------------------------------------------
     |
-    | The user model must extend Haztakki\Auth\Models\User. When it is null,
-    | the model of the "users" auth provider is used. Every other model can
-    | be swapped for a subclass, and each table can be given another name.
+    | The user model must extend Haztakki\Auth\Models\User. When it is null, the
+    | model of the "users" auth provider is used. Every other model can be
+    | swapped for a subclass, and each table can be given another name.
     |
     */
 
@@ -58,14 +79,17 @@ return [
         'one_time_code' => OneTimeCode::class,
         'passkey' => Passkey::class,
         'recognised_device' => RecognisedDevice::class,
+        'security_event' => SecurityEvent::class,
     ],
 
     'tables' => [
         'users' => 'users',
         'device_sessions' => 'device_sessions',
         'one_time_codes' => 'one_time_codes',
-        'recognised_devices' => 'recognised_devices',
         'passkeys' => 'passkeys',
+        'reclaimable_emails' => 'reclaimable_emails',
+        'recognised_devices' => 'recognised_devices',
+        'security_events' => 'security_events',
     ],
 
     /*
@@ -86,33 +110,40 @@ return [
     | Identifier
     |--------------------------------------------------------------------------
     |
-    | How users, signed-in devices and passkeys are shown outside the app,
-    | in links, routes and broadcast channels: "id", "uuid" or "sqid".
-    | The numeric key is always the internal key.
+    | How users, signed-in devices and passkeys are named outside the app, in
+    | links, routes and broadcast channels. Use KeyIdentifier,
+    | UuidIdentifier, SqidIdentifier, or your own class that
+    | implements Identifier. Inside the app, the numeric
+    | key is always used.
     |
     */
 
-    'identifier' => 'id',
+    'identifier' => KeyIdentifier::class,
 
     /*
     |--------------------------------------------------------------------------
     | Routes
     |--------------------------------------------------------------------------
     |
-    | The package registers no routes. These are the names of the
-    | application's routes that redirects and emails point to.
+    | The package registers no routes. These are the names of the application's
+    | routes that redirects and emails point to.
     |
     */
 
     'routes' => [
+        'account_reclaim' => 'account.reclaim',
+        'email_change_confirm' => 'email.change.confirm',
+        'email_verify' => 'verification.verify',
+        'identity_confirm' => 'identity.confirm',
+        'invitation_accept' => 'invitation.accept',
         'login' => 'login',
-        'profile' => 'profile.edit',
-        'security' => 'security.edit',
+        'password_confirm' => 'password.confirm',
         'password_request' => 'password.request',
         'password_reset' => 'password.reset',
-        'verify_email' => 'verification.verify',
-        'confirm_email_change' => 'email.change.confirm',
-        'undo_email_change' => 'email.change.undo',
+        'profile' => 'profile.edit',
+        'security' => 'security.edit',
+        'two_factor_reset_cancel' => 'two-factor.reset.cancel',
+        'two_factor_reset_complete' => 'two-factor.reset.complete',
     ],
 
     /*
@@ -120,10 +151,10 @@ return [
     | Home
     |--------------------------------------------------------------------------
     |
-    | Where people are sent after signing in, unless they were on their
-    | way to another page. Give the name of a route, or a class that
-    | implements Haztakki\Auth\Contracts\Home when the page
-    | depends on the person signing in.
+    | Where people are sent after signing in, unless they were on their way to
+    | another page. Give the name of a route, or a class that implements
+    | Haztakki\Auth\Contracts\RedirectAfterSignIn when the page depends
+    | on the person signing in.
     |
     */
 
@@ -134,13 +165,16 @@ return [
     | Passkeys
     |--------------------------------------------------------------------------
     |
-    | The response laravel/passkeys gives after a passkey sign-in, and whether
-    | adding or removing a passkey sends a security email.
+    | The responses laravel/passkeys gives after a passkey sign-in and after
+    | a passkey confirms who someone is, and whether adding or removing a
+    | passkey sends a security email. Extend the package's responses if
+    | you replace them, or sign-ins and confirmations go unlogged.
     |
     */
 
     'passkeys' => [
         'login_response' => PasskeyLoginResponse::class,
+        'confirmation_response' => PasskeyConfirmationResponse::class,
         'notify_changes' => true,
     ],
 
@@ -150,20 +184,31 @@ return [
     |--------------------------------------------------------------------------
     |
     | Each email can be swapped for your own notification class. They use the
-    | views below and are retried after each "backoff" in seconds. Laravel's
-    | verify and reset emails are restyled to match unless switched off.
+    | views below. Emails and SMS are tried up to three times, waiting each
+    | delay in "retry_delays_in_seconds" in turn between tries, the last
+    | one again if there are fewer. Laravel's verify and reset emails
+    | are restyled to match unless switched off. Times in emails are
+    | shown in "timezone", or the app's when it's null.
     |
     */
 
     'notifications' => [
+        'account_deletion_cancelled' => AccountDeletionCancelled::class,
+        'account_deletion_scheduled' => AccountDeletionScheduled::class,
+        'account_reclaimed' => AccountReclaimed::class,
         'confirm_email_change' => ConfirmEmailChange::class,
         'email_change_cancelled' => EmailChangeCancelled::class,
         'email_changed' => EmailChanged::class,
+        'invitation' => Invitation::class,
         'passkey_changed' => PasskeyChanged::class,
         'password_changed' => PasswordChanged::class,
         'phone_change_cancelled' => PhoneChangeCancelled::class,
         'phone_changed' => PhoneChanged::class,
+        'reset_password' => QueuedResetPassword::class,
+        'sign_in_code' => SignInCode::class,
         'two_factor_changed' => TwoFactorChanged::class,
+        'two_factor_reset_ready' => TwoFactorResetReady::class,
+        'two_factor_reset_requested' => TwoFactorResetRequested::class,
         'unrecognised_sign_in' => UnrecognisedSignIn::class,
     ],
 
@@ -172,12 +217,13 @@ return [
             'html' => 'haztakki-auth::mail.notification',
             'text' => 'haztakki-auth::mail.notification-text',
         ],
-        'backoff' => [
+        'retry_delays_in_seconds' => [
             10,
             60,
         ],
         'customise_verify_email' => true,
         'customise_reset_password' => true,
+        'timezone' => env('HAZTAKKI_AUTH_MAIL_TIMEZONE'),
     ],
 
     /*
@@ -185,18 +231,18 @@ return [
     | Email addresses
     |--------------------------------------------------------------------------
     |
-    | How many minutes the verify link and the email change link last, and
-    | how long the old address can undo a change and take it back.
+    | How long the verify link and the email change link last, and how long the
+    | old address has to reclaim the account after a change.
     |
     */
 
     'email_verification' => [
-        'expire' => 60,
+        'expiry_in_minutes' => 60,
     ],
 
     'email_changes' => [
-        'expire' => 60,
-        'undo_expire' => 60 * 24 * 7,
+        'expiry_in_minutes' => 60,
+        'reclaim_expiry_in_minutes' => 60 * 24 * 7,
     ],
 
     /*
@@ -205,13 +251,82 @@ return [
     |--------------------------------------------------------------------------
     |
     | A failed password sign-in, and a request for a sign-in code or a reset
-    | link, take at least "timebox" microseconds, so the response time
-    | doesn't tell whether the email address or number exists.
+    | link, take at least as long as the timebox, so the response time
+    | doesn't tell whether the email address or number exists. A
+    | two-factor or new device challenge started by the first
+    | factor lasts for "challenge_expiry_in_minutes".
     |
     */
 
     'sign_in' => [
-        'timebox' => 200_000,
+        'timebox_in_microseconds' => 200_000,
+        'challenge_expiry_in_minutes' => 10,
+        'cache_prefix' => 'sign-in',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Remember me
+    |--------------------------------------------------------------------------
+    |
+    | The choices for how long "remember me" lasts, keyed by the name your
+    | sign-in form sends. Null means forever, so the cookie lasts 400
+    | days, the longest browsers allow, and is renewed each time it
+    | signs the browser back in. "default" is used when sign-in is
+    | given true. The choice is also kept in an encrypted cookie
+    | of its own, named by "cookie", so the server enforces it.
+    |
+    */
+
+    'remember' => [
+        'choices_in_minutes' => [
+            'day' => 60 * 24,
+            'week' => 60 * 24 * 7,
+            'month' => 60 * 24 * 30,
+            'forever' => null,
+        ],
+        'default' => 'forever',
+        'cookie' => 'remember_choice',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Security log
+    |--------------------------------------------------------------------------
+    |
+    | Every sign-in, failed attempt and security change is recorded for the
+    | person to look back on, and kept for "retention_in_days" before
+    | "haztakki:auth:prune" removes them.
+    |
+    */
+
+    'security_log' => [
+        'retention_in_days' => 365,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Account lifecycle
+    |--------------------------------------------------------------------------
+    |
+    | How long an invitation link lasts, how long a person who asked to delete
+    | their account has to change their mind before "haztakki:auth:delete-accounts"
+    | deletes it, and how long someone who lost their two-factor app
+    | waits before turning it off by email, then has to finish.
+    |
+    */
+
+    'invitations' => [
+        'expiry_in_days' => 7,
+    ],
+
+    'account_deletion' => [
+        'grace_period_in_days' => 14,
+    ],
+
+    'two_factor_reset' => [
+        'wait_in_hours' => 72,
+        'completion_window_in_hours' => 24,
     ],
 
     /*
@@ -219,14 +334,9 @@ return [
     | Throttling
     |--------------------------------------------------------------------------
     |
-    | How many attempts each limiter allows within "decay" seconds. Sign-in is
-    | counted per email address and IP address, and two-factor codes per
-    | account and IP address, with a higher limit for the whole account.
-    | Sign-in code guesses count per number and IP address, requests
-    | for sign-in codes and reset links per IP address, and texts
-    | per number each day. Phone codes, email changes and email
-    | verifications count per account. Set "enabled" to false
-    | when the application throttles these itself.
+    | How many attempts each limiter allows within its decay, in seconds.
+    | See the rate limiting documentation for what each one counts. Set
+    | "enabled" to false when the application throttles these itself.
     |
     */
 
@@ -236,47 +346,83 @@ return [
         'limiters' => [
             'sign_in' => [
                 'max_attempts' => 5,
-                'decay' => 60,
+                'decay_in_seconds' => 60,
+            ],
+            'sign_in_account' => [
+                'max_attempts' => 20,
+                'decay_in_seconds' => 60 * 10,
             ],
             'two_factor' => [
                 'max_attempts' => 5,
-                'decay' => 60,
+                'decay_in_seconds' => 60,
             ],
             'two_factor_account' => [
                 'max_attempts' => 20,
-                'decay' => 60,
+                'decay_in_seconds' => 60,
+            ],
+            'two_factor_account_daily' => [
+                'max_attempts' => 50,
+                'decay_in_seconds' => 60 * 60 * 24,
             ],
             'one_time_code_requests' => [
                 'max_attempts' => 3,
-                'decay' => 60,
+                'decay_in_seconds' => 60,
             ],
             'one_time_code_checks' => [
                 'max_attempts' => 5,
-                'decay' => 60,
+                'decay_in_seconds' => 60,
             ],
-            'phone_codes' => [
+            'phone_confirmations' => [
                 'max_attempts' => 3,
-                'decay' => 60,
+                'decay_in_seconds' => 60,
             ],
-            'phone_codes_daily' => [
+            'phone_confirmations_daily' => [
                 'max_attempts' => 10,
-                'decay' => 60 * 60 * 24,
+                'decay_in_seconds' => 60 * 60 * 24,
             ],
-            'texts_per_number' => [
+            'sms_per_number' => [
                 'max_attempts' => 10,
-                'decay' => 60 * 60 * 24,
+                'decay_in_seconds' => 60 * 60 * 24,
+            ],
+            'sms_per_ip' => [
+                'max_attempts' => 50,
+                'decay_in_seconds' => 60 * 60 * 24,
             ],
             'password_reset_links' => [
                 'max_attempts' => 3,
-                'decay' => 60,
+                'decay_in_seconds' => 60,
+            ],
+            'password_resets' => [
+                'max_attempts' => 5,
+                'decay_in_seconds' => 60,
             ],
             'email_changes' => [
                 'max_attempts' => 3,
-                'decay' => 60,
+                'decay_in_seconds' => 60,
             ],
             'email_verifications' => [
                 'max_attempts' => 3,
-                'decay' => 60,
+                'decay_in_seconds' => 60,
+            ],
+            'identity_confirmations' => [
+                'max_attempts' => 5,
+                'decay_in_seconds' => 60,
+            ],
+            'identity_confirmations_daily' => [
+                'max_attempts' => 50,
+                'decay_in_seconds' => 60 * 60 * 24,
+            ],
+            'email_codes_per_address' => [
+                'max_attempts' => 10,
+                'decay_in_seconds' => 60 * 60 * 24,
+            ],
+            'two_factor_reset' => [
+                'max_attempts' => 3,
+                'decay_in_seconds' => 60 * 60,
+            ],
+            'invitations' => [
+                'max_attempts' => 5,
+                'decay_in_seconds' => 60 * 60,
             ],
         ],
     ],
@@ -288,19 +434,18 @@ return [
     |
     | The issuer is the name shown in authenticator apps. When it is null, the
     | app name is used. Used codes are kept in the cache under "cache_prefix"
-    | so none can be used twice. A challenge started by the first factor
-    | lasts "challenge_expire" minutes.
+    | so none can be used twice. "recovery_code_count" codes are made,
+    | each "recovery_code_length" characters long.
     |
     */
 
     'two_factor' => [
         'issuer' => null,
         'cache_prefix' => 'two-factor',
-        'challenge_expire' => 10,
-        'recovery_codes' => 8,
+        'recovery_code_count' => 8,
         'recovery_code_length' => 10,
         'qr_code' => [
-            'size' => 192,
+            'size_in_pixels' => 192,
             'background' => [
                 255,
                 255,
@@ -316,37 +461,54 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Trusted devices
+    |--------------------------------------------------------------------------
+    |
+    | With the "trusted_devices" feature on, a person can skip the two-factor
+    | code on a device for "trust_duration_in_days", remembered by an
+    | encrypted cookie named by "cookie".
+    |
+    */
+
+    'trusted_devices' => [
+        'trust_duration_in_days' => 30,
+        'cookie' => 'trusted_device',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Phone numbers and one-time codes
     |--------------------------------------------------------------------------
     |
-    | Numbers must match "pattern". Codes have "digits" digits, last for
-    | "expire" minutes, allow "max_attempts" guesses and can be sent
-    | again after "resend_after" seconds. Texts are queued and go
-    | through the transport, 46elks unless you bind your own.
+    | Numbers must match "pattern". Codes, sent by SMS or email, have "digits"
+    | digits, allow "max_attempts" guesses, and can be sent again after the
+    | resend wait. SMS messages are queued and go through the transport,
+    | 46elks unless you bind your own. They come from "sender", or the
+    | app name when it's null.
     |
     */
 
     'phone' => [
-        'pattern' => '/^\+[1-9]\d{7,14}$/',
+        'pattern' => '/^\+[1-9]\d{7,14}\z/',
     ],
 
     'one_time_codes' => [
         'digits' => 6,
-        'expire' => 5,
-        'resend_after' => 60,
+        'expiry_in_minutes' => 5,
+        'resend_wait_in_seconds' => 60,
         'max_attempts' => 5,
         'cache_prefix' => 'one-time-code',
     ],
 
     'sms' => [
         'transport' => FortySixElksTransport::class,
+        'sender' => env('HAZTAKKI_AUTH_SMS_SENDER'),
 
         '46elks' => [
-            'url' => env('FORTY_SIX_ELKS_URL', 'https://api.46elks.com/a1/sms'),
-            'username' => env('FORTY_SIX_ELKS_USERNAME'),
-            'password' => env('FORTY_SIX_ELKS_PASSWORD'),
-            'from' => env('FORTY_SIX_ELKS_FROM'),
-            'timeout' => 10,
+            'url' => 'https://api.46elks.com/a1/sms',
+            'username' => env('HAZTAKKI_AUTH_SMS_46ELKS_API_USERNAME'),
+            'password' => env('HAZTAKKI_AUTH_SMS_46ELKS_API_PASSWORD'),
+            'timeout_in_seconds' => 10,
         ],
     ],
 
@@ -355,22 +517,22 @@ return [
     | Signed-in devices
     |--------------------------------------------------------------------------
     |
-    | A device session is only rewritten after "refresh_after" seconds. Signing
-    | a device out destroys its session in the session store, so the "cookie"
-    | session driver is not supported. A sign-out notice signs that session
-    | out on every request and tells the browser why, for "expire" minutes
-    | or the session lifetime when it's null. Broadcasting tells the
-    | person's open pages straight away on a private channel.
+    | A device session is only rewritten once its refresh interval passes.
+    | Signing a device out destroys its session in the session store, so
+    | the "cookie" session driver is not supported. A sign-out notice
+    | signs that session out on every request and tells the browser
+    | why, for its expiry, or the session lifetime when it's null.
+    | Broadcasting tells the person's open pages straight away.
     |
     */
 
     'device_sessions' => [
-        'refresh_after' => 60,
+        'refresh_interval_in_seconds' => 60,
     ],
 
     'sign_out_notices' => [
         'cache_prefix' => 'remote-sign-out',
-        'expire' => null,
+        'expiry_in_minutes' => null,
     ],
 
     'broadcasting' => [
@@ -384,28 +546,28 @@ return [
     | Unrecognised sign-ins
     |--------------------------------------------------------------------------
     |
-    | Each browser gets a long-lived device cookie, and a sign-in from a new
-    | device or country sends an email. The country is looked up on
+    | Each browser gets a long-lived device cookie, and a sign-in from a
+    | new device or country sends an email. The country is looked up on
     | countries.dev, which is sent the sign-in's IP address. Set
-    | "url" to null to never send it. "fallback" is returned
-    | by countryCodeOrFallback() when there's no answer.
+    | "url" to null to never send it. A device unseen for
+    | "retention_in_days" is forgotten by "haztakki:auth:prune".
     |
     */
 
     'recognised_devices' => [
         'cookie' => 'device_id',
-        'cookie_lifetime' => 60 * 24 * 365 * 5,
+        'cookie_lifetime_in_minutes' => 60 * 24 * 400,
         'alert_on_new_device' => true,
         'alert_on_new_country' => true,
+        'retention_in_days' => 365,
     ],
 
     'countries' => [
-        'url' => env('COUNTRIES_DEV_URL', 'https://countries.dev'),
-        'fallback' => 'FI',
-        'timeout' => 1,
+        'url' => env('HAZTAKKI_AUTH_COUNTRY_LOOKUP_URL', 'https://countries.dev'),
+        'timeout_in_seconds' => 1,
         'cache_prefix' => 'country',
-        'cache_for' => 60 * 24,
-        'cache_misses_for' => 10,
+        'cache_lifetime_in_minutes' => 60 * 24,
+        'miss_cache_lifetime_in_minutes' => 10,
     ],
 
 ];

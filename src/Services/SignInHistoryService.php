@@ -8,8 +8,11 @@ use Carbon\CarbonInterface;
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\UnrecognisedSignInReason;
+use Haztakki\Auth\Events\SignedInFromNewDevice;
 use Haztakki\Auth\Models\RecognisedDevice;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\RequestDetails;
+use Haztakki\Auth\Support\UserCookie;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Date;
@@ -20,12 +23,11 @@ class SignInHistoryService
     public function __construct(protected CountryService $countryService) {}
 
     /**
-     * Does nothing when sign-in alerts are switched off, so no device is
-     * stored and no country is looked up.
+     * @internal
      */
     public function record(User $user, Request $request, bool $alert = true): void
     {
-        if (! Feature::SignInAlerts->isEnabled()) {
+        if (! $this->recordsDevices()) {
             return;
         }
 
@@ -36,23 +38,46 @@ class SignInHistoryService
         $this->saveSighting($user, $device, $deviceId, $request);
 
         if ($alert && $reason !== null) {
-            $this->sendAlert($user, $request, $reason);
+            SignedInFromNewDevice::dispatch($user, $reason);
+
+            if (Feature::SignInAlerts->isEnabled()) {
+                $this->sendAlert($user, $request, $reason);
+            }
         }
     }
 
-    public function cookieName(): string
+    public function isRecognised(User $user, Request $request): bool
+    {
+        $deviceId = $this->cookieDeviceId($request);
+
+        return $this->recordsDevices()
+            && $deviceId !== null
+            && $this->recognisedDevice($user, $deviceId) instanceof RecognisedDevice;
+    }
+
+    /**
+     * @internal
+     */
+    public function prune(): int
+    {
+        return AuthConfig::recognisedDeviceModel()::query()
+            ->where('last_seen_at', '<', Date::now()->subDays(AuthConfig::integer('recognised_devices.retention_in_days')))
+            ->delete();
+    }
+
+    protected function cookieName(): string
     {
         return AuthConfig::string('recognised_devices.cookie');
     }
 
-    protected function deviceId(Request $request): string
+    protected function recordsDevices(): bool
     {
-        return $this->cookieDeviceId($request) ?? $this->queueNewDeviceId();
+        return Feature::SignInAlerts->isEnabled() || Feature::NewDeviceVerification->isEnabled();
     }
 
-    protected function queueNewDeviceId(): string
+    protected function deviceId(Request $request): string
     {
-        $deviceId = (string) Str::uuid();
+        $deviceId = $this->cookieDeviceId($request) ?? (string) Str::uuid();
 
         Cookie::queue(Cookie::make(
             $this->cookieName(),
@@ -67,7 +92,7 @@ class SignInHistoryService
 
     protected function deviceCookieLifetimeInMinutes(): int
     {
-        return AuthConfig::integer('recognised_devices.cookie_lifetime');
+        return min(AuthConfig::integer('recognised_devices.cookie_lifetime_in_minutes'), UserCookie::BROWSER_COOKIE_LIMIT_IN_MINUTES);
     }
 
     protected function recognisedDevice(User $user, string $deviceId): ?RecognisedDevice
@@ -95,18 +120,9 @@ class SignInHistoryService
 
     protected function country(Request $request): ?string
     {
-        return $this->countryService->countryCode($this->ip($request));
+        return $this->countryService->countryCode(RequestDetails::ip($request->ip()));
     }
 
-    protected function ip(Request $request): string
-    {
-        return (string) $request->ip();
-    }
-
-    /**
-     * Two sign-ins on a new device at once both create it, so the second
-     * finds the first one's row instead of failing.
-     */
     protected function saveSighting(User $user, ?RecognisedDevice $device, string $deviceId, Request $request): void
     {
         if (! $device instanceof RecognisedDevice) {
@@ -118,22 +134,18 @@ class SignInHistoryService
             return;
         }
 
-        $device->forceFill([
-            ...$this->sighting($request),
-            'country' => $this->country($request) ?? $device->country,
-        ])
-            ->save();
+        $device->forceFill($this->sighting($request, $device->country))->save();
     }
 
     /**
-     * @return array{ip_address: string, user_agent: string|null, country: string|null, last_seen_at: CarbonInterface}
+     * @return array{ip_address: string|null, user_agent: string|null, country: string|null, last_seen_at: CarbonInterface}
      */
-    protected function sighting(Request $request): array
+    protected function sighting(Request $request, ?string $knownCountry = null): array
     {
         return [
-            'ip_address' => $this->ip($request),
-            'user_agent' => $request->userAgent(),
-            'country' => $this->country($request),
+            'ip_address' => RequestDetails::ip($request->ip()),
+            'user_agent' => RequestDetails::userAgent($request->userAgent()),
+            'country' => $this->country($request) ?? $knownCountry,
             'last_seen_at' => Date::now(),
         ];
     }
@@ -144,13 +156,13 @@ class SignInHistoryService
             'unrecognised_sign_in',
             $reason,
             Date::now(),
-            $this->ip($request),
-            $request->userAgent(),
+            RequestDetails::ip($request->ip()),
+            RequestDetails::userAgent($request->userAgent()),
             $this->country($request),
         ));
     }
 
-    private function cookieDeviceId(Request $request): ?string
+    protected function cookieDeviceId(Request $request): ?string
     {
         $deviceId = $request->cookie($this->cookieName());
 

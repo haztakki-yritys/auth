@@ -11,26 +11,39 @@ use BaconQrCode\Renderer\RendererStyle\Fill;
 use BaconQrCode\Renderer\RendererStyle\RendererStyle;
 use BaconQrCode\Writer;
 use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\TwoFactorChange;
+use Haztakki\Auth\Events\TwoFactorDisabled;
+use Haztakki\Auth\Events\TwoFactorEnabled;
+use Haztakki\Auth\Events\TwoFactorRecoveryCodesRegenerated;
+use Haztakki\Auth\Events\TwoFactorRecoveryCodeUsed;
+use Haztakki\Auth\Events\TwoFactorResetCancelled;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\Errors;
+use Haztakki\Auth\Support\RequestDetails;
+use Haztakki\Auth\Support\Strings;
+use Haztakki\Auth\Support\TwoFactorResetWindow;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Date;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Request;
+use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
+use LogicException;
 use PragmaRX\Google2FA\Google2FA;
 
 class TwoFactorService
 {
+    protected const string SETUP_KEY = 'haztakki-auth.two_factor_setup';
+
     public function __construct(
         protected Google2FA $google2fa,
         protected ThrottleService $throttleService,
+        protected TrustedDeviceService $trustedDeviceService,
+        protected ConfirmationSession $confirmationSession,
     ) {}
 
     public function isEnabledFor(User $user): bool
@@ -42,92 +55,110 @@ class TwoFactorService
     {
         Feature::TwoFactor->ensureEnabled();
 
-        if (! $force && $this->hasSecret($user)) {
+        if ($user->hasConfirmedTwoFactor()) {
+            throw new LogicException('Two-factor authentication is already on. Turn it off with disable() before setting it up again.');
+        }
+
+        $this->confirmationSession->ensureConfirmed($user, 'code', 'Confirm it\'s you before setting up two-factor authentication.');
+
+        if (! $force && $this->setupSecret($user) !== null) {
             return;
         }
 
         $user->forceFill([
             'two_factor_secret' => Crypt::encryptString($this->google2fa->generateSecretKey()),
-            'two_factor_recovery_codes' => $this->encryptRecoveryCodes($this->freshRecoveryCodes()),
+            'two_factor_recovery_codes' => null,
             'two_factor_confirmed_at' => null,
         ])
             ->save();
 
-        $this->forgetUsedCodes($user);
+        Session::put(static::SETUP_KEY, $this->setupFingerprint($user));
+
+        $this->forgetResetRequest($user);
     }
 
     public function confirm(User $user, string $code): void
     {
         Feature::TwoFactor->ensureEnabled();
 
+        if ($user->hasConfirmedTwoFactor()) {
+            throw new LogicException('Two-factor authentication is already on.');
+        }
+
+        $this->throttle($user, 'code');
+
         if (! $this->codeIsValid($user, $code)) {
-            throw ValidationException::withMessages([
-                'code' => Lang::get('That authentication code is invalid.'),
-            ]);
+            throw Errors::codeIncorrect();
         }
 
         $user->forceFill([
+            'two_factor_recovery_codes' => $this->freshRecoveryCodes(),
             'two_factor_confirmed_at' => Date::now(),
         ])
             ->save();
 
+        $this->accepted($user);
+        $this->confirmationSession->markConfirmed($user, ConfirmationMethod::TwoFactor);
+
         $user->notify(AuthConfig::notification('two_factor_changed', TwoFactorChange::Enabled));
+
+        $this->trustedDeviceService->forgetOtherDevices($user);
+
+        TwoFactorEnabled::dispatch($user);
     }
 
     public function disable(User $user): void
     {
         Feature::TwoFactor->ensureEnabled();
 
-        if (! $user->hasTwoFactorData()) {
-            return;
+        if ($this->isEnabledFor($user)) {
+            $this->confirmationSession->ensureConfirmedWithSecondFactor($user);
         }
 
-        $wasEnabled = $this->isEnabledFor($user);
+        $this->turnOff($user);
+    }
 
-        $this->clearTwoFactorData($user);
+    public function forceDisable(User $user): void
+    {
+        Feature::TwoFactor->ensureEnabled();
 
-        if ($wasEnabled) {
-            $user->notify(AuthConfig::notification('two_factor_changed', TwoFactorChange::Disabled));
-        }
+        $this->turnOff($user);
     }
 
     public function verify(User $user, string $code): bool
     {
-        Feature::TwoFactor->ensureEnabled();
+        return $this->check($user, 'code', fn (): bool => $this->codeIsValid($user, $code));
+    }
 
-        return $this->codeIsValid($user, $code);
+    public function verifyCodeOrRecoveryCode(User $user, string $code): bool
+    {
+        return $this->check($user, 'code', fn (): bool => $this->codeIsValid($user, $code) || $this->recoveryCodeIsValid($user, $code));
     }
 
     /**
-     * The codes are read again under a row lock, so two requests racing
-     * with the same recovery code cannot both use it.
+     * @internal
      */
-    public function verifyRecoveryCode(User $user, string $code): bool
+    public function forgetResetRequest(User $user): void
     {
-        Feature::TwoFactor->ensureEnabled();
-
-        $this->throttle($user, 'recovery_code');
-
-        $used = DB::transaction(function () use ($user, $code): bool {
-            $this->reloadRecoveryCodesForUpdate($user);
-
-            $codes = $this->recoveryCodes($user);
-            $match = $this->matchingRecoveryCode($codes, $code);
-
-            if ($match === null) {
-                return false;
-            }
-
-            $this->useRecoveryCode($user, $codes, $match);
-
-            return true;
-        });
-
-        if ($used) {
-            $this->clearThrottle($user);
+        if ($user->two_factor_reset_requested_at === null) {
+            return;
         }
 
-        return $used;
+        $wasPending = TwoFactorResetWindow::isPending($user);
+
+        $user->forceFill([
+            'two_factor_reset_requested_at' => null,
+        ])
+            ->save();
+
+        if ($wasPending) {
+            TwoFactorResetCancelled::dispatch($user);
+        }
+    }
+
+    public function verifyRecoveryCode(User $user, string $code): bool
+    {
+        return $this->check($user, 'recovery_code', fn (): bool => $this->recoveryCodeIsValid($user, $code));
     }
 
     /**
@@ -137,34 +168,33 @@ class TwoFactorService
     {
         Feature::TwoFactor->ensureEnabled();
 
-        $stored = $user->two_factor_recovery_codes;
-
-        if (! is_string($stored) || $stored === '') {
-            return [];
+        if ($this->isEnabledFor($user)) {
+            $this->confirmationSession->ensureConfirmedWithSecondFactor($user);
         }
 
-        return $this->decryptRecoveryCodes($stored);
+        return $this->storedRecoveryCodes($user);
     }
 
     public function regenerateRecoveryCodes(User $user): void
     {
         Feature::TwoFactor->ensureEnabled();
 
-        $user->forceFill([
-            'two_factor_recovery_codes' => $this->encryptRecoveryCodes($this->freshRecoveryCodes()),
-        ])
-            ->save();
+        if (! $this->isEnabledFor($user)) {
+            throw new LogicException('Two-factor authentication is off, so there are no recovery codes to regenerate.');
+        }
+
+        $this->confirmationSession->ensureConfirmedWithSecondFactor($user);
+
+        $this->replaceRecoveryCodes($user);
+
+        TwoFactorRecoveryCodesRegenerated::dispatch($user);
     }
 
     public function secret(User $user): ?string
     {
         Feature::TwoFactor->ensureEnabled();
 
-        if (! $this->hasSecret($user)) {
-            return null;
-        }
-
-        return Crypt::decryptString($user->two_factor_secret);
+        return $user->hasConfirmedTwoFactor() ? null : $this->setupSecret($user);
     }
 
     public function qrCodeSvg(User $user): string
@@ -192,19 +222,93 @@ class TwoFactorService
         }
 
         return $this->google2fa->getQRCodeUrl(
-            $this->issuer(),
+            AuthConfig::twoFactorIssuer(),
             $user->email,
             $secret,
         );
     }
 
     /**
-     * Removes two-factor authentication without an email, when the
-     * account is being taken back from someone else.
+     * @internal
+     */
+    public function forgetUnconfirmed(User $user): void
+    {
+        if ($this->hasSecret($user) && ! $user->hasConfirmedTwoFactor()) {
+            $this->clearTwoFactorData($user);
+        }
+    }
+
+    /**
+     * @internal
+     */
+    public function secondFactorProven(User $user): void
+    {
+        $this->forgetResetRequest($user);
+
+        if ($user->password_reset_at !== null) {
+            $user->forceFill([
+                'password_reset_at' => null,
+            ])
+                ->save();
+        }
+    }
+
+    /**
+     * @internal
+     */
+    public function replaceRecoveryCodes(User $user): void
+    {
+        $user->forceFill([
+            'two_factor_recovery_codes' => $this->freshRecoveryCodes(),
+        ])
+            ->save();
+    }
+
+    /**
+     * @internal
      */
     public function remove(User $user): void
     {
         $this->clearTwoFactorData($user);
+
+        $this->trustedDeviceService->forgetAllDevices($user);
+    }
+
+    protected function turnOff(User $user): void
+    {
+        if (! $user->hasTwoFactorData()) {
+            return;
+        }
+
+        $wasEnabled = $this->isEnabledFor($user);
+
+        $this->clearTwoFactorData($user);
+
+        if ($wasEnabled) {
+            $user->notify(AuthConfig::notification('two_factor_changed', TwoFactorChange::Disabled));
+
+            $this->trustedDeviceService->forgetAllDevices($user);
+
+            TwoFactorDisabled::dispatch($user);
+        }
+    }
+
+    protected function recoveryCodeIsValid(User $user, string $code): bool
+    {
+        return $user->getConnection()->transaction(function () use ($user, $code): bool {
+            $this->reloadRecoveryCodesForUpdate($user);
+
+            $codes = $this->storedRecoveryCodes($user);
+            $match = $this->matchingRecoveryCode($codes, $code);
+
+            if ($match === null) {
+                return false;
+            }
+
+            $this->useRecoveryCode($user, $codes, $match);
+
+            return true;
+        });
     }
 
     /**
@@ -212,7 +316,35 @@ class TwoFactorService
      */
     protected function hasSecret(User $user): bool
     {
-        return is_string($user->two_factor_secret) && $user->two_factor_secret !== '';
+        return Strings::filled($user->two_factor_secret) !== null;
+    }
+
+    protected function setupSecret(User $user): ?string
+    {
+        if (! $this->hasSecret($user) || Session::get(static::SETUP_KEY) !== $this->setupFingerprint($user)) {
+            return null;
+        }
+
+        return Crypt::decryptString($user->two_factor_secret);
+    }
+
+    protected function activeSecret(User $user): ?string
+    {
+        if (! $user->hasConfirmedTwoFactor()) {
+            return $this->setupSecret($user);
+        }
+
+        return $this->hasSecret($user) ? Crypt::decryptString($user->two_factor_secret) : null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    protected function storedRecoveryCodes(User $user): array
+    {
+        $stored = Strings::filled($user->two_factor_recovery_codes);
+
+        return $stored === null ? [] : $this->decryptRecoveryCodes($stored);
     }
 
     /**
@@ -223,12 +355,9 @@ class TwoFactorService
         return Crypt::encryptString(json_encode($codes, JSON_THROW_ON_ERROR));
     }
 
-    /**
-     * @return list<string>
-     */
-    protected function freshRecoveryCodes(): array
+    protected function freshRecoveryCodes(): string
     {
-        return array_map($this->freshRecoveryCode(...), range(1, AuthConfig::integer('two_factor.recovery_codes')));
+        return $this->encryptRecoveryCodes(array_map($this->freshRecoveryCode(...), range(1, AuthConfig::integer('two_factor.recovery_code_count'))));
     }
 
     protected function freshRecoveryCode(): string
@@ -238,67 +367,79 @@ class TwoFactorService
         return Str::random($length) . '-' . Str::random($length);
     }
 
-    /**
-     * A code is accepted once. Its time step must be newer than the
-     * last one used, and claiming it is atomic, so a code seen over
-     * someone's shoulder or sent twice at once cannot be replayed.
-     */
+    protected function setupFingerprint(User $user): string
+    {
+        return hash_hmac('sha256', (string) $user->two_factor_secret, Config::string('app.key'));
+    }
+
     protected function codeIsValid(User $user, string $code): bool
     {
-        $secret = $this->secret($user);
+        $secret = $this->activeSecret($user);
 
         if ($secret === null || $code === '') {
             return false;
         }
 
-        $this->throttle($user, 'code');
-
         $timestamp = $this->google2fa->verifyKeyNewer($secret, $code, $this->lastUsedTimestamp($user));
 
-        if (! is_int($timestamp) || ! $this->claimTimestamp($user, $timestamp)) {
-            return false;
-        }
+        return is_int($timestamp) && $this->claimTimestamp($user, $timestamp);
+    }
 
+    protected function accepted(User $user): void
+    {
         $this->clearThrottle($user);
-
-        return true;
+        $this->secondFactorProven($user);
     }
 
     /**
-     * Guesses are limited per account and IP address, so a stranger who knows
-     * the password can't lock the owner out from elsewhere, and per account
-     * overall, so spreading guesses across addresses doesn't help.
+     * @param  callable(): bool  $isValid
      */
+    protected function check(User $user, string $field, callable $isValid): bool
+    {
+        Feature::TwoFactor->ensureEnabled();
+
+        if (! $this->isEnabledFor($user)) {
+            return false;
+        }
+
+        $this->throttle($user, $field);
+
+        $valid = $isValid();
+
+        if ($valid) {
+            $this->accepted($user);
+        }
+
+        return $valid;
+    }
+
     protected function throttle(User $user, string $field): void
     {
-        $this->throttleService->hit('two_factor', $this->throttleKey($user), $field);
-        $this->throttleService->hit('two_factor_account', (string) $user->getKey(), $field);
+        $this->throttleService->hitAll($this->limiters($user), $field);
     }
 
     protected function clearThrottle(User $user): void
     {
-        $this->throttleService->clear('two_factor', $this->throttleKey($user));
-        $this->throttleService->clear('two_factor_account', (string) $user->getKey());
+        $this->throttleService->clearAll($this->limiters($user));
     }
 
-    protected function throttleKey(User $user): string
+    /**
+     * @return array<string, string>
+     */
+    protected function limiters(User $user): array
     {
-        return $user->getKey() . '|' . Request::ip();
-    }
-
-    protected function forgetUsedCodes(User $user): void
-    {
-        Cache::forget($this->usedCodesKey($user));
+        return [
+            'two_factor' => $user->getKey() . '|' . RequestDetails::throttleAddress(Request::ip()),
+            'two_factor_account' => (string) $user->getKey(),
+            'two_factor_account_daily' => (string) $user->getKey(),
+        ];
     }
 
     protected function usedCodesKey(User $user): string
     {
-        return AuthConfig::string('two_factor.cache_prefix') . '.used.' . $user->getKey();
+        return AuthConfig::string('two_factor.cache_prefix') . '.used.' . $user->getKey() . '.' . substr($this->setupFingerprint($user), 0, 16);
     }
 
-    /**
-     * Long enough to outlive every time step the window still accepts.
-     */
     protected function usedCodesLifetimeInSeconds(): int
     {
         return (int) $this->google2fa->getKeyRegeneration() * ((int) $this->google2fa->getWindow() * 2 + 2);
@@ -313,7 +454,7 @@ class TwoFactorService
         ])
             ->save();
 
-        $this->forgetUsedCodes($user);
+        $this->forgetResetRequest($user);
     }
 
     /**
@@ -329,6 +470,8 @@ class TwoFactorService
             'two_factor_recovery_codes' => $this->encryptRecoveryCodes($remainingCodes),
         ])
             ->save();
+
+        TwoFactorRecoveryCodeUsed::dispatch($user, count($remainingCodes));
     }
 
     /**
@@ -342,13 +485,13 @@ class TwoFactorService
             return [];
         }
 
-        return array_values(array_filter($decoded, fn (mixed $code): bool => is_string($code) && $code !== ''));
+        return array_values(array_filter($decoded, fn (mixed $code): bool => Strings::filled($code) !== null));
     }
 
     protected function qrCodeWriter(): Writer
     {
         return new Writer(new ImageRenderer(
-            new RendererStyle(AuthConfig::integer('two_factor.qr_code.size'), 0, null, null, Fill::uniformColor(
+            new RendererStyle(AuthConfig::integer('two_factor.qr_code.size_in_pixels'), 0, null, null, Fill::uniformColor(
                 $this->qrCodeColour('background'),
                 $this->qrCodeColour('foreground'),
             )),
@@ -363,11 +506,6 @@ class TwoFactorService
         return new Rgb($red, $green, $blue);
     }
 
-    protected function issuer(): string
-    {
-        return AuthConfig::nullableString('two_factor.issuer') ?? Config::string('app.name');
-    }
-
     protected function withoutXmlDeclaration(string $svg): string
     {
         $offset = strpos($svg, "\n");
@@ -375,14 +513,14 @@ class TwoFactorService
         return $offset === false ? trim($svg) : trim(substr($svg, $offset + 1));
     }
 
-    private function lastUsedTimestamp(User $user): int
+    protected function lastUsedTimestamp(User $user): int
     {
         $timestamp = Cache::get($this->usedCodesKey($user));
 
         return is_int($timestamp) ? $timestamp : 0;
     }
 
-    private function claimTimestamp(User $user, int $timestamp): bool
+    protected function claimTimestamp(User $user, int $timestamp): bool
     {
         if (! Cache::add($this->usedCodesKey($user) . '.' . $timestamp, true, $this->usedCodesLifetimeInSeconds())) {
             return false;
@@ -393,7 +531,7 @@ class TwoFactorService
         return true;
     }
 
-    private function reloadRecoveryCodesForUpdate(User $user): void
+    protected function reloadRecoveryCodesForUpdate(User $user): void
     {
         $stored = $user->newQuery()
             ->whereKey($user->getKey())
@@ -407,7 +545,7 @@ class TwoFactorService
     /**
      * @param  list<string>  $codes
      */
-    private function matchingRecoveryCode(array $codes, string $code): ?string
+    protected function matchingRecoveryCode(array $codes, string $code): ?string
     {
         if ($code === '') {
             return null;

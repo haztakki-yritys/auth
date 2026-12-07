@@ -8,4 +8,5 @@ enum SignInResult
 {
     case SignedIn;
     case TwoFactorRequired;
+    case DeviceVerificationRequired;
 }

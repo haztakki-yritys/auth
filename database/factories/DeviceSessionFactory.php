@@ -15,8 +15,6 @@ use Illuminate\Support\Str;
  */
 class DeviceSessionFactory extends Factory
 {
-    protected $model = DeviceSession::class;
-
     /**
      * @return array<string, mixed>
      */

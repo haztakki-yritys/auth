@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Http\Responses;
 
 use Haztakki\Auth\Models\User;
-use Haztakki\Auth\Services\DeviceSessionService;
-use Haztakki\Auth\Services\SignInHistoryService;
 use Haztakki\Auth\Services\SignInRedirectService;
+use Haztakki\Auth\Services\SignInService;
+use Haztakki\Auth\Services\TwoFactorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
@@ -26,8 +26,8 @@ class PasskeyLoginResponse implements PasskeyLoginResponseContract
         $user = Auth::user();
 
         if ($user instanceof User) {
-            App::make(DeviceSessionService::class)->start($user, $request);
-            App::make(SignInHistoryService::class)->record($user, $request);
+            App::make(TwoFactorService::class)->secondFactorProven($user);
+            App::make(SignInService::class)->recordSignIn($user, $request);
         }
 
         $destination = App::make(SignInRedirectService::class)->destination();

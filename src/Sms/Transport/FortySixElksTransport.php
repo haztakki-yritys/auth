@@ -8,7 +8,6 @@ use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Contracts\SmsTransport;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
-use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Throwable;
@@ -49,7 +48,7 @@ class FortySixElksTransport implements SmsTransport
     {
         return Http::withBasicAuth($this->required('username'), $this->required('password'))
             ->asForm()
-            ->timeout(AuthConfig::integer('sms.46elks.timeout'));
+            ->timeout(AuthConfig::integer('sms.46elks.timeout_in_seconds'));
     }
 
     protected function required(string $key): string
@@ -65,6 +64,6 @@ class FortySixElksTransport implements SmsTransport
 
     protected function sender(): string
     {
-        return AuthConfig::nullableString('sms.46elks.from') ?? Config::string('app.name');
+        return AuthConfig::smsSender();
     }
 }

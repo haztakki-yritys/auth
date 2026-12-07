@@ -1,0 +1,45 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Haztakki\Auth\Http\Middleware;
+
+use Closure;
+use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Services\IdentityConfirmationService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Lang;
+use Illuminate\Support\Facades\Redirect;
+use Illuminate\Support\Facades\Response as ResponseFactory;
+use Symfony\Component\HttpFoundation\Response;
+
+class RequireSecondFactor
+{
+    public function __construct(protected IdentityConfirmationService $identityConfirmationService) {}
+
+    public function handle(Request $request, Closure $next): Response
+    {
+        $user = $request->user();
+
+        if (! $user instanceof User) {
+            return $next($request);
+        }
+
+        $twoFactor = $user->hasTwoFactorEnabled();
+
+        $confirmed = $twoFactor
+            ? $this->identityConfirmationService->isConfirmedWithSecondFactor($user)
+            : $this->identityConfirmationService->isConfirmed($user);
+
+        if ($confirmed) {
+            return $next($request);
+        }
+
+        if ($request->expectsJson()) {
+            return ResponseFactory::json(['message' => Lang::get('Confirm it\'s you first.')], 423);
+        }
+
+        return Redirect::guest(AuthConfig::route($twoFactor ? 'identity_confirm' : 'password_confirm'));
+    }
+}

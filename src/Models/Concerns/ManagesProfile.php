@@ -7,10 +7,6 @@ namespace Haztakki\Auth\Models\Concerns;
 use Haztakki\Auth\Services\ProfileService;
 use Illuminate\Support\Facades\App;
 
-/**
- * Profile changes for a signed-in person, through ProfileService. A new
- * email address or phone number waits until it's confirmed.
- */
 trait ManagesProfile
 {
     /**
@@ -28,12 +24,17 @@ trait ManagesProfile
 
     public function resendEmailChangeConfirmation(): void
     {
-        App::make(ProfileService::class)->resendEmailConfirmation($this);
+        App::make(ProfileService::class)->resendEmailChangeConfirmation($this);
     }
 
-    public function cancelEmailChange(): void
+    public function cancelEmailChange(): bool
     {
-        App::make(ProfileService::class)->cancelPendingEmail($this);
+        return App::make(ProfileService::class)->cancelEmailChange($this);
+    }
+
+    public function requestPhoneRemoval(): void
+    {
+        App::make(ProfileService::class)->requestPhoneRemoval($this);
     }
 
     public function verifyPhone(string $code): void
@@ -46,8 +47,8 @@ trait ManagesProfile
         App::make(ProfileService::class)->resendPhoneVerification($this);
     }
 
-    public function cancelPhoneChange(): void
+    public function cancelPhoneChange(): bool
     {
-        App::make(ProfileService::class)->cancelPendingPhone($this);
+        return App::make(ProfileService::class)->cancelPhoneChange($this);
     }
 }

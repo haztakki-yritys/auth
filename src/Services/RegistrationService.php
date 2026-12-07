@@ -8,31 +8,25 @@ use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\User;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Session;
 
 class RegistrationService
 {
     public function __construct(
-        protected SignInHistoryService $signInHistoryService,
-        protected DeviceSessionService $deviceSessionService,
+        protected SignInService $signInService,
+        protected RememberService $rememberService,
     ) {}
 
     /**
-     * Creates the account and signs it in. Laravel's Registered event fires
-     * inside the transaction, so a listener that sets up the rest of the
-     * account fails or succeeds with it. Laravel's own listener sends
-     * the verification email.
-     *
      * @param  array{name: string, email: string, password: string}  $input
      */
-    public function register(array $input, Request $request): User
+    public function register(array $input, bool|string|null $remember, Request $request): User
     {
-        $user = DB::transaction(fn (): User => $this->createAccount($input));
+        $this->rememberService->resolve($remember);
 
-        $this->signIn($user, $request);
+        $user = AuthConfig::userModel()::query()->getConnection()->transaction(fn (): User => $this->createAccount($input));
+
+        $this->signInService->signInNewAccount($user, $remember, $request);
 
         return $user;
     }
@@ -42,6 +36,8 @@ class RegistrationService
      */
     protected function createAccount(array $input): User
     {
+        AuthConfig::userModel()::ensureEmailAvailable($input['email']);
+
         $user = AuthConfig::userModel()::query()
             ->create([
                 'name' => $input['name'],
@@ -52,18 +48,5 @@ class RegistrationService
         Event::dispatch(new Registered($user));
 
         return $user;
-    }
-
-    /**
-     * The device is remembered without an alert, since the person has only
-     * just created the account on it.
-     */
-    protected function signIn(User $user, Request $request): void
-    {
-        Auth::login($user);
-        Session::regenerate();
-
-        $this->deviceSessionService->start($user, $request);
-        $this->signInHistoryService->record($user, $request, alert: false);
     }
 }

@@ -4,21 +4,32 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
+use Carbon\CarbonInterface;
 use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Enums\DeviceSessionEndReason;
 use Haztakki\Auth\Enums\Feature;
-use Haztakki\Auth\Events\DeviceSessionsEnding;
+use Haztakki\Auth\Events\DeviceSessionEnded;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\RequestDetails;
+use Haztakki\Auth\Support\Strings;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
-use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Session;
 
 class DeviceSessionService
 {
+    public function __construct(
+        protected ImpersonationService $impersonationService,
+        protected RememberService $rememberService,
+    ) {}
+
+    /**
+     * @internal
+     */
     public function touch(User $user, string $sessionId, ?string $ip, ?string $userAgent): void
     {
         Feature::DeviceSessions->ensureEnabled();
@@ -32,18 +43,17 @@ class DeviceSessionService
                 'session_id' => $sessionId,
             ], [
                 'user_id' => $user->getKey(),
-                'ip_address' => $this->address($ip),
-                'user_agent' => $this->agent($userAgent),
+                'ip_address' => RequestDetails::ip($ip),
+                'user_agent' => RequestDetails::userAgent($userAgent),
                 'last_activity' => Date::now()->getTimestamp(),
+                ...$this->remembered(),
             ]);
 
         $this->pruneExpired($user);
     }
 
     /**
-     * Records the session straight after signing in, so signing out other
-     * devices or resetting the password reaches it before its next
-     * request. It does nothing when device sessions are off.
+     * @internal
      */
     public function start(User $user, Request $request): void
     {
@@ -51,12 +61,37 @@ class DeviceSessionService
             return;
         }
 
-        $this->touch($user, $request->session()->getId(), $request->ip(), $request->userAgent());
+        $owner = $this->ownerFor($user);
+
+        if ($owner instanceof User) {
+            $this->touch($owner, $request->session()->getId(), $request->ip(), $request->userAgent());
+        }
     }
 
     /**
-     * Ends a session from somewhere else, such as the Devices list or a
-     * password change.
+     * @internal
+     */
+    public function otherDevice(User $user, string $identifier, string $currentSessionId): ?DeviceSession
+    {
+        Feature::DeviceSessions->ensureEnabled();
+
+        return $this->query()
+            ->where('user_id', $user->getKey())
+            ->where('session_id', '!=', $currentSessionId)
+            ->whereIdentifier($identifier)
+            ->first();
+    }
+
+    /**
+     * @internal
+     */
+    public function ownerFor(User $user): ?User
+    {
+        return $this->impersonationService->isImpersonating() ? $this->impersonationService->impersonator() : $user;
+    }
+
+    /**
+     * @internal
      */
     public function forget(string $sessionId): void
     {
@@ -64,11 +99,39 @@ class DeviceSessionService
 
         Session::getHandler()->destroy($sessionId);
 
-        $this->end($this->query()->where('session_id', $sessionId), signedOutHere: false);
+        $this->end($this->query()->where('session_id', $sessionId), DeviceSessionEndReason::SignedOutRemotely);
     }
 
     /**
-     * Ends the session the person is signing out of themselves.
+     * @internal
+     *
+     * @return EloquentCollection<int, DeviceSession>
+     */
+    public function forUser(User $user): EloquentCollection
+    {
+        if (! Feature::DeviceSessions->isEnabled()) {
+            return new EloquentCollection;
+        }
+
+        return $this->query()->where('user_id', $user->getKey())->get();
+    }
+
+    /**
+     * @internal
+     *
+     * @param  EloquentCollection<int, DeviceSession>  $sessions
+     */
+    public function destroyAndEnd(EloquentCollection $sessions, DeviceSessionEndReason $reason): void
+    {
+        foreach ($sessions as $deviceSession) {
+            Session::getHandler()->destroy($deviceSession->session_id);
+        }
+
+        $this->endAll($sessions, $reason);
+    }
+
+    /**
+     * @internal
      */
     public function release(User $user, string $sessionId): void
     {
@@ -80,7 +143,7 @@ class DeviceSessionService
 
         $this->end($this->query()
             ->where('session_id', $sessionId)
-            ->where('user_id', $user->getKey()), signedOutHere: true);
+            ->where('user_id', $user->getKey()), DeviceSessionEndReason::SignedOut);
     }
 
     /**
@@ -98,6 +161,8 @@ class DeviceSessionService
     }
 
     /**
+     * @internal
+     *
      * @return Collection<int, DeviceSession>
      */
     public function others(User $user, ?string $except): Collection
@@ -106,13 +171,12 @@ class DeviceSessionService
 
         return $this->query()
             ->where('user_id', $user->getKey())
-            ->when(is_string($except) && $except !== '', fn (Builder $query): Builder => $query->where('session_id', '!=', $except))
+            ->when(Strings::filled($except) !== null, fn (Builder $query): Builder => $query->where('session_id', '!=', $except))
             ->get();
     }
 
     /**
-     * The device the person is using now, so a page can tell whether a
-     * sign-out broadcast is about it.
+     * @internal
      */
     public function current(User $user, string $sessionId): ?DeviceSession
     {
@@ -124,9 +188,27 @@ class DeviceSessionService
             ->first();
     }
 
-    public function refreshAfterSeconds(): int
+    public function refreshIntervalInSeconds(): int
     {
-        return AuthConfig::integer('device_sessions.refresh_after');
+        return AuthConfig::integer('device_sessions.refresh_interval_in_seconds');
+    }
+
+    /**
+     * @internal
+     */
+    public function prune(): int
+    {
+        $pruned = 0;
+
+        $this->query()
+            ->where('last_activity', '<', $this->expiredBefore())
+            ->chunkById(500, function (EloquentCollection $sessions) use (&$pruned): void {
+                $this->endAll($sessions, DeviceSessionEndReason::Expired);
+
+                $pruned += $sessions->count();
+            });
+
+        return $pruned;
     }
 
     /**
@@ -140,19 +222,40 @@ class DeviceSessionService
     /**
      * @param  Builder<DeviceSession>  $sessions
      */
-    protected function end(Builder $sessions, bool $signedOutHere): void
+    protected function end(Builder $sessions, DeviceSessionEndReason $reason): void
     {
-        $ending = $sessions->get();
+        $this->endAll($sessions->get(), $reason);
+    }
 
-        if ($ending->isEmpty()) {
+    /**
+     * @param  EloquentCollection<int, DeviceSession>  $sessions
+     */
+    protected function endAll(EloquentCollection $sessions, DeviceSessionEndReason $reason): void
+    {
+        if ($sessions->isEmpty()) {
             return;
         }
 
-        Event::dispatch(new DeviceSessionsEnding($ending, $signedOutHere));
-
         $this->query()
-            ->whereKey($ending->modelKeys())
+            ->whereKey($sessions->modelKeys())
             ->delete();
+
+        foreach ($sessions as $deviceSession) {
+            DeviceSessionEnded::dispatch($deviceSession, $reason);
+        }
+    }
+
+    /**
+     * @return array{remember_choice: string|null, remembered_until: CarbonInterface|null}
+     */
+    protected function remembered(): array
+    {
+        $remembered = $this->rememberService->current();
+
+        return [
+            'remember_choice' => $remembered['choice'] ?? null,
+            'remembered_until' => isset($remembered['until']) ? Date::createFromTimestamp($remembered['until'], date_default_timezone_get()) : null,
+        ];
     }
 
     protected function isRecentlyTouched(User $user, string $sessionId): bool
@@ -163,7 +266,7 @@ class DeviceSessionService
 
         return $session instanceof DeviceSession
             && $session->isFor($user)
-            && $this->secondsSince($session->last_activity) < $this->refreshAfterSeconds();
+            && $this->secondsSince($session->last_activity) < $this->refreshIntervalInSeconds();
     }
 
     protected function secondsSince(int $timestamp): int
@@ -171,38 +274,17 @@ class DeviceSessionService
         return Date::now()->getTimestamp() - $timestamp;
     }
 
-    protected function address(?string $ip): ?string
-    {
-        if (! is_string($ip) || $ip === '') {
-            return null;
-        }
-
-        return mb_substr($ip, 0, 45);
-    }
-
-    protected function agent(?string $userAgent): ?string
-    {
-        if (! is_string($userAgent) || $userAgent === '') {
-            return null;
-        }
-
-        $agent = mb_substr(mb_convert_encoding($userAgent, 'UTF-8'), 0, 500);
-
-        return $agent !== '' ? $agent : null;
-    }
-
     protected function pruneExpired(User $user): void
     {
-        $this->query()
+        $this->end($this->query()
             ->where('user_id', $user->getKey())
-            ->where('last_activity', '<', $this->expiredBefore())
-            ->delete();
+            ->where('last_activity', '<', $this->expiredBefore()), DeviceSessionEndReason::Expired);
     }
 
     protected function expiredBefore(): int
     {
         return Date::now()
-            ->subMinutes(Config::integer('session.lifetime'))
+            ->subMinutes(AuthConfig::sessionLifetimeInMinutes())
             ->getTimestamp();
     }
 }

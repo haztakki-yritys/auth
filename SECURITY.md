@@ -14,8 +14,8 @@ Please email [security@haztakki.solutions](mailto:security@haztakki.solutions) i
 
 Include:
 
-- what you found and what it lets someone do;
-- the steps to reproduce it;
+- what you found and what it lets someone do,
+- the steps to reproduce it,
 - the version you tested.
 
 We'll confirm we've received your report within a few working days and keep you updated while we work on a fix. Once the fix is released, we'll credit you in the release notes if you'd like.

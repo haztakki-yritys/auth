@@ -5,18 +5,22 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Enums\FirstFactor;
 use Haztakki\Auth\Enums\SignInResult;
 use Haztakki\Auth\Enums\SignOutReason;
+use Haztakki\Auth\Events\PasswordChanged;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\Errors;
+use Haztakki\Auth\Support\RequestDetails;
 use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Timebox;
-use Illuminate\Validation\ValidationException;
 
 class PasswordService
 {
@@ -24,65 +28,74 @@ class PasswordService
         protected AccountSecurityService $accountSecurityService,
         protected ThrottleService $throttleService,
         protected SignInService $signInService,
+        protected RememberService $rememberService,
     ) {}
 
-    /**
-     * Other devices are signed out and the person gets an email.
-     */
     public function change(User $user, string $password): void
     {
         $this->savePassword($user, $password);
 
         $this->accountSecurityService->passwordChanged($user, Session::getId(), SignOutReason::PasswordChanged);
+
+        PasswordChanged::dispatch($user);
     }
 
-    /**
-     * Returns the broker's status. Show the same message whatever it is, or
-     * the form tells which email addresses have accounts.
-     */
-    public function sendResetLink(string $email, Request $request): string
+    public function sendResetLink(string $email, Request $request): void
     {
-        $this->throttleService->hit('password_reset_links', (string) $request->ip(), 'email');
+        $this->throttleService->hit('password_reset_links', RequestDetails::throttleAddress($request->ip()), 'email');
 
-        return App::make(Timebox::class)->call(fn (): string => Password::sendResetLink([
+        App::make(Timebox::class)->call(fn (): string => Password::sendResetLink([
             'email' => AuthConfig::userModel()::normaliseEmail($email),
-        ]), AuthConfig::integer('sign_in.timebox'));
+        ]), AuthConfig::integer('sign_in.timebox_in_microseconds'));
     }
 
     /**
-     * Resets the password from an emailed link and signs the person
-     * out everywhere else. A reset link only proves access to the
-     * mailbox, so an account with two-factor authentication is
-     * challenged before it is signed in here.
-     *
      * @param  array{email: string, password: string, password_confirmation: string, token: string}  $credentials
      */
-    public function reset(array $credentials, Request $request): SignInResult
+    public function reset(array $credentials, bool|string|null $remember, Request $request): SignInResult
     {
+        $this->rememberService->resolve($remember);
+
         $result = SignInResult::TwoFactorRequired;
 
         $credentials['email'] = AuthConfig::userModel()::normaliseEmail($credentials['email']);
 
-        $status = Password::reset($credentials, function (User $user, string $password) use ($request, &$result): void {
-            $result = $this->completeReset($user, $password, $request);
+        $this->throttleService->hit('password_resets', RequestDetails::throttleAddress($request->ip()), 'email');
+
+        $status = Password::reset($credentials, function (User $user, string $password) use ($request, $remember, &$result): void {
+            $result = $this->completeReset($user, $password, $request, $remember);
         });
 
         if ($status !== Password::PASSWORD_RESET) {
-            throw ValidationException::withMessages([
-                'email' => Lang::get($status),
-            ]);
+            // An unknown address is answered like a wrong token, so the form can't reveal who has an account.
+            throw Errors::on('email', $status === Password::INVALID_USER ? Password::INVALID_TOKEN : $status);
         }
 
         return $result;
     }
 
-    protected function completeReset(User $user, string $password, Request $request): SignInResult
+    protected function completeReset(User $user, string $password, Request $request, bool|string|null $remember): SignInResult
     {
-        $this->savePassword($user, $password);
+        $wasUnverified = ! $user->hasVerifiedEmail();
+
+        if ($wasUnverified) {
+            $this->accountSecurityService->removeAddedSignInMethods($user);
+        }
+
+        $user->forceFill([
+            'password' => $password,
+            'password_reset_at' => Date::now(),
+            'email_verified_at' => $user->email_verified_at ?? Date::now(),
+        ])
+            ->save();
 
         Event::dispatch(new PasswordReset($user));
 
-        $result = $this->signInService->beginSignIn($user, false, $request);
+        if ($wasUnverified) {
+            Event::dispatch(new Verified($user));
+        }
+
+        $result = $this->signInService->beginSignIn($user, $remember, $request, FirstFactor::PasswordReset);
         $currentSessionId = $result === SignInResult::SignedIn ? Session::getId() : null;
 
         $this->accountSecurityService->passwordChanged($user, $currentSessionId, SignOutReason::PasswordReset);
@@ -94,6 +107,7 @@ class PasswordService
     {
         $user->forceFill([
             'password' => $password,
+            'password_reset_at' => null,
         ])
             ->save();
     }

@@ -6,14 +6,10 @@ namespace Haztakki\Auth\Rules;
 
 use Closure;
 use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Models\User;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Support\Facades\Auth;
 
-/**
- * Pass only columns that hold confirmed values, such as "email" or "phone".
- * Counting "pending_email" or "pending_phone" would let anyone hold someone
- * else's address or number by leaving it pending on their own account.
- */
 readonly class NotTakenByAnotherUser implements ValidationRule
 {
     /**
@@ -21,29 +17,59 @@ readonly class NotTakenByAnotherUser implements ValidationRule
      */
     public function __construct(
         protected array $columns,
+        protected ?User $ignore = null,
+        protected bool $ignoreSignedInUser = true,
     ) {}
+
+    /**
+     * @param  list<string>  $columns
+     */
+    public static function ignoringNobody(array $columns): self
+    {
+        return new self($columns, ignoreSignedInUser: false);
+    }
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        if ($this->isTaken($value)) {
-            $fail('validation.unique')->translate();
+        $taken = is_scalar($value) && (string) $value !== '' ? $this->takenColumn((string) $value) : null;
+
+        match ($taken) {
+            null => null,
+            'email' => $fail('That email address already has an account.')->translate(),
+            'phone' => $fail('That phone number is already in use.')->translate(),
+            default => $fail('validation.unique')->translate(),
+        };
+    }
+
+    protected function takenColumn(string $value): ?string
+    {
+        $ignored = $this->ignoredKey();
+        $model = AuthConfig::userModel();
+
+        if (in_array('email', $this->columns, true) && $model::emailIsInUse($value, $ignored)) {
+            return 'email';
         }
+
+        foreach (array_diff($this->columns, ['email']) as $column) {
+            $taken = $model::query()
+                ->where($column, $value)
+                ->when($ignored !== null, fn ($query) => $query->whereKeyNot($ignored))
+                ->exists();
+
+            if ($taken) {
+                return $column;
+            }
+        }
+
+        return null;
     }
 
-    protected function isTaken(mixed $value): bool
+    protected function ignoredKey(): mixed
     {
-        return AuthConfig::userModel()::query()
-            ->whereAny($this->columns, $this->normalised($value))
-            ->whereKeyNot(Auth::id())
-            ->exists();
-    }
+        if ($this->ignore instanceof User) {
+            return $this->ignore->getKey();
+        }
 
-    /**
-     * Email addresses are stored in lowercase, so one is compared
-     * in lowercase too.
-     */
-    protected function normalised(mixed $value): mixed
-    {
-        return is_string($value) && in_array('email', $this->columns, true) ? AuthConfig::userModel()::normaliseEmail($value) : $value;
+        return $this->ignoreSignedInUser ? Auth::id() : null;
     }
 }

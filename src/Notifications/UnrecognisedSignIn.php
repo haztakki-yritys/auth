@@ -8,6 +8,8 @@ use Carbon\CarbonInterface;
 use Haztakki\Auth\Enums\UnrecognisedSignInReason;
 use Haztakki\Auth\Notifications\Messages\UnbrandedMailMessage;
 use Haztakki\Auth\Support\DeviceName;
+use Haztakki\Auth\Support\MailTime;
+use Haztakki\Auth\Support\Strings;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Lang;
@@ -18,7 +20,7 @@ class UnrecognisedSignIn extends QueuedMailNotification
     public function __construct(
         public UnrecognisedSignInReason $reason,
         public CarbonInterface $signedInAt,
-        public string $ip,
+        public ?string $ip,
         public ?string $userAgent,
         public ?string $country,
     ) {}
@@ -51,13 +53,9 @@ class UnrecognisedSignIn extends QueuedMailNotification
         ], is_string(...));
     }
 
-    /**
-     * Shown in the app's time zone, which is named,
-     * since the reader may live somewhere else.
-     */
     protected function time(): string
     {
-        return $this->signedInAt->format('D j M Y, H:i T');
+        return MailTime::format($this->signedInAt);
     }
 
     protected function location(): ?string
@@ -68,13 +66,9 @@ class UnrecognisedSignIn extends QueuedMailNotification
 
         $name = Locale::getDisplayRegion('-' . $this->country, App::getLocale());
 
-        return $this->flag() . ' ' . (is_string($name) && $name !== '' ? $name : strtoupper($this->country));
+        return $this->flag() . ' ' . (Strings::filled($name) ?? strtoupper($this->country));
     }
 
-    /**
-     * The emoji flag, spelled with the two regional
-     * indicator symbols for the country code.
-     */
     protected function flag(): string
     {
         return implode('', array_map(

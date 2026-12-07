@@ -12,8 +12,8 @@ use Illuminate\Support\Facades\Lang;
 class PasskeyChanged extends QueuedMailNotification
 {
     public function __construct(
-        public string $name,
         public PasskeyChange $change,
+        public string $name,
     ) {}
 
     public function toMail(object $notifiable): MailMessage

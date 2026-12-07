@@ -5,25 +5,42 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Haztakki\Auth\AuthConfig;
-use Illuminate\Support\Facades\Lang;
+use Haztakki\Auth\Support\Errors;
+use Haztakki\Auth\Support\RequestDetails;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\Request;
 
 /**
- * Limits guesses and emails per limiter in the "throttle" config. Keys are
- * hashed, so no email address, phone number or IP address is stored in
- * the cache.
+ * @internal
  */
 class ThrottleService
 {
+    public function hitSmsFromThisAddress(): void
+    {
+        $this->hit('sms_per_ip', RequestDetails::throttleAddress(Request::ip()), 'phone');
+    }
+
     /**
-     * Counts an attempt, and refuses it once the limit is passed. The count
-     * goes up before it is compared, so requests sent at once cannot all
-     * slip under the limit.
-     *
-     * @throws ValidationException
+     * @param  array<string, string>  $limiters
      */
-    public function hit(string $limiter, string $key, string $field): void
+    public function hitAll(array $limiters, string $field): void
+    {
+        foreach ($limiters as $limiter => $key) {
+            $this->hit($limiter, $key, $field);
+        }
+    }
+
+    /**
+     * @param  array<string, string>  $limiters
+     */
+    public function clearAll(array $limiters): void
+    {
+        foreach ($limiters as $limiter => $key) {
+            $this->clear($limiter, $key);
+        }
+    }
+
+    public function hit(string $limiter, string $key, string $field, ?string $message = null): void
     {
         if (! $this->enabled()) {
             return;
@@ -31,11 +48,10 @@ class ThrottleService
 
         $cacheKey = $this->cacheKey($limiter, $key);
 
+        // Counted before comparing, so requests sent at once can't all slip under the limit.
         if (RateLimiter::hit($cacheKey, $this->decayInSeconds($limiter)) > $this->maxAttempts($limiter)) {
-            throw ValidationException::withMessages([
-                $field => Lang::get('Too many attempts. Please try again in :seconds seconds.', [
-                    'seconds' => RateLimiter::availableIn($cacheKey),
-                ]),
+            throw Errors::on($field, $message ?? 'Too many attempts. Please try again in :seconds seconds.', [
+                'seconds' => RateLimiter::availableIn($cacheKey),
             ]);
         }
     }
@@ -57,10 +73,10 @@ class ThrottleService
 
     protected function decayInSeconds(string $limiter): int
     {
-        return AuthConfig::integer('throttle.limiters.' . $limiter . '.decay');
+        return AuthConfig::integer('throttle.limiters.' . $limiter . '.decay_in_seconds');
     }
 
-    private function cacheKey(string $limiter, string $key): string
+    protected function cacheKey(string $limiter, string $key): string
     {
         return AuthConfig::string('throttle.cache_prefix') . '.' . $limiter . '.' . hash('sha256', $key);
     }

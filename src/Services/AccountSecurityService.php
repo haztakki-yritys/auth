@@ -4,19 +4,21 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
+use Carbon\CarbonInterface;
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\SignOutReason;
-use Haztakki\Auth\Events\SessionsSignedOut;
+use Haztakki\Auth\Events\DevicesSignedOutRemotely;
+use Haztakki\Auth\Events\SignOutBroadcast;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\CurrentGuard;
+use Haztakki\Auth\Support\UserCookie;
 use Illuminate\Auth\SessionGuard;
-use Illuminate\Contracts\Auth\Factory as AuthFactory;
-use Illuminate\Support\Facades\App;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Request;
+use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 
 class AccountSecurityService
@@ -25,122 +27,175 @@ class AccountSecurityService
         protected SignOutNoticeService $signOutNoticeService,
         protected DeviceSessionService $deviceSessionService,
         protected TwoFactorService $twoFactorService,
+        protected AccountDeletionService $accountDeletionService,
+        protected TrustedDeviceService $trustedDeviceService,
+        protected ImpersonationService $impersonationService,
+        protected RememberService $rememberService,
+        protected InvitationService $invitationService,
     ) {}
 
     /**
-     * Without device sessions, other devices are not signed
-     * out here. The application's AuthenticateSession
-     * middleware signs them out instead.
+     * @internal
      */
     public function passwordChanged(User $user, ?string $currentSessionId, SignOutReason $reason): void
     {
-        $this->rotateRememberToken($user);
+        $this->twoFactorService->forgetResetRequest($user);
+        $this->twoFactorService->forgetUnconfirmed($user);
 
-        if (Feature::DeviceSessions->isEnabled()) {
-            $this->signOutOtherDevices($user, $currentSessionId, $reason);
-        }
+        $this->endOtherSessions($user, $currentSessionId, $reason);
 
         $user->notify(AuthConfig::notification('password_changed', $reason));
     }
 
     /**
-     * Takes the account back after someone else got into it. The password
-     * is replaced, so they can't sign back in with it and the app's
-     * AuthenticateSession middleware ends their sessions. Their
-     * phone number, two-factor and passkeys are removed too.
+     * @return list<string>
      */
-    public function secureAccount(User $user, SignOutReason $reason): void
+    public function secureAccount(User $user, SignOutReason $reason = SignOutReason::SignedOut): array
     {
-        $user->forceFill([
-            'password' => Str::random(64),
-            'phone' => null,
-            'pending_phone' => null,
-            'phone_verified_at' => null,
-            'pending_phone_removal' => false,
-        ])
-            ->save();
-
-        $this->twoFactorService->remove($user);
-        $this->removePasskeys($user);
-        $this->signOutEverywhere($user, $reason);
+        return $this->lockDown($user, $reason, null);
     }
 
     /**
-     * Signs the account out on every device, this one included, so
-     * nobody stays signed in after the account is taken back.
+     * @internal
+     *
+     * @return list<string>
      */
-    public function signOutEverywhere(User $user, SignOutReason $reason): void
+    public function secureReclaimedAccount(User $user, CarbonInterface $keepTwoFactorConfirmedBefore): array
     {
-        $this->rotateRememberToken($user);
-
-        if (Feature::DeviceSessions->isEnabled()) {
-            $this->signOutOtherDevices($user, null, $reason);
-        }
+        return $this->lockDown($user, SignOutReason::AccountReclaimed, $keepTwoFactorConfirmedBefore);
     }
 
-    public function signOutDevice(User $user, string $identifier, string $currentSessionId, ?string $note = null): void
+    public function signOutEverywhere(User $user, SignOutReason $reason = SignOutReason::SignedOut): void
+    {
+        $this->endOtherSessions($user, null, $reason);
+    }
+
+    public function signOutDevice(User $user, DeviceSession|string $device, ?string $currentSessionId = null, ?string $note = null): bool
     {
         Feature::DeviceSessions->ensureEnabled();
 
-        $device = $this->otherDevice($user, $identifier, $currentSessionId);
+        $device = $this->deviceSessionService->otherDevice($user, $device instanceof DeviceSession ? $device->identifier() : $device, $currentSessionId ?? Session::getId());
 
-        if ($device instanceof DeviceSession) {
-            $this->rotateRememberToken($user);
-            $this->signOutSession($device->session_id, SignOutReason::SignedOut, $note);
-
-            SessionsSignedOut::announce($user, [
-                $device->identifier(),
-            ]);
+        if (! $device instanceof DeviceSession) {
+            return false;
         }
+
+        $this->endOtherDeviceTokens($user);
+        $this->signOutSession($device->session_id, SignOutReason::SignedOut, $note);
+
+        $this->announceSignedOut($user, [$device->identifier()], SignOutReason::SignedOut);
+
+        return true;
     }
 
+    /**
+     * @internal
+     */
     public function signOutOtherDevices(User $user, ?string $currentSessionId, SignOutReason $reason): void
     {
         $devices = $this->deviceSessionService->others($user, $currentSessionId);
+
+        $this->endOtherDeviceTokens($user);
 
         if ($devices->isEmpty()) {
             return;
         }
 
-        $this->rotateRememberToken($user);
-
         foreach ($devices as $device) {
             $this->signOutSession($device->session_id, $reason);
         }
 
-        SessionsSignedOut::announce($user, array_values($devices->map(fn (DeviceSession $device): string => $device->identifier())->all()));
-    }
+        $identifiers = array_values($devices->map(fn (DeviceSession $device): string => $device->identifier())->all());
 
-    protected function sessionGuard(): ?SessionGuard
-    {
-        $guard = App::make(AuthFactory::class)->guard();
-
-        return $guard instanceof SessionGuard ? $guard : null;
+        $this->announceSignedOut($user, $identifiers, $reason);
     }
 
     /**
-     * Matches the guard's own "remember" setting, which defaults to 400 days.
+     * @internal
+     *
+     * @return list<string>
      */
+    public function removeAddedSignInMethods(User $user, ?CarbonInterface $keepTwoFactorConfirmedBefore = null): array
+    {
+        $removed = $user->hasPhone() ? ['phone'] : [];
+
+        $user->fillWithoutPhone()
+            ->forceFill([
+                'pending_email' => null,
+            ])
+            ->save();
+
+        if ($user->hasTwoFactorData()) {
+            $keep = $keepTwoFactorConfirmedBefore instanceof CarbonInterface
+                && $user->hasConfirmedTwoFactor()
+                && $user->two_factor_confirmed_at?->lessThan($keepTwoFactorConfirmedBefore);
+
+            if ($keep) {
+                $removed[] = 'recovery_codes';
+                $this->twoFactorService->replaceRecoveryCodes($user);
+            } else {
+                if ($user->hasConfirmedTwoFactor()) {
+                    $removed[] = 'two_factor';
+                }
+
+                $this->twoFactorService->remove($user);
+            }
+        }
+
+        if ($user->passkeys()->delete() > 0) {
+            $removed[] = 'passkeys';
+        }
+
+        $this->trustedDeviceService->forgetAllDevices($user);
+        $user->recognisedDevices()->delete();
+
+        return $removed;
+    }
+
+    /**
+     * @return list<string>
+     */
+    protected function lockDown(User $user, SignOutReason $reason, ?CarbonInterface $keepTwoFactorConfirmedBefore): array
+    {
+        $this->endOtherSessions($user, null, $reason);
+
+        $user->forceFill([
+            'password' => Str::random(64),
+        ])
+            ->save();
+
+        $this->invitationService->revoke($user);
+
+        $removed = $this->removeAddedSignInMethods($user, $keepTwoFactorConfirmedBefore);
+
+        $this->accountDeletionService->cancelEvenWhenOff($user);
+
+        return $removed;
+    }
+
     protected function rememberDurationInMinutes(): int
     {
-        $duration = Config::get('auth.guards.' . Auth::getDefaultDriver() . '.remember');
+        $duration = Config::get('auth.guards.' . CurrentGuard::name() . '.remember');
 
-        return is_numeric($duration) ? (int) $duration : 576000;
+        return is_numeric($duration) ? (int) $duration : UserCookie::BROWSER_COOKIE_LIMIT_IN_MINUTES;
     }
 
-    protected function otherDevice(User $user, string $identifier, string $currentSessionId): ?DeviceSession
+    protected function endOtherSessions(User $user, ?string $currentSessionId, SignOutReason $reason): void
     {
-        return $user->deviceSessions()
-            ->where('session_id', '!=', $currentSessionId)
-            ->whereIdentifier($identifier)
-            ->first();
-    }
-
-    protected function removePasskeys(User $user): void
-    {
-        if (Feature::Passkeys->isEnabled()) {
-            $user->passkeys()->delete();
+        if (Feature::DeviceSessions->isEnabled()) {
+            $this->signOutOtherDevices($user, $currentSessionId, $reason);
+        } else {
+            $this->endOtherDeviceTokens($user);
         }
+    }
+
+    /**
+     * @param  list<string>  $identifiers
+     */
+    protected function announceSignedOut(User $user, array $identifiers, SignOutReason $reason): void
+    {
+        SignOutBroadcast::announce($user, $identifiers);
+        DevicesSignedOutRemotely::dispatch($user, $identifiers, $reason);
     }
 
     protected function signOutSession(string $sessionId, SignOutReason $reason, ?string $note = null): void
@@ -149,14 +204,10 @@ class AccountSecurityService
         $this->deviceSessionService->forget($sessionId);
     }
 
-    /**
-     * A signed-out device would otherwise sign straight back
-     * in with its "remember me" cookie. The remember token
-     * is shared by every device, so this browser's cookie
-     * is renewed with the new one.
-     */
-    private function rotateRememberToken(User $user): void
+    protected function endOtherDeviceTokens(User $user): void
     {
+        $this->trustedDeviceService->forgetOtherDevices($user);
+
         $user->forceFill([
             'remember_token' => Str::random(60),
         ])
@@ -165,11 +216,11 @@ class AccountSecurityService
         $this->renewCurrentRememberCookie($user);
     }
 
-    private function renewCurrentRememberCookie(User $user): void
+    protected function renewCurrentRememberCookie(User $user): void
     {
-        $guard = $this->sessionGuard();
+        $guard = CurrentGuard::session();
 
-        if (! $guard instanceof SessionGuard || ! $user->is($guard->user())) {
+        if (! $guard instanceof SessionGuard || ! $user->is($guard->user()) || $this->impersonationService->isImpersonating()) {
             return;
         }
 
@@ -179,10 +230,10 @@ class AccountSecurityService
             return;
         }
 
-        Cookie::queue(Cookie::make(
-            $cookieName,
-            $user->getAuthIdentifier() . '|' . $user->getRememberToken() . '|' . $guard->hashPasswordForCookie($user->getAuthPassword()),
-            $this->rememberDurationInMinutes(),
-        ));
+        $this->rememberService->queueRecallerCookie(
+            $user,
+            $guard,
+            $this->rememberService->remainingMinutes() ?? $this->rememberDurationInMinutes(),
+        );
     }
 }

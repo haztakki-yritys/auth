@@ -4,15 +4,14 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Notifications;
 
+use Haztakki\Auth\Concerns\RetriesWithConfiguredBackoff;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 
-/**
- * Laravel's reset email, queued so the response time doesn't show
- * whether the email address has an account.
- */
-class QueuedResetPassword extends ResetPassword implements ShouldQueueAfterCommit
+class QueuedResetPassword extends ResetPassword implements ShouldBeEncrypted, ShouldQueueAfterCommit
 {
     use Queueable;
+    use RetriesWithConfiguredBackoff;
 }

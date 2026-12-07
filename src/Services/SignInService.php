@@ -5,16 +5,28 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Enums\ChallengeType;
+use Haztakki\Auth\Enums\Feature;
+use Haztakki\Auth\Enums\FirstFactor;
 use Haztakki\Auth\Enums\OneTimeCodePurpose;
 use Haztakki\Auth\Enums\SignInResult;
+use Haztakki\Auth\Events\TwoFactorChallengeFailed;
+use Haztakki\Auth\Exceptions\CodeRecentlySentException;
 use Haztakki\Auth\Models\OneTimeCode;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\CurrentGuard;
+use Haztakki\Auth\Support\EmailKey;
+use Haztakki\Auth\Support\Errors;
+use Haztakki\Auth\Support\PasswordFingerprint;
+use Haztakki\Auth\Support\RequestDetails;
+use Illuminate\Auth\Events\Failed;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 use Illuminate\Support\Timebox;
@@ -22,78 +34,243 @@ use Illuminate\Validation\ValidationException;
 
 class SignInService
 {
+    protected const string SESSION_PREFIX = 'haztakki-auth.sign_in.';
+
     public function __construct(
         protected SignInHistoryService $signInHistoryService,
         protected TwoFactorService $twoFactorService,
         protected OneTimeCodeService $oneTimeCodeService,
         protected ThrottleService $throttleService,
         protected DeviceSessionService $deviceSessionService,
+        protected RememberService $rememberService,
+        protected TrustedDeviceService $trustedDeviceService,
+        protected ImpersonationService $impersonationService,
     ) {}
 
-    public function attemptPassword(string $email, string $password, bool $remember, Request $request): SignInResult
+    public function attemptPassword(string $email, string $password, bool|string|null $remember, Request $request): SignInResult
     {
+        $remember = $this->rememberService->resolve($remember);
         $throttleKey = $this->throttleKey($request, $email);
+        $accountKey = EmailKey::for($email);
 
         $this->throttleService->hit('sign_in', $throttleKey, 'email');
+        $this->throttleService->hit('sign_in_account', $accountKey, 'email', $this->accountLockedMessage());
 
         $user = $this->userForCredentials($email, $password);
 
         $this->throttleService->clear('sign_in', $throttleKey);
+        $this->throttleService->clear('sign_in_account', $accountKey);
 
-        return $this->beginSignIn($user, $remember, $request);
+        return $this->beginSignIn($user, $remember, $request, firstFactor: FirstFactor::Password);
     }
 
-    /**
-     * Texts a sign-in code to the number when it belongs to a verified
-     * account. It behaves the same either way, so it never tells which
-     * numbers are registered.
-     */
     public function sendPhoneCode(string $phone): void
     {
-        $this->oneTimeCodeService->sendLogin($phone);
+        $this->oneTimeCodeService->sendSmsSignInCode($phone);
     }
 
-    /**
-     * Signs in the owner of a phone sign-in code. A code is only one factor,
-     * so an account with two-factor authentication is challenged too.
-     */
-    public function attemptPhoneCode(string $phone, string $code, bool $remember, Request $request): SignInResult
+    public function attemptPhoneCode(string $phone, string $code, bool|string|null $remember, Request $request): SignInResult
     {
+        Feature::Phone->ensureEnabled();
+
+        $remember = $this->rememberService->resolve($remember);
         $user = $this->phoneCodeOwner($phone, $code);
 
         if (! $user instanceof User) {
-            throw ValidationException::withMessages([
-                'code' => Lang::get('That code is incorrect or has expired.'),
-            ]);
+            throw Errors::codeIncorrectOrExpired();
         }
 
-        return $this->beginSignIn($user, $remember, $request);
+        return $this->beginSignIn($user, $remember, $request, firstFactor: FirstFactor::SmsCode);
     }
 
-    /**
-     * Signs the person in, or starts the two-factor challenge when the
-     * account has it.
-     */
-    public function beginSignIn(User $user, bool $remember, Request $request): SignInResult
+    public function sendEmailCode(string $email): void
     {
-        if ($this->twoFactorService->isEnabledFor($user)) {
-            $this->startChallenge($user, $remember);
+        $this->oneTimeCodeService->sendEmailSignInCode($email);
+    }
+
+    public function attemptEmailCode(string $email, string $code, bool|string|null $remember, Request $request): SignInResult
+    {
+        Feature::EmailSignIn->ensureEnabled();
+
+        $remember = $this->rememberService->resolve($remember);
+        $user = $this->emailCodeOwner($email, $code);
+
+        if (! $user instanceof User) {
+            throw Errors::codeIncorrectOrExpired();
+        }
+
+        return $this->beginSignIn($user, $remember, $request, FirstFactor::EmailCode);
+    }
+
+    public function beginSignIn(User $user, bool|string|null $remember, Request $request, FirstFactor $firstFactor = FirstFactor::Custom): SignInResult
+    {
+        $remember = $this->rememberService->resolve($remember);
+
+        if ($this->twoFactorService->isEnabledFor($user) && ! $this->trustedDeviceService->isTrusted($user, $request)) {
+            $this->startChallenge($user, $remember, ChallengeType::TwoFactor, $firstFactor);
 
             return SignInResult::TwoFactorRequired;
         }
 
-        $this->signIn($user, $remember, $request);
+        if (! $firstFactor->provesMailbox() && $this->needsDeviceVerification($user, $request)) {
+            return $this->challengeDevice($user, $remember, $firstFactor);
+        }
+
+        $this->signInWithoutChallenge($user, $remember, $request);
 
         return SignInResult::SignedIn;
     }
 
-    /**
-     * The challenge lasts for "two_factor.challenge_expire" minutes after
-     * the first factor.
-     */
-    public function challengedUser(): ?User
+    public function completeTwoFactorChallenge(string $code, Request $request, bool $trustDevice = false): void
     {
-        $id = Session::get('login.id');
+        $user = $this->twoFactorChallengedUserOrFail();
+
+        if (! $this->twoFactorService->verifyCodeOrRecoveryCode($user, $code)) {
+            TwoFactorChallengeFailed::dispatch($user);
+
+            throw Errors::codeIncorrect();
+        }
+
+        $this->finishChallenge($user, $request);
+
+        if ($trustDevice && Feature::TrustedDevices->isEnabled()) {
+            $this->trustedDeviceService->trust($user);
+        }
+    }
+
+    public function completeDeviceVerification(string $code, Request $request): void
+    {
+        $user = $this->deviceChallengedUserOrFail();
+
+        if ($this->oneTimeCodeService->verifyEmail($user->email, OneTimeCodePurpose::NewDevice, $code, $user) === null) {
+            throw Errors::codeIncorrectOrExpired();
+        }
+
+        $this->finishChallenge($user, $request);
+    }
+
+    public function resendDeviceVerification(): void
+    {
+        $user = $this->deviceChallengedUserOrFail();
+
+        $this->oneTimeCodeService->sendNewDeviceCode($user);
+    }
+
+    public function twoFactorChallengedUser(): ?User
+    {
+        return $this->session('challenge') === ChallengeType::TwoFactor->value ? $this->pendingUser() : null;
+    }
+
+    /**
+     * @internal
+     */
+    public function twoFactorChallengedUserOrFail(): User
+    {
+        return $this->twoFactorChallengedUser() ?? throw $this->challengeExpired();
+    }
+
+    public function deviceChallengedUser(): ?User
+    {
+        return $this->session('challenge') === ChallengeType::Device->value ? $this->pendingUser() : null;
+    }
+
+    public function challengeFirstFactor(): ?FirstFactor
+    {
+        $firstFactor = $this->session('first_factor');
+
+        return is_string($firstFactor) ? FirstFactor::tryFrom($firstFactor) : null;
+    }
+
+    public function clearChallenge(): void
+    {
+        foreach (['id', 'remember', 'expires_at', 'challenge', 'first_factor', 'password'] as $key) {
+            Session::forget(static::SESSION_PREFIX . $key);
+        }
+    }
+
+    public function signInWithoutChallenge(User $user, bool|string|null $remember, Request $request): void
+    {
+        $this->logIn($user, $remember);
+        $this->recordSignIn($user, $request);
+    }
+
+    /**
+     * @internal
+     */
+    public function signInNewAccount(User $user, bool|string|null $remember, Request $request): void
+    {
+        $this->logIn($user, $remember);
+        $this->recordSignIn($user, $request, alert: false);
+    }
+
+    /**
+     * @internal
+     */
+    public function recordSignIn(User $user, Request $request, bool $alert = true): void
+    {
+        $this->deviceSessionService->start($user, $request);
+        $this->signInHistoryService->record($user, $request, $alert);
+    }
+
+    public function signOut(): void
+    {
+        $this->impersonationService->stop();
+
+        Auth::logout();
+        Session::invalidate();
+        Session::regenerateToken();
+    }
+
+    public function signOutThisDevice(): void
+    {
+        CurrentGuard::signOutThisDevice();
+    }
+
+    protected function deviceChallengedUserOrFail(): User
+    {
+        return $this->deviceChallengedUser() ?? throw $this->challengeExpired();
+    }
+
+    protected function challengeExpired(): ValidationException
+    {
+        return Errors::on('code', 'This sign-in has expired. Please sign in again.');
+    }
+
+    protected function logIn(User $user, bool|string|null $remember): void
+    {
+        $remember = $this->rememberService->resolve($remember);
+
+        $this->rememberService->choose($remember);
+
+        Auth::login($user, $remember !== null);
+        Session::regenerate();
+    }
+
+    protected function finishChallenge(User $user, Request $request): void
+    {
+        $remember = $this->challengeRemembers();
+
+        $this->clearChallenge();
+        $this->signInWithoutChallenge($user, $remember, $request);
+    }
+
+    protected function needsDeviceVerification(User $user, Request $request): bool
+    {
+        return Feature::NewDeviceVerification->isEnabled()
+            && ! $this->signInHistoryService->isRecognised($user, $request);
+    }
+
+    protected function sendDeviceCode(User $user): void
+    {
+        try {
+            $this->oneTimeCodeService->sendNewDeviceCode($user);
+        } catch (CodeRecentlySentException) {
+        }
+    }
+
+    protected function pendingUser(): ?User
+    {
+        $id = $this->session('id');
 
         if (! is_int($id) && ! is_string($id)) {
             return null;
@@ -105,55 +282,43 @@ class SignInService
             return null;
         }
 
-        return AuthConfig::userModel()::query()
+        $user = AuthConfig::userModel()::query()
             ->whereKey($id)
             ->first();
+
+        if (! $user instanceof User || ! PasswordFingerprint::matches($user, $this->session('password'))) {
+            $this->clearChallenge();
+
+            return null;
+        }
+
+        return $user;
     }
 
-    public function clearChallenge(): void
+    protected function accountLockedMessage(): string
     {
-        Session::forget([
-            'login.id',
-            'login.remember',
-            'login.expires_at',
-        ]);
-    }
-
-    public function completeChallenge(User $user, Request $request): void
-    {
-        $remember = $this->challengeRemembers();
-
-        $this->clearChallenge();
-        $this->signIn($user, $remember, $request);
-    }
-
-    public function signIn(User $user, bool $remember, Request $request): void
-    {
-        Auth::login($user, $remember);
-        Session::regenerate();
-
-        $this->deviceSessionService->start($user, $request);
-        $this->signInHistoryService->record($user, $request);
-    }
-
-    public function signOut(): void
-    {
-        Auth::logout();
-        Session::invalidate();
-        Session::regenerateToken();
+        return 'Too many attempts. Please try again in :seconds seconds, or reset your password.';
     }
 
     protected function throttleKey(Request $request, string $email): string
     {
-        return Str::transliterate(AuthConfig::userModel()::normaliseEmail($email)) . '|' . $request->ip();
+        return EmailKey::for($email) . '|' . RequestDetails::throttleAddress($request->ip());
     }
 
     protected function phoneCodeOwner(string $phone, string $code): ?User
     {
-        $record = $this->oneTimeCodeService->verify($phone, OneTimeCodePurpose::Login, $code);
+        $record = $this->oneTimeCodeService->verifySms($phone, OneTimeCodePurpose::SmsSignIn, $code);
         $user = $record instanceof OneTimeCode ? $record->user : null;
 
-        return $user instanceof User && $this->stillOwnsPhone($user, $phone) ? $user : null;
+        return $user instanceof User && $user->ownsVerifiedPhone($phone) ? $user : null;
+    }
+
+    protected function emailCodeOwner(string $email, string $code): ?User
+    {
+        $record = $this->oneTimeCodeService->verifyEmail($email, OneTimeCodePurpose::EmailSignIn, $code);
+        $user = $record instanceof OneTimeCode ? $record->user : null;
+
+        return $user instanceof User && $user->email === AuthConfig::userModel()::normaliseEmail($email) && $user->hasVerifiedEmail() ? $user : null;
     }
 
     protected function hasPassword(User $user, string $password): bool
@@ -163,50 +328,58 @@ class SignInService
         ]);
     }
 
-    protected function startChallenge(User $user, bool $remember): void
+    protected function challengeDevice(User $user, bool|string|null $remember, FirstFactor $firstFactor): SignInResult
     {
+        $this->startChallenge($user, $remember, ChallengeType::Device, $firstFactor);
+        $this->sendDeviceCode($user);
+
+        return SignInResult::DeviceVerificationRequired;
+    }
+
+    protected function startChallenge(User $user, bool|string|null $remember, ChallengeType $challenge, FirstFactor $firstFactor): void
+    {
+        $this->clearChallenge();
+
         Session::put([
-            'login.id' => $user->getKey(),
-            'login.remember' => $remember,
-            'login.expires_at' => Date::now()->addMinutes(AuthConfig::integer('two_factor.challenge_expire'))->getTimestamp(),
+            static::SESSION_PREFIX . 'challenge' => $challenge->value,
+            static::SESSION_PREFIX . 'first_factor' => $firstFactor->value,
+            static::SESSION_PREFIX . 'id' => $user->getKey(),
+            static::SESSION_PREFIX . 'password' => PasswordFingerprint::of($user),
+            static::SESSION_PREFIX . 'remember' => $remember,
+            static::SESSION_PREFIX . 'expires_at' => Date::now()->addMinutes(AuthConfig::integer('sign_in.challenge_expiry_in_minutes'))->getTimestamp(),
         ]);
     }
 
-    protected function challengeRemembers(): bool
+    protected function challengeRemembers(): bool|string|null
     {
-        return Session::get('login.remember') === true;
+        $remember = $this->session('remember');
+
+        if (is_string($remember) && ! RememberService::isChoice($remember)) {
+            return true;
+        }
+
+        return is_string($remember) ? $remember : null;
     }
 
-    /**
-     * The number may have been removed or changed since the code was sent.
-     */
-    private function stillOwnsPhone(User $user, string $phone): bool
+    protected function session(string $key): mixed
     {
-        return $user->phone === $phone && $user->phone_verified_at !== null;
+        return Session::get(static::SESSION_PREFIX . $key);
     }
 
-    /**
-     * A failed sign-in takes the timebox's full time, whether or not the
-     * email address exists.
-     */
-    private function userForCredentials(string $email, string $password): User
+    protected function userForCredentials(string $email, string $password): User
     {
-        $user = App::make(Timebox::class)->call(fn (Timebox $timebox): ?User => $this->validUser($timebox, $email, $password), AuthConfig::integer('sign_in.timebox'));
+        $user = App::make(Timebox::class)->call(fn (Timebox $timebox): ?User => $this->validUser($timebox, $email, $password), AuthConfig::integer('sign_in.timebox_in_microseconds'));
 
         if (! $user instanceof User) {
-            throw ValidationException::withMessages([
-                'email' => Lang::get('These credentials do not match our records.'),
-            ]);
+            throw Errors::on('email', 'These credentials do not match our records.');
         }
 
         return $user;
     }
 
-    private function validUser(Timebox $timebox, string $email, string $password): ?User
+    protected function validUser(Timebox $timebox, string $email, string $password): ?User
     {
-        $user = AuthConfig::userModel()::query()
-            ->where('email', AuthConfig::userModel()::normaliseEmail($email))
-            ->first();
+        $user = AuthConfig::userModel()::findByEmail($email);
 
         if (! $user instanceof User) {
             $this->hashAgainstDummy($password);
@@ -215,6 +388,10 @@ class SignInService
         }
 
         if (! $this->hasPassword($user, $password)) {
+            Event::dispatch(new Failed(CurrentGuard::name(), $user, [
+                'email' => $user->email,
+            ]));
+
             return null;
         }
 
@@ -223,22 +400,27 @@ class SignInService
         return $user;
     }
 
-    /**
-     * Spends the same hashing time as a real check, so an unknown email
-     * address is not answered faster than a known one.
-     */
-    private function hashAgainstDummy(string $password): void
+    protected function hashAgainstDummy(string $password): void
     {
-        static $dummyHash = null;
+        $dummyHash = Cache::get($this->dummyHashKey());
 
-        $dummyHash ??= Hash::make(Str::random(40));
+        if (! is_string($dummyHash) || Hash::needsRehash($dummyHash)) {
+            $dummyHash = Hash::make(Str::random(40));
+
+            Cache::forever($this->dummyHashKey(), $dummyHash);
+        }
 
         Hash::check($password, $dummyHash);
     }
 
-    private function challengeIsCurrent(): bool
+    protected function dummyHashKey(): string
     {
-        $expiresAt = Session::get('login.expires_at');
+        return AuthConfig::string('sign_in.cache_prefix') . '.dummy-hash';
+    }
+
+    protected function challengeIsCurrent(): bool
+    {
+        $expiresAt = $this->session('expires_at');
 
         return is_int($expiresAt) && $expiresAt > Date::now()->getTimestamp();
     }

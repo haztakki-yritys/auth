@@ -5,13 +5,16 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Models;
 
 use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Enums\Feature;
+use Haztakki\Auth\Enums\InvitationMethod;
 use Haztakki\Auth\Models\Concerns\HasAuthAttributes;
 use Haztakki\Auth\Models\Concerns\HasConfiguredIdentifier;
+use Haztakki\Auth\Models\Concerns\ManagesAccount;
 use Haztakki\Auth\Models\Concerns\ManagesDevices;
 use Haztakki\Auth\Models\Concerns\ManagesPassword;
 use Haztakki\Auth\Models\Concerns\ManagesProfile;
 use Haztakki\Auth\Models\Concerns\ManagesTwoFactor;
-use Haztakki\Auth\Notifications\QueuedResetPassword;
+use Haztakki\Auth\Support\Strings;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -23,11 +26,6 @@ use Laravel\Passkeys\Contracts\PasskeyUser;
 use Laravel\Passkeys\PasskeyAuthenticatable;
 
 /**
- * The application's user model extends this one. The package's migrations add
- * its columns to the users table. There must be no unique index on
- * "pending_email" or "pending_phone": a pending value is
- * unconfirmed, and whoever confirms it first gets it.
- *
  * @property int $id
  * @property string $uuid
  * @property string $name
@@ -43,7 +41,12 @@ use Laravel\Passkeys\PasskeyAuthenticatable;
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
  * @property string|null $remember_token
- * @property-read string|null $sqid
+ * @property string|null $trusted_devices_token
+ * @property Carbon|null $invited_at
+ * @property InvitationMethod|null $invited_via
+ * @property Carbon|null $deletion_scheduled_at
+ * @property Carbon|null $two_factor_reset_requested_at
+ * @property Carbon|null $password_reset_at
  */
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
@@ -53,6 +56,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     /** @use HasFactory<Factory<static>> */
     use HasFactory;
 
+    use ManagesAccount;
     use ManagesDevices;
     use ManagesPassword;
     use ManagesProfile;
@@ -74,6 +78,16 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /**
+     * @return HasMany<SecurityEvent, $this>
+     */
+    public function securityEvents(): HasMany
+    {
+        return $this->hasMany(AuthConfig::securityEventModel(), 'user_id')
+            ->latest('created_at')
+            ->latest('id');
+    }
+
+    /**
      * @return HasMany<RecognisedDevice, $this>
      */
     public function recognisedDevices(): HasMany
@@ -81,41 +95,46 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return $this->hasMany(AuthConfig::recognisedDeviceModel(), 'user_id');
     }
 
-    /**
-     * Sent once any surrounding transaction commits, such as the one
-     * that creates the account, so a rolled-back sign-up sends
-     * nothing and a mail failure cannot undo a sign-up.
-     */
     public function sendEmailVerificationNotification(): void
     {
-        $this->getConnection()->afterCommit(fn () => parent::sendEmailVerificationNotification());
+        if (Feature::EmailVerification->isEnabled()) {
+            $this->getConnection()->afterCommit(fn () => parent::sendEmailVerificationNotification());
+        }
     }
 
     /**
-     * Queued, so the time it takes doesn't show which addresses
-     * have accounts.
-     *
      * @param  string  $token
      */
     public function sendPasswordResetNotification($token): void
     {
-        $this->notify(new QueuedResetPassword($token));
+        $this->notify(AuthConfig::notification('reset_password', $token));
     }
 
     public function hasPhone(): bool
     {
-        return is_string($this->phone) && $this->phone !== '';
+        return Strings::filled($this->phone) !== null;
     }
 
+    /**
+     * @internal
+     */
     public function hasConfirmedTwoFactor(): bool
     {
         return $this->two_factor_confirmed_at !== null;
     }
 
+    /**
+     * @internal
+     */
     public function hasTwoFactorData(): bool
     {
-        return $this->two_factor_secret !== null
-            || $this->two_factor_recovery_codes !== null
+        return Strings::filled($this->two_factor_secret) !== null
+            || Strings::filled($this->two_factor_recovery_codes) !== null
             || $this->hasConfirmedTwoFactor();
+    }
+
+    protected function generatesUuid(): bool
+    {
+        return AuthConfig::identifier()->name() === 'uuid';
     }
 }

@@ -10,10 +10,6 @@ use Illuminate\Support\ServiceProvider;
 use Laravel\Passkeys\Passkeys;
 use ReflectionProperty;
 
-/**
- * An application that uses email and password only: every optional
- * feature is switched off.
- */
 abstract class EmailAndPasswordTestCase extends TestCase
 {
     protected function setUp(): void
@@ -40,10 +36,6 @@ abstract class EmailAndPasswordTestCase extends TestCase
         }
     }
 
-    /**
-     * Service providers keep the paths they publish in static properties,
-     * which would otherwise carry over from other tests.
-     */
     protected function forgetPublishedPaths(): void
     {
         (new ReflectionProperty(ServiceProvider::class, 'publishes'))->setValue(null, []);

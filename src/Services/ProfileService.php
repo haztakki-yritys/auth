@@ -4,18 +4,23 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
+use Carbon\CarbonInterface;
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\OneTimeCodePurpose;
 use Haztakki\Auth\Enums\PhoneChange;
-use Haztakki\Auth\Enums\SignOutReason;
+use Haztakki\Auth\Enums\ReclaimResult;
+use Haztakki\Auth\Events\AccountReclaimed;
+use Haztakki\Auth\Events\EmailChanged;
+use Haztakki\Auth\Events\PhoneChanged;
 use Haztakki\Auth\Models\OneTimeCode;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\EmailUrl;
+use Haztakki\Auth\Support\Errors;
+use Haztakki\Auth\Support\PhoneNumber;
+use Haztakki\Auth\Support\Strings;
 use Illuminate\Support\Facades\Date;
-use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Notification;
-use Illuminate\Support\Facades\URL;
-use Illuminate\Validation\ValidationException;
 
 class ProfileService
 {
@@ -23,56 +28,107 @@ class ProfileService
         protected OneTimeCodeService $oneTimeCodeService,
         protected ThrottleService $throttleService,
         protected AccountSecurityService $accountSecurityService,
+        protected ReclaimableEmailService $reclaimableEmailService,
+        protected ConfirmationSession $confirmationSession,
     ) {}
 
     /**
-     * The phone number is only changed when phone numbers are switched on
-     * and the input has a "phone" key, so a form without the field never
-     * removes a number.
-     *
      * @param  array{name: string, email: string, phone?: string|null}  $input
      */
     public function update(User $user, array $input): void
     {
-        $newEmail = $this->newEmail($user, $input['email']);
+        $user->getConnection()->transaction(function () use ($user, $input): void {
+            $this->lockAndRefresh($user);
 
-        $this->stageChanges($user, $input['name'], $newEmail);
+            $changesPhone = Feature::Phone->isEnabled() && array_key_exists('phone', $input);
+            $phone = $changesPhone ? Strings::filled($input['phone']) : null;
 
-        if (Feature::Phone->isEnabled() && array_key_exists('phone', $input)) {
-            $this->stagePhone($user, $this->filled($input['phone']));
+            if ($phone !== null) {
+                $this->ensurePhoneCanBeAdded($user, $phone);
+            }
+
+            $newEmail = $this->newEmail($user, $input['email']);
+
+            if ($newEmail !== null) {
+                $this->confirmationSession->ensureConfirmed($user, 'email', 'Confirm it\'s you before changing your email address.');
+                $this->throttleService->hit('email_changes', (string) $user->getKey(), 'email');
+
+                $user->forceFill([
+                    'pending_email' => $newEmail,
+                ]);
+            }
+
+            $user->forceFill([
+                'name' => $input['name'],
+            ]);
+
+            if ($changesPhone) {
+                $this->stagePhone($user, $phone);
+            }
+
+            $phoneToVerify = $this->phoneToVerify($user);
+            $phoneToRemove = $this->phoneToRemove($user);
+
+            if ($phoneToVerify !== null || $phoneToRemove !== null) {
+                $this->throttlePhoneCodes($user);
+            }
+
+            $this->saveChanges($user);
+            $this->sendConfirmations($user, $newEmail, $phoneToVerify, $phoneToRemove);
+        });
+    }
+
+    public function requestPhoneRemoval(User $user): void
+    {
+        Feature::Phone->ensureEnabled();
+
+        if (! $user->hasPhone()) {
+            throw Errors::on('phone', 'There is no phone number to remove.');
         }
 
-        $phoneToVerify = $this->phoneToVerify($user);
-        $phoneToRemove = $this->phoneToRemove($user);
-
-        if ($phoneToVerify !== null || $phoneToRemove !== null) {
-            $this->throttlePhoneCodes($user);
-        }
-
-        $this->saveChanges($user);
-        $this->sendConfirmations($user, $newEmail, $phoneToVerify, $phoneToRemove);
+        $this->update($user, [
+            'name' => $user->name,
+            'email' => $user->email,
+            'phone' => null,
+        ]);
     }
 
     public function verifyPhone(User $user, string $code): void
     {
         Feature::Phone->ensureEnabled();
 
-        if ($user->pending_phone_removal) {
-            $this->confirmPhoneRemoval($user, $code);
+        $user->refresh();
 
-            return;
-        }
+        $removing = $user->pending_phone_removal;
+        $phone = $removing ? $this->currentPhoneOrFail($user) : $this->pendingPhoneOrFail($user);
 
-        $pendingPhone = $this->pendingPhoneOrFail($user);
+        $this->ensureValidCode($user, $phone, $removing ? OneTimeCodePurpose::RemovePhone : OneTimeCodePurpose::VerifyPhone, $code);
 
-        $this->ensureValidCode($user, $pendingPhone, OneTimeCodePurpose::VerifyPhone, $code);
-        $this->ensurePhoneAvailable($user, $pendingPhone);
+        $change = $user->getConnection()->transaction(function () use ($user, $removing, $phone): PhoneChange {
+            $this->lockAndRefresh($user);
 
-        $change = $user->hasPhone() ? PhoneChange::Replaced : PhoneChange::Added;
+            if ($removing !== $user->pending_phone_removal || $phone !== ($removing ? $user->phone : $user->pending_phone)) {
+                throw Errors::codeIncorrectOrExpired();
+            }
 
-        $this->savePhone($user, $pendingPhone);
+            if ($removing) {
+                $user->fillWithoutPhone()->save();
 
-        $user->notify(AuthConfig::notification('phone_changed', $change, $pendingPhone));
+                return PhoneChange::Removed;
+            }
+
+            $this->ensurePhoneAvailable($user, $phone);
+
+            $change = $user->hasPhone() ? PhoneChange::Replaced : PhoneChange::Added;
+
+            $user->fillVerifiedPhone($phone)->save();
+
+            return $change;
+        });
+
+        $user->notify(AuthConfig::notification('phone_changed', $change, $phone));
+
+        PhoneChanged::dispatch($user, $change);
     }
 
     public function resendPhoneVerification(User $user): void
@@ -90,31 +146,37 @@ class ProfileService
         $this->resendVerificationCode($user);
     }
 
-    public function cancelPendingEmail(User $user): void
+    public function cancelEmailChange(User $user): bool
     {
-        $email = $this->filled($user->pending_email);
+        $email = Strings::filled($user->pending_email);
 
         if ($email === null) {
-            return;
+            return false;
         }
 
-        $user->pending_email = null;
-        $user->save();
+        $user->forceFill([
+            'pending_email' => null,
+        ])
+            ->save();
 
         $user->notify(AuthConfig::notification('email_change_cancelled', $email));
+
+        return true;
     }
 
-    public function cancelPendingPhone(User $user): void
+    public function cancelPhoneChange(User $user): bool
     {
         Feature::Phone->ensureEnabled();
 
         $phone = $this->phoneBeingChanged($user);
 
-        $user->pending_phone = null;
-        $user->pending_phone_removal = false;
+        $user->forceFill([
+            'pending_phone' => null,
+            'pending_phone_removal' => false,
+        ]);
 
         if (! $user->isDirty()) {
-            return;
+            return false;
         }
 
         $user->save();
@@ -122,49 +184,94 @@ class ProfileService
         if ($phone !== null) {
             $user->notify(AuthConfig::notification('phone_change_cancelled', $phone));
         }
-    }
-
-    public function confirmEmail(User $user, string $email): bool
-    {
-        if ($user->pending_email !== $email || $this->isEmailTaken($user, $email)) {
-            return false;
-        }
-
-        $oldEmail = $user->email;
-
-        $this->switchEmail($user, $email);
-        $this->notifyEmailChanged($user, $oldEmail, $email);
 
         return true;
     }
 
-    /**
-     * Puts the old address back from the undo link sent to it, even after
-     * further changes, as long as no other account has it. The address
-     * is verified, since the link proved it, and the account is then
-     * secured, because whoever changed the address may still be in.
-     */
-    public function undoEmailChange(User $user, string $email): bool
+    public function confirmEmailChange(User $user, string $email): bool
     {
-        if ($this->isEmailTaken($user, $email)) {
+        $changed = $user->getConnection()->transaction(function () use ($user, $email): ?array {
+            $this->lockAndRefresh($user);
+
+            if ($user->pending_email !== $email || $this->isEmailTaken($user, $email)) {
+                return null;
+            }
+
+            $oldEmail = $user->email;
+            $reclaimExpiresAt = $user->hasVerifiedEmail() ? $this->reclaimableEmailService->hold($user, $oldEmail) : null;
+
+            $user->fillVerifiedEmail($email)->save();
+
+            return [$oldEmail, $reclaimExpiresAt];
+        });
+
+        if ($changed === null) {
             return false;
         }
 
-        $user->forceFill([
-            'email' => $email,
-            'pending_email' => null,
-            'email_verified_at' => Date::now(),
-        ])
-            ->save();
+        [$oldEmail, $reclaimExpiresAt] = $changed;
 
-        $this->accountSecurityService->secureAccount($user, SignOutReason::EmailChangeUndone);
+        if ($reclaimExpiresAt instanceof CarbonInterface) {
+            Notification::route('mail', $oldEmail)->notify(AuthConfig::notification('email_changed', $oldEmail, $email, $this->reclaimAccountUrl($user, $oldEmail, $reclaimExpiresAt)));
+        }
+
+        $user->notify(AuthConfig::notification('email_changed', $oldEmail, $email));
+
+        EmailChanged::dispatch($user, $oldEmail, $email);
 
         return true;
     }
 
-    public function resendEmailConfirmation(User $user): void
+    public function reclaimAccount(User $user, string $email): ReclaimResult
     {
-        $email = $this->filled($user->pending_email);
+        $email = $user::normaliseEmail($email);
+
+        $reclaimed = $user->getConnection()->transaction(function () use ($user, $email): ReclaimResult|array {
+            $this->lockAndRefresh($user);
+
+            $held = $this->reclaimableEmailService->heldFor($user, $email);
+
+            if ($held === null) {
+                return $user->email === $email && $user->hasVerifiedEmail() ? ReclaimResult::AlreadyReclaimed : ReclaimResult::Failed;
+            }
+
+            if ($this->isEmailTaken($user, $email)) {
+                return ReclaimResult::Failed;
+            }
+
+            $replacedEmail = $user->email;
+
+            $user->fillVerifiedEmail($email)->save();
+
+            $this->reclaimableEmailService->releaseFrom($user, $held['id']);
+
+            $removed = $this->accountSecurityService->secureReclaimedAccount($user, $held['since']);
+
+            return [$held['had_two_factor'], $replacedEmail, $removed];
+        });
+
+        if ($reclaimed instanceof ReclaimResult) {
+            return $reclaimed;
+        }
+
+        [$hadTwoFactor, $replacedEmail, $removed] = $reclaimed;
+
+        if ($replacedEmail !== $email) {
+            Notification::route('mail', $replacedEmail)->notify(AuthConfig::notification('account_reclaimed', $email));
+        }
+
+        AccountReclaimed::dispatch($user, $email, $removed);
+
+        return match (true) {
+            $user->hasTwoFactorData() => ReclaimResult::ReclaimedTwoFactorKept,
+            $hadTwoFactor || in_array('two_factor', $removed, true) => ReclaimResult::ReclaimedTwoFactorRemoved,
+            default => ReclaimResult::Reclaimed,
+        };
+    }
+
+    public function resendEmailChangeConfirmation(User $user): void
+    {
+        $email = Strings::filled($user->pending_email);
 
         if ($email === null) {
             return;
@@ -172,19 +279,16 @@ class ProfileService
 
         $this->throttleService->hit('email_changes', (string) $user->getKey(), 'email');
 
-        $user->notify(AuthConfig::notification('confirm_email_change', $email));
+        $this->sendEmailChangeConfirmation($user, $email);
     }
 
     public function resendEmailVerification(User $user): void
     {
+        Feature::EmailVerification->ensureEnabled();
+
         $this->throttleService->hit('email_verifications', (string) $user->getKey(), 'email');
 
         $user->sendEmailVerificationNotification();
-    }
-
-    protected function filled(mixed $value): ?string
-    {
-        return is_string($value) && $value !== '' ? $value : null;
     }
 
     protected function newEmail(User $user, string $email): ?string
@@ -194,59 +298,61 @@ class ProfileService
         return $email !== $user->email && $email !== $user->pending_email ? $email : null;
     }
 
-    protected function stageChanges(User $user, string $name, ?string $newEmail): void
-    {
-        if ($newEmail !== null) {
-            $this->throttleService->hit('email_changes', (string) $user->getKey(), 'email');
-
-            $user->pending_email = $newEmail;
-        }
-
-        $user->name = $name;
-    }
-
-    /**
-     * Every code is a paid text message, so each account may only send a
-     * few, whether from a profile save or a resend.
-     */
     protected function throttlePhoneCodes(User $user): void
     {
-        $this->throttleService->hit('phone_codes', (string) $user->getKey(), 'phone');
-        $this->throttleService->hit('phone_codes_daily', (string) $user->getKey(), 'phone');
+        $this->throttleService->hitAll([
+            'phone_confirmations' => (string) $user->getKey(),
+            'phone_confirmations_daily' => (string) $user->getKey(),
+        ], 'phone');
+    }
+
+    protected function ensurePhoneCanBeAdded(User $user, string $phone): void
+    {
+        PhoneNumber::ensureValid($phone);
+
+        if ($phone !== $user->phone && $phone !== $user->pending_phone) {
+            $this->confirmationSession->ensureConfirmed($user, 'phone', 'Confirm it\'s you before adding a phone number.');
+        }
     }
 
     protected function stagePhone(User $user, ?string $phone): void
     {
-        $currentPhone = $this->filled($user->phone);
+        $currentPhone = Strings::filled($user->phone);
 
         if ($phone === null) {
-            $user->pending_phone = null;
-            $user->pending_phone_removal = $currentPhone !== null;
+            $user->forceFill([
+                'pending_phone' => null,
+                'pending_phone_removal' => $currentPhone !== null,
+            ]);
 
             return;
         }
 
         if ($phone === $currentPhone) {
-            $user->pending_phone = null;
-            $user->pending_phone_removal = false;
+            $user->forceFill([
+                'pending_phone' => null,
+                'pending_phone_removal' => false,
+            ]);
 
             return;
         }
 
-        if ($phone !== $this->filled($user->pending_phone)) {
-            $user->pending_phone = $phone;
-            $user->pending_phone_removal = false;
+        if ($phone !== Strings::filled($user->pending_phone)) {
+            $user->forceFill([
+                'pending_phone' => $phone,
+                'pending_phone_removal' => false,
+            ]);
         }
     }
 
     protected function phoneToVerify(User $user): ?string
     {
-        return $user->isDirty('pending_phone') ? $this->filled($user->pending_phone) : null;
+        return $user->isDirty('pending_phone') ? Strings::filled($user->pending_phone) : null;
     }
 
     protected function phoneToRemove(User $user): ?string
     {
-        return $user->isDirty('pending_phone_removal') && $user->pending_phone_removal ? $this->filled($user->phone) : null;
+        return $user->isDirty('pending_phone_removal') && $user->pending_phone_removal ? Strings::filled($user->phone) : null;
     }
 
     protected function saveChanges(User $user): void
@@ -259,7 +365,7 @@ class ProfileService
     protected function sendConfirmations(User $user, ?string $newEmail, ?string $phoneToVerify, ?string $phoneToRemove): void
     {
         if ($newEmail !== null) {
-            $user->notify(AuthConfig::notification('confirm_email_change', $newEmail));
+            $this->sendEmailChangeConfirmation($user, $newEmail);
         }
 
         if ($phoneToVerify !== null) {
@@ -271,58 +377,30 @@ class ProfileService
         }
     }
 
-    protected function confirmPhoneRemoval(User $user, string $code): void
-    {
-        $phone = $this->currentPhoneOrFail($user);
-
-        $this->ensureValidCode($user, $phone, OneTimeCodePurpose::RemovePhone, $code);
-        $this->removePhone($user);
-
-        $user->notify(AuthConfig::notification('phone_changed', PhoneChange::Removed, $phone));
-    }
-
     protected function currentPhoneOrFail(User $user): string
     {
-        $phone = $this->filled($user->phone);
+        $phone = Strings::filled($user->phone);
 
         if ($phone === null) {
-            throw $this->codeError('There is no phone number waiting to be deleted.');
+            throw Errors::on('code', 'There is no phone number waiting to be removed.');
         }
 
         return $phone;
     }
 
-    protected function codeError(string $message): ValidationException
-    {
-        return ValidationException::withMessages([
-            'code' => Lang::get($message),
-        ]);
-    }
-
     protected function ensureValidCode(User $user, string $phone, OneTimeCodePurpose $purpose, string $code): void
     {
-        if (! $this->oneTimeCodeService->verify($phone, $purpose, $code, $user) instanceof OneTimeCode) {
-            throw $this->codeError('That code is incorrect or has expired.');
+        if (! $this->oneTimeCodeService->verifySms($phone, $purpose, $code, $user) instanceof OneTimeCode) {
+            throw Errors::codeIncorrectOrExpired();
         }
-    }
-
-    protected function removePhone(User $user): void
-    {
-        $user->forceFill([
-            'phone' => null,
-            'pending_phone' => null,
-            'phone_verified_at' => null,
-            'pending_phone_removal' => false,
-        ])
-            ->save();
     }
 
     protected function pendingPhoneOrFail(User $user): string
     {
-        $pendingPhone = $this->filled($user->pending_phone);
+        $pendingPhone = Strings::filled($user->pending_phone);
 
         if ($pendingPhone === null) {
-            throw $this->codeError('There is no phone number waiting to be verified.');
+            throw Errors::on('code', 'There is no phone number waiting to be verified.');
         }
 
         return $pendingPhone;
@@ -330,37 +408,14 @@ class ProfileService
 
     protected function ensurePhoneAvailable(User $user, string $phone): void
     {
-        if ($this->isPhoneTaken($user, $phone)) {
-            throw $this->codeError('That phone number is already in use.');
+        if (PhoneNumber::belongsToAnotherUser($phone, $user)) {
+            throw Errors::phoneInUse('code');
         }
-    }
-
-    /**
-     * Only a verified number counts, so nobody can hold someone else's
-     * number by leaving it pending on their own account.
-     */
-    protected function isPhoneTaken(User $user, string $phone): bool
-    {
-        return AuthConfig::userModel()::query()
-            ->where('phone', $phone)
-            ->whereKeyNot($user->getKey())
-            ->exists();
-    }
-
-    protected function savePhone(User $user, string $phone): void
-    {
-        $user->forceFill([
-            'phone' => $phone,
-            'pending_phone' => null,
-            'phone_verified_at' => Date::now(),
-            'pending_phone_removal' => false,
-        ])
-            ->save();
     }
 
     protected function resendRemovalCode(User $user): void
     {
-        $phone = $this->filled($user->phone);
+        $phone = Strings::filled($user->phone);
 
         if ($phone !== null) {
             $this->oneTimeCodeService->sendRemoval($user, $phone);
@@ -369,7 +424,7 @@ class ProfileService
 
     protected function resendVerificationCode(User $user): void
     {
-        $pendingPhone = $this->filled($user->pending_phone);
+        $pendingPhone = Strings::filled($user->pending_phone);
 
         if ($pendingPhone !== null) {
             $this->oneTimeCodeService->sendVerification($user, $pendingPhone);
@@ -378,38 +433,32 @@ class ProfileService
 
     protected function phoneBeingChanged(User $user): ?string
     {
-        return $user->pending_phone_removal ? $this->filled($user->phone) : $this->filled($user->pending_phone);
+        return $user->pending_phone_removal ? Strings::filled($user->phone) : Strings::filled($user->pending_phone);
     }
 
     protected function isEmailTaken(User $user, string $email): bool
     {
-        return AuthConfig::userModel()::query()
-            ->where('email', $user::normaliseEmail($email))
-            ->whereKeyNot($user->getKey())
-            ->exists();
+        return $user::emailIsInUse($email, except: $user);
     }
 
-    protected function switchEmail(User $user, string $email): void
+    protected function sendEmailChangeConfirmation(User $user, string $email): void
     {
-        $user->email = $email;
-        $user->pending_email = null;
-        $user->email_verified_at = null;
-        $user->save();
+        $url = EmailUrl::signed('email_change_confirm', $user, Date::now()->addMinutes(AuthConfig::integer('email_changes.expiry_in_minutes')), [
+            'email' => $email,
+        ]);
 
-        $user->sendEmailVerificationNotification();
+        Notification::route('mail', $email)->notify(AuthConfig::notification('confirm_email_change', $email, $url));
     }
 
-    protected function notifyEmailChanged(User $user, string $oldEmail, string $newEmail): void
+    protected function lockAndRefresh(User $user): void
     {
-        Notification::route('mail', $oldEmail)->notify(AuthConfig::notification('email_changed', $oldEmail, $newEmail, $this->undoEmailChangeUrl($user, $oldEmail)));
-
-        $user->notify(AuthConfig::notification('email_changed', $oldEmail, $newEmail));
+        $user->newQuery()->whereKey($user->getKey())->lockForUpdate()->first();
+        $user->refresh();
     }
 
-    protected function undoEmailChangeUrl(User $user, string $oldEmail): string
+    protected function reclaimAccountUrl(User $user, string $oldEmail, CarbonInterface $expiresAt): string
     {
-        return URL::temporarySignedRoute(AuthConfig::routeName('undo_email_change'), Date::now()->addMinutes(AuthConfig::integer('email_changes.undo_expire')), [
-            'user' => $user->identifier(),
+        return EmailUrl::signed('account_reclaim', $user, $expiresAt, [
             'email' => $oldEmail,
         ]);
     }

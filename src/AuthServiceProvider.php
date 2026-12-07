@@ -4,15 +4,28 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth;
 
-use Haztakki\Auth\Contracts\Home;
+use Haztakki\Auth\Console\DeleteAccountsCommand;
+use Haztakki\Auth\Console\PruneCommand;
+use Haztakki\Auth\Contracts\RedirectAfterSignIn;
 use Haztakki\Auth\Contracts\SmsTransport;
 use Haztakki\Auth\Enums\Feature;
-use Haztakki\Auth\Enums\PasskeyChange;
+use Haztakki\Auth\Events\SecurityActivity;
+use Haztakki\Auth\Http\Middleware\RequireSecondFactor;
+use Haztakki\Auth\Listeners\HandleSignIn;
+use Haztakki\Auth\Listeners\HandleSignOut;
+use Haztakki\Auth\Listeners\LogSecurityActivity;
+use Haztakki\Auth\Listeners\NotifyPasskeyChanged;
+use Haztakki\Auth\Listeners\RevokeInvitation;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Services\AuthEmailService;
-use Haztakki\Auth\Services\DeviceSessionService;
-use Haztakki\Auth\Support\RouteHome;
+use Haztakki\Auth\Support\AppGuard;
+use Haztakki\Auth\Support\RedirectToRoute;
+use Illuminate\Auth\Events\CurrentDeviceLogout;
+use Illuminate\Auth\Events\Failed;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -20,9 +33,10 @@ use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Session;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Passkeys\Contracts\PasskeyConfirmationResponse as PasskeyConfirmationResponseContract;
 use Laravel\Passkeys\Contracts\PasskeyLoginResponse;
+use Laravel\Passkeys\Contracts\PasskeyUser;
 use Laravel\Passkeys\Events\PasskeyDeleted;
 use Laravel\Passkeys\Events\PasskeyRegistered;
 use Laravel\Passkeys\Passkeys;
@@ -31,12 +45,14 @@ class AuthServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->mergeConfigFrom($this->packagePath('config/haztakki-auth.php'), 'haztakki-auth');
+        $this->mergeConfig();
 
-        $this->app->bind(Home::class, $this->home(...));
-        $this->app->bind(SmsTransport::class, fn (): SmsTransport => App::make(AuthConfig::ensureSubclass(Config::get('haztakki-auth.sms.transport'), SmsTransport::class, 'sms.transport')));
+        $this->app->bind(RedirectAfterSignIn::class, $this->home(...));
+        $this->app->bind(SmsTransport::class, fn (): SmsTransport => App::make(AuthConfig::subclass('sms.transport', SmsTransport::class)));
 
-        $this->ignorePasskeyRoutes();
+        $this->app->singleton(AppGuard::class, fn (): AppGuard => new AppGuard(Config::string('auth.defaults.guard')));
+
+        $this->configurePasskeyRoutes();
     }
 
     public function boot(): void
@@ -46,7 +62,42 @@ class AuthServiceProvider extends ServiceProvider
         $this->configureMorphMap();
         $this->configureAuthEmails();
         $this->configurePasskeys();
-        $this->configureDeviceSessions();
+        $this->configureSignInListeners();
+        $this->configureSecurityLog();
+
+        $this->app->booted(fn (): AppGuard => $this->app->make(AppGuard::class));
+    }
+
+    protected function mergeConfig(): void
+    {
+        if ($this->app->configurationIsCached()) {
+            return;
+        }
+
+        $config = $this->app->make('config');
+
+        $config->set('haztakki-auth', $this->mergeSettings(
+            require $this->packagePath('config/haztakki-auth.php'),
+            (array) $config->get('haztakki-auth', []),
+        ));
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $defaults
+     * @param  array<array-key, mixed>  $settings
+     * @return array<array-key, mixed>
+     */
+    protected function mergeSettings(array $defaults, array $settings, string $path = ''): array
+    {
+        foreach ($settings as $key => $value) {
+            $keyPath = ltrim($path . '.' . $key, '.');
+
+            $defaults[$key] = is_array($value) && is_array($defaults[$key] ?? null) && ! array_is_list($value) && ! in_array($keyPath, ['remember.choices_in_minutes', 'morph_map'], true)
+                ? $this->mergeSettings($defaults[$key], $value, $keyPath)
+                : $value;
+        }
+
+        return $defaults;
     }
 
     protected function configurePublishing(): void
@@ -54,6 +105,11 @@ class AuthServiceProvider extends ServiceProvider
         if (! $this->app->runningInConsole()) {
             return;
         }
+
+        $this->commands([
+            DeleteAccountsCommand::class,
+            PruneCommand::class,
+        ]);
 
         $this->publishes([
             $this->packagePath('config/haztakki-auth.php') => $this->app->configPath('haztakki-auth.php'),
@@ -68,28 +124,26 @@ class AuthServiceProvider extends ServiceProvider
         ], 'haztakki-auth-views');
     }
 
-    /**
-     * Runs just before any provider boots, because laravel/passkeys loads
-     * its routes when it boots, which may be before this provider boots.
-     */
-    protected function ignorePasskeyRoutes(): void
+    protected function configurePasskeyRoutes(): void
     {
+        // laravel/passkeys registers its routes when it boots, which can be before this provider boots.
         $this->app->booting(function (): void {
             if (! Feature::Passkeys->isEnabled()) {
                 Passkeys::ignoreRoutes();
             }
+
+            // A passkey confirms identity as a second factor, so adding one needs one too.
+            if (Config::get('passkeys.management_middleware', ['password.confirm']) === ['password.confirm']) {
+                Config::set('passkeys.management_middleware', [RequireSecondFactor::class]);
+            }
         });
     }
 
-    /**
-     * The "home" config is either a route name or a class
-     * that implements the Home contract.
-     */
-    protected function home(): Home
+    protected function home(): RedirectAfterSignIn
     {
         $home = AuthConfig::string('home');
 
-        return is_a($home, Home::class, true) ? App::make($home) : new RouteHome($home);
+        return is_a($home, RedirectAfterSignIn::class, true) ? App::make($home) : new RedirectToRoute($home);
     }
 
     protected function configureViews(): void
@@ -99,7 +153,7 @@ class AuthServiceProvider extends ServiceProvider
 
     protected function configureMorphMap(): void
     {
-        $morphMap = Config::get('haztakki-auth.morph_map') ?? $this->defaultMorphMap();
+        $morphMap = AuthConfig::value('morph_map') ?? $this->defaultMorphMap();
 
         if (is_array($morphMap) && $morphMap !== []) {
             Relation::morphMap($morphMap);
@@ -114,14 +168,18 @@ class AuthServiceProvider extends ServiceProvider
         return [
             'device_session' => AuthConfig::deviceSessionModel(),
             'one_time_code' => AuthConfig::oneTimeCodeModel(),
+            'passkey' => AuthConfig::passkeyModel(),
             'recognised_device' => AuthConfig::recognisedDeviceModel(),
+            'security_event' => AuthConfig::securityEventModel(),
         ];
     }
 
     protected function configureAuthEmails(): void
     {
+        VerifyEmail::createUrlUsing($this->verificationUrl(...));
+        ResetPassword::createUrlUsing(fn (User $notifiable, string $token): string => App::make(AuthEmailService::class)->resetUrl($notifiable, $token));
+
         if (AuthConfig::boolean('mail.customise_verify_email')) {
-            VerifyEmail::createUrlUsing($this->verificationUrl(...));
             VerifyEmail::toMailUsing($this->verifyEmailMessage(...));
         }
 
@@ -130,34 +188,42 @@ class AuthServiceProvider extends ServiceProvider
         }
     }
 
-    /**
-     * The models are set even when passkeys are off, so laravel/passkeys'
-     * migration still finds the user model if the app publishes it.
-     */
     protected function configurePasskeys(): void
     {
-        Passkeys::useUserModel(AuthConfig::userModel());
+        $userModel = AuthConfig::configuredUserModel();
+
+        if ($userModel !== null && is_a($userModel, PasskeyUser::class, true)) {
+            Passkeys::useUserModel($userModel);
+        }
+
         Passkeys::usePasskeyModel(AuthConfig::passkeyModel());
 
         if (! Feature::Passkeys->isEnabled()) {
             return;
         }
 
-        $this->app->singleton(PasskeyLoginResponse::class, AuthConfig::ensureSubclass(Config::get('haztakki-auth.passkeys.login_response'), PasskeyLoginResponse::class, 'passkeys.login_response'));
+        $this->app->singleton(PasskeyLoginResponse::class, AuthConfig::subclass('passkeys.login_response', PasskeyLoginResponse::class));
+        $this->app->singleton(PasskeyConfirmationResponseContract::class, AuthConfig::subclass('passkeys.confirmation_response', PasskeyConfirmationResponseContract::class));
 
         if (AuthConfig::boolean('passkeys.notify_changes')) {
-            Event::listen(PasskeyRegistered::class, $this->notifyPasskeyAdded(...));
-            Event::listen(PasskeyDeleted::class, $this->notifyPasskeyRemoved(...));
+            Event::listen([PasskeyRegistered::class, PasskeyDeleted::class], NotifyPasskeyChanged::class);
         }
     }
 
-    protected function configureDeviceSessions(): void
+    protected function configureSignInListeners(): void
     {
-        if (! Feature::DeviceSessions->isEnabled()) {
+        Event::listen(Login::class, HandleSignIn::class);
+        Event::listen([Logout::class, CurrentDeviceLogout::class], HandleSignOut::class);
+        Event::listen(PasswordReset::class, RevokeInvitation::class);
+    }
+
+    protected function configureSecurityLog(): void
+    {
+        if (! Feature::SecurityLog->isEnabled()) {
             return;
         }
 
-        Event::listen(Logout::class, $this->releaseDeviceSession(...));
+        Event::listen([SecurityActivity::class, Failed::class, PasswordReset::class, Verified::class, PasskeyRegistered::class, PasskeyDeleted::class], LogSecurityActivity::class);
     }
 
     protected function verificationUrl(User $notifiable): string
@@ -173,27 +239,6 @@ class AuthServiceProvider extends ServiceProvider
     protected function resetPasswordMessage(User $notifiable, string $token): MailMessage
     {
         return App::make(AuthEmailService::class)->resetPasswordMessage($notifiable, $token);
-    }
-
-    protected function notifyPasskeyAdded(PasskeyRegistered $event): void
-    {
-        if ($event->user instanceof User) {
-            $event->user->notify(AuthConfig::notification('passkey_changed', $event->passkey->name, PasskeyChange::Added));
-        }
-    }
-
-    protected function notifyPasskeyRemoved(PasskeyDeleted $event): void
-    {
-        if ($event->user instanceof User) {
-            $event->user->notify(AuthConfig::notification('passkey_changed', $event->passkey->name, PasskeyChange::Removed));
-        }
-    }
-
-    protected function releaseDeviceSession(Logout $event): void
-    {
-        if ($event->user instanceof User) {
-            App::make(DeviceSessionService::class)->release($event->user, Session::getId());
-        }
     }
 
     protected function packagePath(string $path): string

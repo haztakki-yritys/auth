@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Haztakki\Auth\AuthConfig;
-use Haztakki\Auth\Contracts\Home;
+use Haztakki\Auth\Contracts\RedirectAfterSignIn;
 use Haztakki\Auth\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Config;
@@ -14,7 +14,7 @@ use Illuminate\Support\Str;
 
 class SignInRedirectService
 {
-    public function __construct(protected Home $home) {}
+    public function __construct(protected RedirectAfterSignIn $home) {}
 
     public function home(): string
     {
@@ -38,7 +38,7 @@ class SignInRedirectService
         return $this->home();
     }
 
-    public function isInternal(string $url): bool
+    protected function isInternal(string $url): bool
     {
         $parts = parse_url($url);
 
@@ -59,12 +59,12 @@ class SignInRedirectService
     /**
      * @param  array<string, int|string>  $parts
      */
-    private function hasCredentials(array $parts): bool
+    protected function hasCredentials(array $parts): bool
     {
         return isset($parts['user']) || isset($parts['pass']);
     }
 
-    private function isWebScheme(?string $scheme): bool
+    protected function isWebScheme(?string $scheme): bool
     {
         return is_string($scheme) && in_array(Str::lower($scheme), [
             'http',
@@ -72,7 +72,7 @@ class SignInRedirectService
         ], true);
     }
 
-    private function isAppHost(?string $host): bool
+    protected function isAppHost(?string $host): bool
     {
         $appHost = $this->appHost();
 

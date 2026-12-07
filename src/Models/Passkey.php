@@ -6,12 +6,16 @@ namespace Haztakki\Auth\Models;
 
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\Concerns\HasConfiguredIdentifier;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Laravel\Passkeys\Passkey as BasePasskey;
 
 /**
  * @property string $uuid
- * @property-read string|null $sqid
  */
+#[Hidden([
+    'user_id',
+    'credential',
+])]
 class Passkey extends BasePasskey
 {
     use HasConfiguredIdentifier;

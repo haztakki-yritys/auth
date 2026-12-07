@@ -11,11 +11,8 @@ trait HasSubject
 {
     use ReadsCaseAttributes;
 
-    /**
-     * @param  array<string, string>  $replace
-     */
-    public function subject(array $replace = []): string
+    public function subject(): string
     {
-        return Lang::get($this->caseAttribute(Subject::class)->text, $replace);
+        return Lang::get($this->caseAttribute(Subject::class)->text);
     }
 }

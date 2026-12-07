@@ -13,7 +13,7 @@ return new class extends Migration
     {
         Schema::create(AuthConfig::table('recognised_devices'), function (Blueprint $table): void {
             $table->id();
-            $table->foreignId('user_id')->constrained(AuthConfig::table('users'))->cascadeOnDelete();
+            $table->foreignIdFor(AuthConfig::userModel(), 'user_id')->constrained()->cascadeOnDelete();
             $table->string('device_id');
             $table->string('ip_address', 45)->nullable();
             $table->text('user_agent')->nullable();
