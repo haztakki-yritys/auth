@@ -9,9 +9,6 @@ use Haztakki\Auth\Models\Concerns\HasConfiguredIdentifier;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Laravel\Passkeys\Passkey as BasePasskey;
 
-/**
- * @property string $uuid
- */
 #[Hidden([
     'user_id',
     'credential',

@@ -136,7 +136,7 @@ test('resetting the password of an address nobody had verified removes what was 
         ->create();
 
     DB::table('passkeys')->insert([
-        'uuid' => (string) Str::uuid(),
+        'ulid' => (string) Str::ulid(),
         'user_id' => $user->getKey(),
         'name' => 'Added before the owner signed up',
         'credential_id' => 'credential',

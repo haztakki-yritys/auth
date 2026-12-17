@@ -97,6 +97,7 @@ test('a device is signed out by its identifier but never the current one', funct
     ->with([
         'id',
         'uuid',
+        'ulid',
         'sqid',
     ]);
 

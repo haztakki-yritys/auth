@@ -25,6 +25,8 @@ class KeyIdentifier implements Identifier
         $this->isKey($identifier) ? $query->whereKey((int) $identifier) : $query->whereKey([]);
     }
 
+    public function assign(Model $model): void {}
+
     protected function isKey(mixed $identifier): bool
     {
         // Postgres fails on a key given anything but digits, or a number too long for a bigint.

@@ -2,6 +2,47 @@
 
 All notable changes to this package are listed here. Versions before 1.0 may include breaking changes.
 
+## 0.4 (2026-12-17)
+
+### Added
+
+- `UlidIdentifier`, in `Haztakki\Auth\Identifiers`.
+- `ColumnIdentifier`, a base class for an identifier stored in a column of its own. `UlidIdentifier` and `UuidIdentifier` extend it. See [Writing your own identifier](documentation/identifiers.md#writing-your-own-identifier).
+- `assign()` on the `Identifier` contract. It runs as a user, device, or passkey is created, so any identifier can fill in its own column.
+- Creating a user, device, or passkey when its table has no column for the configured identifier throws a `LogicException` that names the column, rather than a database error.
+
+### Changed
+
+- Users, devices, and passkeys are named by a ULID by default, stored in a `ulid` column, rather than by their `id`. Your `users` table needs the column. See [Your users table](documentation/identifiers.md#your-users-table).
+- The `device_sessions` and `passkeys` migrations add only the column the configured identifier stores, such as `ulid` or `uuid`, in place of a fixed `uuid` column. With `KeyIdentifier` or `SqidIdentifier`, they add no identifier column.
+- Devices and passkeys no longer get a UUID unless `UuidIdentifier` is configured.
+- `UuidIdentifier` now extends `ColumnIdentifier`. It stores a UUID it is given in lower case.
+
+### Removed
+
+- The protected `generatesUuid()` method on `HasConfiguredIdentifier` and `User`. The configured identifier's `assign()` fills in its column instead.
+
+### Fixed
+
+- A UUID is found whatever its case. Before, an upper-case UUID found nothing on SQLite.
+
+### Upgrading
+
+1. If you never set `identifier`, set it to `KeyIdentifier::class` in `config/haztakki-auth.php` to keep your links as they are. To move to ULIDs, follow [Switching after you've migrated](documentation/identifiers.md#switching-after-youve-migrated). Either way, links already sent with the old identifier stop working once it changes.
+2. Tables made by 0.3 or earlier have a required `uuid` column on `device_sessions` and `passkeys`. If you use `UuidIdentifier`, keep it. Otherwise, drop it in a migration of your own, or new devices and passkeys fail to save:
+
+   ```php
+   foreach (['device_sessions', 'passkeys'] as $table) {
+       Schema::table($table, function (Blueprint $table): void {
+           $table->dropUnique(['uuid']);
+           $table->dropColumn('uuid');
+       });
+   }
+   ```
+
+3. A custom identifier must add an `assign()` method. Extend `ColumnIdentifier` if it is stored in a column, or leave `assign()` empty if there's nothing to store.
+4. If you've extended `User` and overridden `generatesUuid()`, remove it.
+
 ## 0.3 (2026-12-17)
 
 ### Added

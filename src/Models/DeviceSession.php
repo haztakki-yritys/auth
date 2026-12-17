@@ -20,7 +20,6 @@ use LogicException;
 
 /**
  * @property int $id
- * @property string $uuid
  * @property int $user_id
  * @property string|null $session_id
  * @property string|null $token_hash

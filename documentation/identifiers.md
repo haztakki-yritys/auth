@@ -2,20 +2,21 @@
 
 - [Introduction](#introduction)
 - [Choosing an identifier](#choosing-an-identifier)
-    - [UUIDs](#uuids)
+    - [Your users table](#your-users-table)
     - [Sqids](#sqids)
 - [Using identifiers](#using-identifiers)
 - [Route model binding](#route-model-binding)
+- [Switching after you've migrated](#switching-after-youve-migrated)
 - [Writing your own identifier](#writing-your-own-identifier)
 
 ## Introduction
 
-Users, devices, and passkeys appear in links, routes, and broadcast channels by an identifier. You choose what that identifier is with a class in the configuration:
+Users, devices, and passkeys appear in links, routes, and broadcast channels by an identifier. You choose what that identifier is with a class in the configuration. Set it before you migrate, because the migrations add the column a ULID or UUID is stored in.
 
 ```php
-use Haztakki\Auth\Identifiers\UuidIdentifier;
+use Haztakki\Auth\Identifiers\UlidIdentifier;
 
-'identifier' => UuidIdentifier::class,
+'identifier' => UlidIdentifier::class,
 ```
 
 The numeric `id` always stays the primary key. Only what appears outside the application changes.
@@ -25,19 +26,33 @@ The numeric `id` always stays the primary key. Only what appears outside the app
 
 ## Choosing an identifier
 
-Auth includes three identifiers. You can also [write your own](#writing-your-own-identifier).
+Auth includes four identifiers. You can also [write your own](#writing-your-own-identifier).
 
-| Class | Looks like | Notes |
+| Class | Looks like | Stored in |
 |---|---|---|
-| `KeyIdentifier` | `42` | The default. Shows how many rows there are. |
-| `UuidIdentifier` | `019ae4d2-…` | A time-ordered UUID, stored in the `uuid` column. |
-| `SqidIdentifier` | `usr_Lk3x9vQp` | A short code made from the `id`. Nothing extra is stored. |
+| `UlidIdentifier` | `01JFX3…` | A `ulid` column. It's the default. |
+| `UuidIdentifier` | `019ae4d2-…` | A `uuid` column, with a time-ordered UUID |
+| `KeyIdentifier` | `42` | Nothing. It shows how many rows there are. |
+| `SqidIdentifier` | `usr_Lk3x9vQp` | Nothing. It's a short code made from the `id`. |
 
-All three are in `Haztakki\Auth\Identifiers`.
+All four are in `Haztakki\Auth\Identifiers`.
 
-### UUIDs
+### Your users table
 
-Auth's own tables have a `uuid` column, but your `users` table doesn't. To use `UuidIdentifier`, add one in a migration of your own, and give existing users a UUID before making it required:
+Auth's migrations add the identifier's column to the `device_sessions` and `passkeys` tables, but not to `users`, which belongs to your application. With `UlidIdentifier`, `UuidIdentifier`, or another identifier stored in a column, add that column to `users` yourself.
+
+In a new application, add it to the `users` migration, after `id`:
+
+```php
+Schema::create('users', function (Blueprint $table): void {
+    $table->id();
+    $table->ulid()->unique();
+
+    // ...
+});
+```
+
+When the table already has users, add the column as nullable and fill it in a migration of your own:
 
 ```php
 use Illuminate\Database\Schema\Blueprint;
@@ -46,15 +61,22 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 Schema::table('users', function (Blueprint $table): void {
-    $table->uuid('uuid')->nullable()->unique();
+    $table->ulid()->nullable()->unique()->after('id');
 });
 
-DB::table('users')->whereNull('uuid')->lazyById()->each(function (object $user): void {
-    DB::table('users')->where('id', $user->id)->update(['uuid' => (string) Str::uuid7()]);
-});
+DB::table('users')
+    ->whereNull('ulid')
+    ->lazyById()
+    ->each(function (object $user): void {
+        DB::table('users')
+            ->where('id', $user->id)
+            ->update(['ulid' => (string) Str::ulid()]);
+    });
 ```
 
-New users get a UUID automatically once `UuidIdentifier` is configured.
+For `UuidIdentifier`, use `$table->uuid()` and `Str::uuid7()` instead. New users get their identifier automatically. Until the column is there, creating a user throws a `LogicException` that names the missing column.
+
+`KeyIdentifier` and `SqidIdentifier` need no column.
 
 ### Sqids
 
@@ -72,9 +94,13 @@ Its configuration, published with `php artisan vendor:publish --tag=sqids-config
 $user->identifier();
 
 User::findByIdentifier($value);
+
+DeviceSession::query()
+    ->whereIdentifier($value)
+    ->first();
 ```
 
-`findByIdentifier()` only matches the configured identifier. A value that can't be an identifier finds nothing, rather than throwing.
+`findByIdentifier()` and `whereIdentifier()` only match the configured identifier. A value that can't be an identifier finds nothing, rather than throwing. ULIDs and UUIDs are found whatever their case, on every database.
 
 ## Route model binding
 
@@ -88,7 +114,7 @@ Route::get('/admin/users/{user}', function (User $user) {
     // ...
 })->name('admin.users.show');
 
-route('admin.users.show', $user); // /admin/users/019ae4d2-…
+route('admin.users.show', $user); // /admin/users/01JFX3…
 
 Route::delete('/account/devices/{deviceSession}', function (DeviceSession $deviceSession) {
     // ...
@@ -97,9 +123,63 @@ Route::delete('/account/devices/{deviceSession}', function (DeviceSession $devic
 
 laravel/passkeys' own `{passkey}` routes bind the same way. A route that names a column, such as `{user:email}`, binds by that column instead.
 
+## Switching after you've migrated
+
+A ULID or UUID needs its column on `users`, `device_sessions`, and `passkeys`. Add it to each table in a migration of your own, and fill it for the rows that already exist, as [Your users table](#your-users-table) shows. New rows get their identifier automatically.
+
+The column of the identifier you're leaving is no longer filled. Drop it, or make it nullable, or new devices and passkeys fail to save:
+
+```php
+foreach (['device_sessions', 'passkeys'] as $table) {
+    Schema::table($table, function (Blueprint $table): void {
+        $table->dropUnique(['uuid']);
+        $table->dropColumn('uuid');
+    });
+}
+```
+
 ## Writing your own identifier
 
-Implement `Haztakki\Auth\Contracts\Identifier`:
+When the identifier is stored in a column, extend `ColumnIdentifier`:
+
+```php
+<?php
+
+namespace App\Auth;
+
+use Haztakki\Auth\Identifiers\ColumnIdentifier;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Str;
+
+class PublicIdIdentifier extends ColumnIdentifier
+{
+    public function defineColumn(Blueprint $table): void
+    {
+        $table->ulid($this->column())->unique();
+    }
+
+    protected function column(): string
+    {
+        return 'public_id';
+    }
+
+    protected function generate(): string
+    {
+        return (string) Str::ulid();
+    }
+
+    protected function isValid(string $identifier): bool
+    {
+        return Str::isUlid($identifier);
+    }
+}
+```
+
+The migrations call `defineColumn()` to add the column to `device_sessions` and `passkeys`. Add it to `users` yourself.
+
+To store and look up identifiers in one case, override `normalise()`, as `UlidIdentifier` does to upper-case them.
+
+Anything else implements `Haztakki\Auth\Contracts\Identifier`:
 
 ```php
 <?php
@@ -126,17 +206,20 @@ class HandleIdentifier implements Identifier
     {
         $query->where($query->qualifyColumn('handle'), is_string($identifier) ? $identifier : '');
     }
+
+    public function assign(Model $model): void {}
 }
 ```
 
 - `name()` is the name a route can use as its binding field, such as `{user:handle}`.
 - `for()` returns a model's identifier.
 - `scope()` narrows a query to the model with that identifier. A value that can't be an identifier must match nothing, rather than throw.
+- `assign()` runs as a user, device, or passkey is created, to fill in its identifier. Leave it empty when there's nothing to store.
 
 It's used for users, devices, and passkeys, so each of those tables needs the column it reads.
 
 Then set it in the configuration:
 
 ```php
-'identifier' => App\Auth\HandleIdentifier::class,
+'identifier' => App\Auth\PublicIdIdentifier::class,
 ```

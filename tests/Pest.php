@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Identifiers\KeyIdentifier;
 use Haztakki\Auth\Identifiers\SqidIdentifier;
+use Haztakki\Auth\Identifiers\UlidIdentifier;
 use Haztakki\Auth\Identifiers\UuidIdentifier;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Services\DeviceTokenService;
@@ -14,13 +15,11 @@ use Haztakki\Auth\Testing\DpopKey;
 use Haztakki\Auth\Tests\EmailAndPasswordTestCase;
 use Haztakki\Auth\Tests\Fixtures\User as FixtureUser;
 use Haztakki\Auth\Tests\TestCase;
-use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Testing\TestResponse;
 
@@ -46,15 +45,10 @@ pest()
 
 function useIdentifier(string $name): void
 {
-    if ($name === 'uuid' && ! Schema::hasColumn('users', 'uuid')) {
-        Schema::table('users', function (Blueprint $table): void {
-            $table->uuid('uuid')->nullable()->unique();
-        });
-    }
-
     Config::set('haztakki-auth.identifier', match ($name) {
         'id' => KeyIdentifier::class,
         'uuid' => UuidIdentifier::class,
+        'ulid' => UlidIdentifier::class,
         'sqid' => SqidIdentifier::class,
     });
 }

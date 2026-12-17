@@ -9,7 +9,6 @@ use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
-use Illuminate\Support\Str;
 
 /**
  * @mixin Model
@@ -18,12 +17,8 @@ trait HasConfiguredIdentifier
 {
     public static function bootHasConfiguredIdentifier(): void
     {
-        static::creating(function (self $model): void {
-            $uuid = $model->getAttribute('uuid');
-
-            if ($model->generatesUuid() && (! is_string($uuid) || $uuid === '')) {
-                $model->setAttribute('uuid', (string) Str::uuid7());
-            }
+        static::creating(function (Model $model): void {
+            AuthConfig::identifier()->assign($model);
         });
     }
 
@@ -72,11 +67,6 @@ trait HasConfiguredIdentifier
         $query->whereIdentifier($value);
 
         return $query;
-    }
-
-    protected function generatesUuid(): bool
-    {
-        return true;
     }
 
     /**

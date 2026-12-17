@@ -51,7 +51,7 @@ class User extends Authenticatable
 }
 ```
 
-Then publish the configuration and migrations, and migrate:
+Add a `ulid` column to your `users` table, as [Identifiers](documentation/identifiers.md#your-users-table) shows, or choose another identifier. Then publish the configuration and migrations, and migrate:
 
 ```bash
 php artisan vendor:publish --tag=haztakki-auth-config

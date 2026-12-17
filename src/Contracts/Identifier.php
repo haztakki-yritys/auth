@@ -17,4 +17,6 @@ interface Identifier
      * @param  Builder<covariant Model>  $query
      */
     public function scope(Builder $query, mixed $identifier): void;
+
+    public function assign(Model $model): void;
 }

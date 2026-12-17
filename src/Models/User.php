@@ -27,7 +27,6 @@ use Laravel\Passkeys\PasskeyAuthenticatable;
 
 /**
  * @property int $id
- * @property string $uuid
  * @property string $name
  * @property string $email
  * @property string|null $pending_email
@@ -133,10 +132,5 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return Strings::filled($this->two_factor_secret) !== null
             || Strings::filled($this->two_factor_recovery_codes) !== null
             || $this->hasConfirmedTwoFactor();
-    }
-
-    protected function generatesUuid(): bool
-    {
-        return AuthConfig::identifier()->name() === 'uuid';
     }
 }

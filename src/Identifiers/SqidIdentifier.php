@@ -47,6 +47,8 @@ class SqidIdentifier implements Identifier
         $query->whereKey($key ?? []);
     }
 
+    public function assign(Model $model): void {}
+
     protected function key(Model $model, string $identifier): ?int
     {
         $sqid = Str::afterLast($identifier, Config::separator());

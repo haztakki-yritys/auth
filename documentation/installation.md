@@ -51,6 +51,8 @@ Your model can keep its own `#[Fillable]`, `#[Hidden]`, and `casts()`. The packa
 
 ## Publishing the configuration and migrations
 
+Choose your [identifier](identifiers.md) before you migrate. With the default, `UlidIdentifier`, add a `ulid` column to your `users` table, as [Your users table](identifiers.md#your-users-table) shows.
+
 > [!WARNING]
 > Auth stores and looks up email addresses in lowercase. Lowercase any existing addresses before you migrate, or those people can't sign in on databases that compare case-sensitively, such as PostgreSQL and SQLite.
 
@@ -62,7 +64,7 @@ php artisan vendor:publish --tag=haztakki-auth-migrations
 php artisan migrate
 ```
 
-Auth expects the `users` table from Laravel's default migration, with its `name`, `email`, `email_verified_at`, `password`, and `remember_token` columns. The migrations add Auth's columns to that table. They also create the `device_sessions`, `one_time_codes`, `passkeys`, `reclaimable_emails`, `recognised_devices`, and `security_events` tables. Rolling back removes them all again.
+Auth expects the `users` table from Laravel's default migration, with its `name`, `email`, `email_verified_at`, `password`, and `remember_token` columns. The migrations add Auth's columns to that table. They also create the `device_sessions`, `one_time_codes`, `passkeys`, `reclaimable_emails`, `recognised_devices`, and `security_events` tables, with the identifier's column on `device_sessions` and `passkeys`. Rolling back removes them all again.
 
 > [!WARNING]
 > Don't publish laravel/passkeys' own migration. Auth's migrations create the passkeys table.

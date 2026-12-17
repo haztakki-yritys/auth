@@ -13,9 +13,10 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
 dataset('identifiers', [
-    'id' => ['id', 'uuid'],
-    'uuid' => ['uuid', 'id'],
-    'sqid' => ['sqid', 'uuid'],
+    'id' => ['id', 'ulid'],
+    'uuid' => ['uuid', 'ulid'],
+    'ulid' => ['ulid', 'uuid'],
+    'sqid' => ['sqid', 'ulid'],
 ]);
 
 test('a user is bound in a route by the configured identifier', function (string $identifier, string $other) {
@@ -64,6 +65,7 @@ test('a passkey is bound in a route by the configured identifier', function (str
         ->create();
 
     $id = DB::table(AuthConfig::table('passkeys'))->insertGetId([
+        'ulid' => (string) Str::ulid(),
         'uuid' => (string) Str::uuid7(),
         'user_id' => $user->getKey(),
         'name' => 'Laptop',
@@ -100,6 +102,7 @@ test('a route that names the configured identifier as its key still binds', func
     ->with([
         'id',
         'uuid',
+        'ulid',
         'sqid',
     ]);
 
@@ -126,5 +129,6 @@ test('a device is bound as a scoped child of its user', function (string $identi
     ->with([
         'id',
         'uuid',
+        'ulid',
         'sqid',
     ]);

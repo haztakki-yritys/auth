@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use Haztakki\Auth\Http\Responses\PasskeyConfirmationResponse;
 use Haztakki\Auth\Http\Responses\PasskeyLoginResponse;
-use Haztakki\Auth\Identifiers\KeyIdentifier;
+use Haztakki\Auth\Identifiers\UlidIdentifier;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\OneTimeCode;
 use Haztakki\Auth\Models\Passkey;
@@ -115,13 +115,15 @@ return [
     |
     | How users, signed-in devices, and passkeys are named outside the
     | application, in links, routes, and broadcast channels. Use
-    | KeyIdentifier, UuidIdentifier, SqidIdentifier, or your own
-    | class that implements Identifier. Inside the application,
-    | the numeric key is always used.
+    | one of UlidIdentifier, UuidIdentifier, KeyIdentifier, or
+    | SqidIdentifier, or your own class that implements the
+    | Identifier contract. Set it before you migrate, as
+    | the migrations add the column it uses. The key
+    | is always used inside the application.
     |
     */
 
-    'identifier' => KeyIdentifier::class,
+    'identifier' => UlidIdentifier::class,
 
     /*
     |--------------------------------------------------------------------------

@@ -308,7 +308,7 @@ test('reclaiming keeps the owner\'s two-factor with new recovery codes, and remo
         ->create();
 
     DB::table('passkeys')->insert([
-        'uuid' => (string) Str::uuid(),
+        'ulid' => (string) Str::ulid(),
         'user_id' => $user->getKey(),
         'name' => 'The owner\'s',
         'credential_id' => 'credential',
@@ -375,7 +375,7 @@ test('reclaiming the account removes what was added after the change', function 
         ->save();
 
     DB::table('passkeys')->insert([
-        'uuid' => (string) Str::uuid(),
+        'ulid' => (string) Str::ulid(),
         'user_id' => $user->getKey(),
         'name' => 'Added by someone else',
         'credential_id' => 'credential',
@@ -682,7 +682,7 @@ test('securing an account removes passkeys even with passkeys switched off', fun
     $user = User::factory()->create();
 
     DB::table('passkeys')->insert([
-        'uuid' => (string) Str::uuid(),
+        'ulid' => (string) Str::ulid(),
         'user_id' => $user->getKey(),
         'name' => 'Added by someone else',
         'credential_id' => 'credential',
@@ -883,7 +883,7 @@ test('reclaiming removes a passkey and phone added before the email change', fun
     $user->forceFill(['phone' => '+358401234567', 'phone_verified_at' => Date::now()])->save();
 
     DB::table('passkeys')->insert([
-        'uuid' => (string) Str::uuid(),
+        'ulid' => (string) Str::ulid(),
         'user_id' => $user->getKey(),
         'name' => 'Added before the change',
         'credential_id' => 'credential',

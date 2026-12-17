@@ -9,7 +9,6 @@ use Haztakki\Auth\Contracts\Identifier;
 use Haztakki\Auth\Contracts\RedirectAfterSignIn;
 use Haztakki\Auth\Enums\SignOutReason;
 use Haztakki\Auth\Identifiers\SqidIdentifier;
-use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User as BaseUser;
 use Haztakki\Auth\Notifications\Messages\UnbrandedMailMessage;
 use Haztakki\Auth\Notifications\PasswordChanged;
@@ -28,7 +27,6 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\URL;
-use Illuminate\Support\Str;
 use Laravel\Passkeys\Passkeys;
 
 test('a security email can be swapped for the application\'s own', function () {
@@ -74,21 +72,6 @@ test('the app boots before its user model extends the package one', function () 
     (new AuthServiceProvider(App::getFacadeRoot()))->boot();
 
     expect(Passkeys::userModel())->not->toBe(stdClass::class);
-});
-
-test('users only get a uuid when the app identifies them by uuid', function () {
-    expect(
-        User::factory()
-            ->create()
-            ->getAttribute('uuid'),
-    )->toBeNull();
-
-    useIdentifier('uuid');
-
-    expect(Str::isUuid(User::factory()->create()->uuid, 7))
-        ->toBeTrue()
-        ->and(Str::isUuid(DeviceSession::factory()->create()->uuid, 7))
-        ->toBeTrue();
 });
 
 test('a model extended under another name still finds itself by sqid', function () {
@@ -155,6 +138,8 @@ class EmailIdentifier implements Identifier
     {
         $query->where('email', is_string($identifier) ? $identifier : '');
     }
+
+    public function assign(Model $model): void {}
 }
 
 class CustomPasswordChanged extends PasswordChanged
@@ -213,9 +198,10 @@ test('a user is found by the configured identifier and nothing else', function (
         ->toBeNull();
 })
     ->with([
-        'id' => ['id', 'uuid'],
-        'uuid' => ['uuid', 'id'],
-        'sqid' => ['sqid', 'uuid'],
+        'id' => ['id', 'ulid'],
+        'uuid' => ['uuid', 'ulid'],
+        'ulid' => ['ulid', 'uuid'],
+        'sqid' => ['sqid', 'ulid'],
     ]);
 
 test('an identifier that does not implement the contract is refused', function () {

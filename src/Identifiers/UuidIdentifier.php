@@ -4,27 +4,34 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Identifiers;
 
-use Haztakki\Auth\Contracts\Identifier;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Str;
 
-class UuidIdentifier implements Identifier
+class UuidIdentifier extends ColumnIdentifier
 {
-    public function name(): string
+    public function defineColumn(Blueprint $table): void
+    {
+        $table->uuid($this->column())->unique();
+    }
+
+    protected function column(): string
     {
         return 'uuid';
     }
 
-    public function for(Model $model): string
+    protected function generate(): string
     {
-        return (string) $model->getAttribute('uuid');
+        return (string) Str::uuid7();
     }
 
-    public function scope(Builder $query, mixed $identifier): void
+    protected function isValid(string $identifier): bool
     {
-        is_string($identifier) && Str::isUuid($identifier)
-            ? $query->where($query->qualifyColumn('uuid'), $identifier)
-            : $query->whereKey([]);
+        return Str::isUuid($identifier);
+    }
+
+    // UUIDs are stored in lower case, and some databases compare case.
+    protected function normalise(string $identifier): string
+    {
+        return Str::lower($identifier);
     }
 }
