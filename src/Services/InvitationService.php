@@ -12,6 +12,8 @@ use Haztakki\Auth\Events\InvitationAccepted;
 use Haztakki\Auth\Events\UserInvited;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Sms\SendSms;
+use Haztakki\Auth\Support\Client;
+use Haztakki\Auth\Support\ClientSignIn;
 use Haztakki\Auth\Support\EmailUrl;
 use Haztakki\Auth\Support\Errors;
 use Haztakki\Auth\Support\PhoneNumber;
@@ -23,6 +25,7 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Str;
+use SensitiveParameter;
 
 class InvitationService
 {
@@ -50,26 +53,28 @@ class InvitationService
         $this->ensurePhoneUsable($phone, $via);
         $this->throttle($attributes['email'], $phone, $via);
 
-        return AuthConfig::userModel()::query()->getConnection()->transaction(function () use ($attributes, $phone, $invitedBy, $via): User {
-            $user = AuthConfig::userModel()::query()->make([
-                'name' => $attributes['name'],
-                'email' => $attributes['email'],
-            ]);
+        return AuthConfig::userModel()::query()
+            ->getConnection()
+            ->transaction(function () use ($attributes, $phone, $invitedBy, $via): User {
+                $user = AuthConfig::userModel()::query()->make([
+                    'name' => $attributes['name'],
+                    'email' => $attributes['email'],
+                ]);
 
-            $user->forceFill([
-                'password' => Str::random(64),
-                'pending_phone' => $phone,
-                'invited_at' => Date::now(),
-                'invited_via' => $via,
-            ])
-                ->save();
+                $user->forceFill([
+                    'password' => Str::random(64),
+                    'pending_phone' => $phone,
+                    'invited_at' => Date::now(),
+                    'invited_via' => $via,
+                ])
+                    ->save();
 
-            UserInvited::dispatch($user, $invitedBy, $via);
+                UserInvited::dispatch($user, $invitedBy, $via);
 
-            $this->send($user);
+                $this->send($user);
 
-            return $user;
-        });
+                return $user;
+            });
     }
 
     public function resend(User $user, ?InvitationMethod $via = null): void
@@ -119,12 +124,48 @@ class InvitationService
         return true;
     }
 
-    public function accept(User $user, string $password, bool|string|null $remember, Request $request): void
+    public function accept(User $user, #[SensitiveParameter] string $password, bool|string|null $remember, Request $request): void
     {
         Feature::Invitations->ensureEnabled();
 
         $this->rememberService->resolve($remember);
 
+        $this->acceptInvitation($user, $password, $request);
+
+        $this->signInService->signInNewAccount($user, $remember, $request);
+    }
+
+    /**
+     * Accepts the invitation in an application, which is signed in with a token.
+     *
+     * @param  list<string>|null  $abilities
+     */
+    public function acceptForClient(User $user, #[SensitiveParameter] string $password, Client $client, bool|string|null $remember, Request $request, ?array $abilities = null): ClientSignIn
+    {
+        Feature::Invitations->ensureEnabled();
+
+        $clientSignIn = $this->signInService->forClient($client, $abilities);
+        $clientSignIn->ensureCanSignIn($request);
+
+        $this->rememberService->resolve($remember);
+
+        $this->acceptInvitation($user, $password, $request);
+
+        return $clientSignIn->signInWithoutChallenge($user, $remember, $request, alert: false);
+    }
+
+    public function isExpired(User $user): bool
+    {
+        return $user->hasUnacceptedInvitation() && $this->linkExpiresAt($user)->isPast();
+    }
+
+    public function expiresAt(User $user): ?CarbonInterface
+    {
+        return $user->hasUnacceptedInvitation() ? $this->linkExpiresAt($user) : null;
+    }
+
+    protected function acceptInvitation(User $user, #[SensitiveParameter] string $password, Request $request): void
+    {
         if (! $user->hasUnacceptedInvitation() || $this->isExpired($user) || ! $this->linkMatches($user, $request) || $user->hasTwoFactorEnabled()) {
             throw Errors::on('password', 'This invitation has expired or was already used.');
         }
@@ -151,18 +192,6 @@ class InvitationService
         }
 
         InvitationAccepted::dispatch($user);
-
-        $this->signInService->signInNewAccount($user, $remember, $request);
-    }
-
-    public function isExpired(User $user): bool
-    {
-        return $user->hasUnacceptedInvitation() && $this->linkExpiresAt($user)->isPast();
-    }
-
-    public function expiresAt(User $user): ?CarbonInterface
-    {
-        return $user->hasUnacceptedInvitation() ? $this->linkExpiresAt($user) : null;
     }
 
     protected function url(User $user): string
@@ -198,7 +227,7 @@ class InvitationService
 
         if ($bySms && $phone !== null) {
             $this->throttleService->hitSmsFromThisAddress();
-            $this->throttleService->hit('sms_per_number', 'invitation|' . $phone, 'phone');
+            $this->throttleService->hit('sms_per_number', 'invitation|'.$phone, 'phone');
         }
     }
 

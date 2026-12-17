@@ -33,9 +33,9 @@ Links in these emails are built from your `app.url`, so set `APP_URL` correctly.
 
 ## Sign-in alerts
 
-Auth emails the person when someone signs in from a device or country the account hasn't used before. The email gives the time, IP address, device and country. Requires the `sign_in_alerts` [feature](configuration.md#features).
+Auth emails the person when someone signs in from a device or country the account hasn't used before. The email gives the time, IP address, device, and country. Requires the `sign_in_alerts` [feature](configuration.md#features).
 
-Auth tells devices apart with a long-lived cookie. The devices an account has used before are its recognised devices. Choose which alerts to send in the `recognised_devices` config:
+Auth tells devices apart with a long-lived cookie. The devices an account has used before are its recognised devices. Choose which alerts to send in the `recognised_devices` configuration:
 
 ```php
 'recognised_devices' => [
@@ -54,7 +54,7 @@ Alerts then cover new devices only.
 
 ## Times in emails
 
-Emails show times in `mail.timezone`, with the zone's abbreviation, such as "Wed 15 Jul 2026, 13:07 BST". It defaults to your app's time zone. If your app runs in UTC, set the time zone your users live in:
+Emails show times in `mail.timezone`, with the zone's abbreviation, such as "Wed 15 Jul 2026, 13:07 BST". It defaults to your application's time zone. If your application runs in UTC, set the time zone your users live in:
 
 ```dotenv
 HAZTAKKI_AUTH_MAIL_TIMEZONE=Europe/London
@@ -70,7 +70,7 @@ php artisan vendor:publish --tag=haztakki-auth-views
 
 Or point `mail.views.html` and `mail.views.text` at views of your own.
 
-Or replace any email with your own notification class in the `notifications` config. Extending the package's class keeps its constructor:
+Or replace any email with your own notification class in the `notifications` configuration. Extending the package's class keeps its constructor:
 
 ```php
 <?php
@@ -101,7 +101,7 @@ class PasswordChanged extends BasePasswordChanged
 
 A class of your own that doesn't extend the package's must take the same constructor arguments, in this order, and keep them as public properties of the same names:
 
-| Config key | Class | Constructor |
+| Configuration key | Class | Constructor |
 |---|---|---|
 | `account_deletion_cancelled` | `AccountDeletionCancelled` | None |
 | `account_deletion_scheduled` | `AccountDeletionScheduled` | `CarbonInterface $deletesAt` |

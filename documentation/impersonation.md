@@ -2,14 +2,14 @@
 
 - [Introduction](#introduction)
 - [Starting and stopping](#starting-and-stopping)
-- [Showing it in your app](#showing-it-in-your-app)
+- [Showing it in your application](#showing-it-in-your-application)
 - [What changes while impersonating](#what-changes-while-impersonating)
 
 ## Introduction
 
 Impersonation lets an admin act as someone else, to see what they see, then switch back.
 
-It's off by default. Switch it on in the config:
+It's off by default. Switch it on in the configuration:
 
 ```php
 'features' => [
@@ -21,7 +21,7 @@ Impersonation needs the `HandleRemoteSignOut` [middleware](devices.md#setting-up
 
 ## Starting and stopping
 
-Who may impersonate whom is for your app to decide, with a gate or policy. For example, define an `impersonate` gate in a service provider's `boot()` method:
+Who may impersonate whom is for your application to decide, with a gate or policy. For example, define an `impersonate` gate in a service provider's `boot()` method:
 
 ```php
 use App\Models\User;
@@ -62,7 +62,7 @@ Nobody can impersonate themselves, or start a second impersonation without stopp
 
 Check `isImpersonating()` first to tell these apart.
 
-## Showing it in your app
+## Showing it in your application
 
 ```php
 $impersonationService->isImpersonating();
@@ -76,4 +76,5 @@ Use these to show a banner with a way back.
 - **It isn't a sign-in.** The person gets no sign-in alert, no device is recorded for them, and no remember cookie is set. The admin's device stays in the admin's [device list](devices.md), so signing it out from there still works.
 - **The [security log](security-log.md) names the admin.** Starting and stopping are logged, and so is everything done meanwhile, with `impersonator_id` set.
 - **Security emails still go out.** If the admin changes the person's password, the person is told.
+- **It needs a browser.** Impersonation can't start from a request made with an [application token](api-clients.md), and no token is issued from a session that is impersonating.
 - **Signing out ends the impersonation first**, then signs the admin out. The person's other devices stay signed in.

@@ -23,7 +23,7 @@ class UnbrandedMailMessage extends MailMessage
     {
         return $this
             ->subject($summary)
-            ->line($summary . '.');
+            ->line($summary.'.');
     }
 
     public function resetPasswordAction(?string $warning = null): static
@@ -62,7 +62,9 @@ class UnbrandedMailMessage extends MailMessage
      */
     protected function configuredView(string $format): string
     {
-        /** @var view-string */
-        return AuthConfig::string('mail.views.' . $format);
+        /**
+         * @var view-string
+         */
+        return AuthConfig::string('mail.views.'.$format);
     }
 }

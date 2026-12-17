@@ -5,11 +5,11 @@
 
 ## Introduction
 
-Most things can be changed in [the config](configuration.md), including models, tables, route names, emails, limits and lifetimes.
+Most things can be changed in [the configuration](configuration.md), including models, tables, route names, emails, limits, and lifetimes.
 
 ## Extending classes
 
-For anything the config doesn't cover, nothing in the package is `final`. Extend any class and bind yours in a service provider:
+For anything the configuration doesn't cover, nothing in the package is `final`. Extend any class and bind yours in a service provider:
 
 ```php
 <?php

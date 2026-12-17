@@ -3,11 +3,17 @@
 declare(strict_types=1);
 
 use Haztakki\Auth\Enums\ConfirmationMethod;
+use Haztakki\Auth\Enums\DeviceSessionEndReason;
 use Haztakki\Auth\Enums\OneTimeCodePurpose;
+use Haztakki\Auth\Http\Middleware\RequireAbility;
 use Haztakki\Auth\Notifications\PasswordChanged;
 use Haztakki\Auth\Notifications\SignInCode;
+use Haztakki\Auth\Services\DeviceTokenService;
 use Haztakki\Auth\Services\SignInService;
+use Haztakki\Auth\Support\CurrentDevice;
+use Haztakki\Auth\Testing\DpopKey;
 use Haztakki\Auth\Tests\Fixtures\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Notification;
@@ -26,16 +32,29 @@ test('fakeSms keeps SMS messages and reads the code', function () {
 
     $sms->assertSentTo('+358401234567');
 
-    expect($sms->lastCode('+358401234567'))->toHaveLength(6)
-        ->and($user->exists)->toBeTrue();
+    expect($sms->lastCode('+358401234567'))
+        ->toHaveLength(6)
+        ->and($user->exists)
+        ->toBeTrue();
 });
 
 test('actingAsWithDevice records the device for the requests that follow', function () {
     $user = User::factory()
         ->create();
 
-    Route::middleware('web')->get('/devices', fn (): int => $user->fresh()?->activeDevices()->count() ?? 0);
-    Route::middleware('web')->get('/current', fn (): string => (string) $user->fresh()?->currentDevice()?->identifier());
+    Route::middleware('web')->get(
+        '/devices',
+        fn (): int => $user->fresh()
+            ?->activeDevices()
+            ->count() ?? 0,
+    );
+
+    Route::middleware('web')->get(
+        '/current',
+        fn (): string => (string) $user->fresh()
+            ?->currentDevice()
+            ?->identifier(),
+    );
 
     $device = $this->actingAsWithDevice($user)->recordedDevice($user);
 
@@ -119,3 +138,143 @@ test('asserting the log with a class that isn\'t a security event fails', functi
     $this->assertSecurityNotLogged(User::factory()->create(), PasswordChanged::class);
 })
     ->throws(AssertionFailedError::class, "isn't a security event");
+
+test('actingAsDevice makes each request as that app, with its abilities, until its token is revoked', function () {
+    Route::middleware('auth:token')->group(function (): void {
+        Route::get('/api/me', fn (Request $request) => ['id' => $request->user()?->getKey(), 'device' => CurrentDevice::token()?->identifier()]);
+        Route::get('/api/sync', fn () => ['ok' => true])->middleware(RequireAbility::using('sync'));
+    });
+
+    $user = User::factory()->create();
+    $device = $this->actingAsDevice($user, ['read']);
+
+    $this->getJson('/api/me')
+        ->assertOk()
+        ->assertJson(['id' => $user->getKey(), 'device' => $device->identifier()]);
+
+    $this->getJson('/api/sync')->assertForbidden();
+
+    $this->assertTokenActive($device);
+
+    App::make(DeviceTokenService::class)->revoke($device, DeviceSessionEndReason::SignedOutRemotely);
+
+    $this->assertTokenRevoked($device);
+    $this->getJson('/api/me')->assertUnauthorized();
+});
+
+test('signInWithClient gives what an app is sent, and assertTokenRevoked fails while it lasts', function () {
+    $user = User::factory()->create();
+    $signIn = $this->signInWithClient($user, $this->fakeClient('Notes'));
+
+    expect($signIn->isSignedIn())
+        ->toBeTrue()
+        ->and($signIn->token?->device->client_name)
+        ->toBe('Notes');
+
+    expect(fn () => $this->assertTokenRevoked($signIn->token))->toThrow(ExpectationFailedException::class);
+});
+
+test('actingAsDevice a second time acts as the newer device only', function () {
+    $user = User::factory()->create();
+
+    Route::middleware('auth:token')->get('/api/device', fn () => ['device' => CurrentDevice::token()?->getKey()]);
+
+    $first = $this->actingAsDevice($user);
+    $second = $this->actingAsDevice($user);
+
+    $this->getJson('/api/device')
+        ->assertOk()
+        ->assertJson(['device' => $second->getKey()]);
+
+    expect($first->getKey())->not->toBe($second->getKey());
+});
+
+test('actingAsDevice sends the token with a real DPoP proof, which can\'t be used twice', function () {
+    $seen = [];
+
+    Route::middleware('auth:token')->get('/api/me', function (Request $request) use (&$seen) {
+        $seen = [
+            'HTTP_AUTHORIZATION' => (string) $request->header('Authorization'),
+            'HTTP_DPOP' => (string) $request->header('DPoP'),
+            'secure' => $request->isSecure(),
+        ];
+
+        return ['id' => $request->user()?->getKey()];
+    });
+
+    $user = User::factory()->create();
+    $key = new DpopKey;
+    $device = $this->actingAsDevice($user, key: $key);
+
+    $this->getJson('/api/me')
+        ->assertOk()
+        ->assertJson(['id' => $user->getKey()]);
+
+    expect($device->dpop_jkt)
+        ->toBe($key->thumbprint())
+        ->and($seen['HTTP_AUTHORIZATION'])
+        ->toStartWith('DPoP hzt_')
+        ->and($seen['HTTP_DPOP'])
+        ->not->toBe('')
+        ->and($seen['secure'])
+        ->toBeTrue();
+
+    // The same proof sent again is a replay, which the authenticator refuses.
+    $this->call('GET', 'https://example.test/api/me', server: [
+        'HTTP_AUTHORIZATION' => $seen['HTTP_AUTHORIZATION'],
+        'HTTP_DPOP' => $seen['HTTP_DPOP'],
+        'HTTP_ACCEPT' => 'application/json',
+    ])
+        ->assertUnauthorized();
+
+    // Each request gets a new proof.
+    $first = $seen['HTTP_DPOP'];
+
+    $this->getJson('/api/me')->assertOk();
+
+    expect($seen['HTTP_DPOP'])->not->toBe($first);
+});
+
+test('actingAsDevice sends its requests over HTTPS, as an application does', function () {
+    Route::middleware('auth:token')->post('/api/notes', fn (Request $request) => ['secure' => $request->isSecure()]);
+
+    $this->actingAsDevice(User::factory()->create());
+
+    $this->postJson('http://example.test/api/notes')
+        ->assertOk()
+        ->assertJson(['secure' => true]);
+});
+
+test('actingAsDevice uses a bearer token when DPoP is off, and a proof when it\'s required', function (string $mode, string $scheme) {
+    Config::set('haztakki-auth.tokens.dpop', $mode);
+
+    Route::middleware('auth:token')->get('/api/scheme', fn (Request $request) => ['scheme' => strtok((string) $request->header('Authorization'), ' '), 'proof' => $request->hasHeader('DPoP')]);
+
+    $device = $this->actingAsDevice(User::factory()->create());
+
+    $this->getJson('/api/scheme')
+        ->assertOk()
+        ->assertJson(['scheme' => $scheme, 'proof' => $scheme === 'DPoP']);
+
+    expect($device->dpop_jkt === null)->toBe($scheme === 'Bearer');
+})
+    ->with([
+        'off' => ['off', 'Bearer'],
+        'optional' => ['optional', 'DPoP'],
+        'required' => ['required', 'DPoP'],
+    ]);
+
+test('actingAsDevice leaves a request that sets its own Authorization header alone', function () {
+    Route::middleware('auth:token')->get('/api/me', fn (Request $request) => ['id' => $request->user()?->getKey()]);
+
+    $this->actingAsDevice(User::factory()->create());
+
+    $this->withHeaders(['Authorization' => 'Bearer hzt_not-a-token'])
+        ->getJson('/api/me')
+        ->assertUnauthorized();
+});
+
+test('actingAsDevice refuses a guard that doesn\'t take tokens', function () {
+    $this->actingAsDevice(User::factory()->create(), guard: 'web');
+})
+    ->throws(AssertionFailedError::class, "doesn't use the [haztakki-token] driver");

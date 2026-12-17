@@ -39,7 +39,7 @@ $user->cancelDeletion();
 
 Schedule [`haztakki:auth:delete-accounts`](commands.md#scheduling) to run daily.
 
-Each account is deleted with your model's own `delete()`, so a model that uses `SoftDeletes` keeps doing so. When the row is actually deleted, rather than soft deleted, Auth's rows for it are deleted too, such as its devices, passkeys and security log.
+Each account is deleted with your model's own `delete()`, so a model that uses `SoftDeletes` keeps doing so. When the row is actually deleted, rather than soft deleted, Auth's rows for it are deleted too, such as its devices, passkeys, and security log.
 
 ## Tidying up
 

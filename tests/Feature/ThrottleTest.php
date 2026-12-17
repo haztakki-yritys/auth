@@ -47,6 +47,7 @@ function attemptTimes(int $times, callable $attempt): void
 test('the right password is refused after five wrong ones', function () {
     $user = User::factory()
         ->create();
+
     $signInService = App::make(SignInService::class);
 
     attemptTimes(5, fn (): SignInResult => $signInService->attemptPassword($user->email, 'wrong', false, Request::instance()));
@@ -58,6 +59,7 @@ test('the right password is refused after five wrong ones', function () {
 test('a successful sign-in starts the count again', function () {
     $user = User::factory()
         ->create();
+
     $signInService = App::make(SignInService::class);
 
     attemptTimes(4, fn (): SignInResult => $signInService->attemptPassword($user->email, 'wrong', false, Request::instance()));
@@ -71,6 +73,7 @@ test('the right authenticator code is refused after five wrong ones', function (
     $user = User::factory()
         ->withTwoFactor('TESTSECRET234567')
         ->create();
+
     $twoFactorService = App::make(TwoFactorService::class);
 
     attemptTimes(5, fn (): bool => $twoFactorService->verify($user, '000000'));
@@ -83,6 +86,7 @@ test('recovery codes share the two-factor limit', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
+
     $twoFactorService = App::make(TwoFactorService::class);
 
     attemptTimes(5, fn (): bool => $twoFactorService->verifyRecoveryCode($user, 'wrong'));
@@ -126,8 +130,10 @@ test('one device can ask for only three reset links a minute', function () {
 
 test('the package does not throttle when the application turns it off', function () {
     Config::set('haztakki-auth.throttle.enabled', false);
+
     $user = User::factory()
         ->create();
+
     $signInService = App::make(SignInService::class);
 
     attemptTimes(5, fn (): SignInResult => $signInService->attemptPassword($user->email, 'wrong', false, Request::instance()));
@@ -148,8 +154,10 @@ test('guesses from one IP address do not lock the owner out of phone sign-in', f
 
 test('one account can send only three phone codes a minute from profile saves', function () {
     App::instance(SmsTransport::class, new FakeSmsTransport);
+
     $user = User::factory()
         ->create();
+
     $profileService = App::make(ProfileService::class);
     $this->confirmIdentity($user, ConfirmationMethod::Password);
 
@@ -168,6 +176,7 @@ test('accented spellings of an email address share one sign-in limit', function 
         ->create([
             'email' => 'aino@example.fi',
         ]);
+
     $signInService = App::make(SignInService::class);
 
     attemptTimes(5, fn (): SignInResult => $signInService->attemptPassword('äino@example.fi', 'wrong', false, Request::instance()));
@@ -181,11 +190,14 @@ test('an account can only send so many phone codes a day', function () {
         'haztakki-auth.throttle.limiters.phone_codes.max_attempts' => 100,
         'haztakki-auth.throttle.limiters.phone_confirmations_daily.max_attempts' => 2,
     ]);
+
     App::instance(SmsTransport::class, new FakeSmsTransport);
+
     $user = User::factory()
         ->create([
             'pending_phone' => '+358401234567',
         ]);
+
     $profileService = App::make(ProfileService::class);
 
     foreach (range(1, 2) as $day) {
@@ -222,9 +234,11 @@ test('a number can only be sent so many SMS messages a day, whether or not it is
 
 test('wrong two-factor codes from one address do not lock out another', function () {
     Config::set('haztakki-auth.throttle.limiters.two_factor.max_attempts', 1);
+
     $user = User::factory()
         ->withTwoFactor('TESTSECRET234567')
         ->create();
+
     $twoFactorService = App::make(TwoFactorService::class);
 
     Request::instance()->server->set('REMOTE_ADDR', '203.0.113.7');
@@ -239,6 +253,7 @@ test('a wrong code at the two-factor challenge counts once', function () {
     $user = User::factory()
         ->withTwoFactor('TESTSECRET234567')
         ->create();
+
     $twoFactorService = App::make(TwoFactorService::class);
 
     attemptTimes(4, fn (): bool => $twoFactorService->verifyCodeOrRecoveryCode($user, '000000'));
@@ -249,6 +264,7 @@ test('a wrong code at the two-factor challenge counts once', function () {
 test('password guesses from many addresses are limited per account', function () {
     $user = User::factory()
         ->create();
+
     $signInService = App::make(SignInService::class);
 
     Config::set('haztakki-auth.throttle.limiters.sign_in_account.max_attempts', 3);
@@ -267,6 +283,7 @@ test('asking for sign-in codes does not use up new device codes', function () {
 
     $user = User::factory()
         ->create();
+
     $oneTimeCodeService = App::make(OneTimeCodeService::class);
 
     $oneTimeCodeService->sendEmailSignInCode($user->email);
@@ -278,6 +295,7 @@ test('asking for sign-in codes does not use up new device codes', function () {
 test('a locked account refuses even the right password, pointing to other ways in', function () {
     $user = User::factory()
         ->create();
+
     $signInService = App::make(SignInService::class);
 
     Config::set('haztakki-auth.throttle.limiters.sign_in_account.max_attempts', 2);
@@ -293,6 +311,7 @@ test('a locked account refuses even the right password, pointing to other ways i
 test('right passwords do not count towards locking the account', function () {
     $user = User::factory()
         ->create();
+
     $signInService = App::make(SignInService::class);
 
     Config::set('haztakki-auth.throttle.limiters.sign_in_account.max_attempts', 2);
@@ -331,8 +350,10 @@ test('the daily limit on new device codes is shown, not swallowed', function () 
     ->throws(ValidationException::class, 'Too many attempts.');
 
 test('an IPv4 address written as IPv6 counts as itself', function () {
-    expect(RequestDetails::throttleAddress('::ffff:1.2.3.4'))->toBe('1.2.3.4')
-        ->and(RequestDetails::throttleAddress('2001:db8:1:2:3:4:5:6'))->toBe('2001:db8:1:2::/64');
+    expect(RequestDetails::throttleAddress('::ffff:1.2.3.4'))
+        ->toBe('1.2.3.4')
+        ->and(RequestDetails::throttleAddress('2001:db8:1:2:3:4:5:6'))
+        ->toBe('2001:db8:1:2::/64');
 });
 
 test('invisible characters in the address share its sign-in limit', function () {
@@ -393,6 +414,7 @@ test('two-factor guesses from many addresses are limited per account', function 
     $user = User::factory()
         ->withTwoFactor('TESTSECRET234567')
         ->create();
+
     $twoFactorService = App::make(TwoFactorService::class);
 
     foreach (['203.0.113.1', '203.0.113.2', '203.0.113.3'] as $ip) {

@@ -8,9 +8,9 @@ use Haztakki\Auth\Enums\SignOutReason;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Services\AccountSecurityService;
 use Haztakki\Auth\Services\DeviceSessionService;
+use Haztakki\Auth\Support\CurrentDevice;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\App;
-use Illuminate\Support\Facades\Session;
 
 trait ManagesDevices
 {
@@ -24,7 +24,7 @@ trait ManagesDevices
 
     public function currentDevice(): ?DeviceSession
     {
-        return App::make(DeviceSessionService::class)->current($this, Session::getId());
+        return CurrentDevice::for($this);
     }
 
     public function signOutDevice(DeviceSession|string $device, ?string $note = null): bool
@@ -34,6 +34,6 @@ trait ManagesDevices
 
     public function signOutOtherDevices(): void
     {
-        App::make(AccountSecurityService::class)->signOutOtherDevices($this, Session::getId(), SignOutReason::SignedOut);
+        App::make(AccountSecurityService::class)->signOutOtherDevices($this, CurrentDevice::for($this), SignOutReason::SignedOut);
     }
 }

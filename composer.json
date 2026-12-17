@@ -2,7 +2,7 @@
     "$schema": "https://getcomposer.org/schema.json",
     "name": "haztakki-yritys/auth",
     "type": "library",
-    "description": "A frontend-agnostic authentication backend for Laravel.",
+    "description": "An authentication back end for Laravel that works with any front end.",
     "keywords": [
         "laravel",
         "auth",
@@ -27,6 +27,7 @@
     "require": {
         "php": "^8.5",
         "ext-intl": "*",
+        "ext-openssl": "*",
         "bacon/bacon-qr-code": "^3.1",
         "laravel/framework": "^13.32",
         "laravel/passkeys": "^0.2.1",

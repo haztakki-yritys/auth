@@ -36,12 +36,14 @@ return [
     | Features
     |--------------------------------------------------------------------------
     |
-    | Email and password sign-in, registration, password resets and email
+    | Email and password sign-in, registration, password resets, and email
     | changes are always on. A feature that's switched off registers
     | nothing, and its actions throw an exception. Its tables and
     | columns are still migrated, so it can be switched back on.
-    | The last four change how signing in works, or give admins
-    | more power, so they're off by default.
+    | The last four change how signing in works, or give more
+    | power to administrators, so they're off by default.
+    | "api_tokens" lets applications sign in with a
+    | token, and needs "device_sessions".
     |
     */
 
@@ -56,6 +58,7 @@ return [
         'email_sign_in' => true,
         'invitations' => true,
         'account_deletion' => true,
+        'api_tokens' => true,
         'two_factor_reset' => false,
         'trusted_devices' => false,
         'new_device_verification' => false,
@@ -68,7 +71,7 @@ return [
     |--------------------------------------------------------------------------
     |
     | The user model must extend Haztakki\Auth\Models\User. When it is null, the
-    | model of the "users" auth provider is used. Every other model can be
+    | model of the "users" authentication provider is used. Every other model can be
     | swapped for a subclass, and each table can be given another name.
     |
     */
@@ -110,11 +113,11 @@ return [
     | Identifier
     |--------------------------------------------------------------------------
     |
-    | How users, signed-in devices and passkeys are named outside the app, in
-    | links, routes and broadcast channels. Use KeyIdentifier,
-    | UuidIdentifier, SqidIdentifier, or your own class that
-    | implements Identifier. Inside the app, the numeric
-    | key is always used.
+    | How users, signed-in devices, and passkeys are named outside the
+    | application, in links, routes, and broadcast channels. Use
+    | KeyIdentifier, UuidIdentifier, SqidIdentifier, or your own
+    | class that implements Identifier. Inside the application,
+    | the numeric key is always used.
     |
     */
 
@@ -188,7 +191,7 @@ return [
     | delay in "retry_delays_in_seconds" in turn between tries, the last
     | one again if there are fewer. Laravel's verify and reset emails
     | are restyled to match unless switched off. Times in emails are
-    | shown in "timezone", or the app's when it's null.
+    | shown in "timezone", or the application's when it's null.
     |
     */
 
@@ -261,6 +264,7 @@ return [
     'sign_in' => [
         'timebox_in_microseconds' => 200_000,
         'challenge_expiry_in_minutes' => 10,
+        'challenge_max_attempts' => 5,
         'cache_prefix' => 'sign-in',
     ],
 
@@ -294,7 +298,7 @@ return [
     | Security log
     |--------------------------------------------------------------------------
     |
-    | Every sign-in, failed attempt and security change is recorded for the
+    | Every sign-in, failed attempt, and security change is recorded for the
     | person to look back on, and kept for "retention_in_days" before
     | "haztakki:auth:prune" removes them.
     |
@@ -311,7 +315,7 @@ return [
     |
     | How long an invitation link lasts, how long a person who asked to delete
     | their account has to change their mind before "haztakki:auth:delete-accounts"
-    | deletes it, and how long someone who lost their two-factor app
+    | deletes it, and how long someone who lost their two-factor application
     | waits before turning it off by email, then has to finish.
     |
     */
@@ -424,6 +428,10 @@ return [
                 'max_attempts' => 5,
                 'decay_in_seconds' => 60 * 60,
             ],
+            'tokens' => [
+                'max_attempts' => 30,
+                'decay_in_seconds' => 60,
+            ],
         ],
     ],
 
@@ -433,9 +441,9 @@ return [
     |--------------------------------------------------------------------------
     |
     | The issuer is the name shown in authenticator apps. When it is null, the
-    | app name is used. Used codes are kept in the cache under "cache_prefix"
-    | so none can be used twice. "recovery_code_count" codes are made,
-    | each "recovery_code_length" characters long.
+    | application name is used. Used codes are kept in the cache under
+    | "cache_prefix" so none can be used twice. "recovery_code_count" codes
+    | are made, each "recovery_code_length" characters long.
     |
     */
 
@@ -484,7 +492,7 @@ return [
     | digits, allow "max_attempts" guesses, and can be sent again after the
     | resend wait. SMS messages are queued and go through the transport,
     | 46elks unless you bind your own. They come from "sender", or the
-    | app name when it's null.
+    | application name when it's null.
     |
     */
 
@@ -539,6 +547,36 @@ return [
         'enabled' => true,
         'channel' => 'users',
         'event' => 'sessions.signed-out',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Application tokens
+    |--------------------------------------------------------------------------
+    |
+    | Applications sign in for a token, kept as a row in the devices list. Only
+    | an HMAC of each token is stored, keyed by "key": 32 random bytes in
+    | base64, made by "haztakki:auth:token-key", never the APP_KEY.
+    | When rotating, put the old key in "previous_keys" until no
+    | token uses it. "dpop" is "required", "optional", or "off":
+    | whether new tokens must be bound to the application's
+    | key. A bound token always needs its proof, whatever
+    | it is. A token unused for "idle_expiry_in_days" ends.
+    |
+    */
+
+    'tokens' => [
+        'key' => env('HAZTAKKI_AUTH_TOKEN_KEY'),
+        'previous_keys' => env('HAZTAKKI_AUTH_PREVIOUS_TOKEN_KEYS'),
+        'prefix' => 'hzt',
+        'abilities' => ['*'],
+        'idle_expiry_in_days' => 90,
+        'max_lifetime_in_days' => null,
+        'require_https' => true,
+        'dpop' => 'required',
+        'dpop_proof_lifetime_in_seconds' => 300,
+        'dpop_nonce_lifetime_in_seconds' => 300,
+        'cache_prefix' => 'device-tokens',
     ],
 
     /*

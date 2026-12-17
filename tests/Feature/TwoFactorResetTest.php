@@ -47,7 +47,12 @@ test('two-factor can be turned off from an emailed link after the wait', functio
 
     $availableAt = $twoFactorResetService->request();
 
-    expect($availableAt->toDateTimeString())->toBe(Date::now()->addHours(72)->toDateTimeString());
+    expect($availableAt->toDateTimeString())->toBe(
+        Date::now()
+            ->addHours(72)
+            ->toDateTimeString(),
+    );
+
     Notification::assertSentTo($this->user, TwoFactorResetRequested::class);
 
     Date::setTestNow(Date::now()->addHours(73));
@@ -56,6 +61,7 @@ test('two-factor can be turned off from an emailed link after the wait', functio
     $twoFactorResetService->sendCompletionLink();
 
     $url = null;
+
     Notification::assertSentTo($this->user, TwoFactorResetReady::class, function (TwoFactorResetReady $notification) use (&$url): bool {
         $url = $notification->completeUrl;
 
@@ -66,9 +72,12 @@ test('two-factor can be turned off from an emailed link after the wait', functio
 
     $this->post($url)->assertRedirect('/login?two_factor_reset_completed=1');
 
-    expect(Auth::check())->toBeFalse()
-        ->and($this->user->fresh()?->hasTwoFactorEnabled())->toBeFalse()
-        ->and($this->user->fresh()?->two_factor_reset_requested_at)->toBeNull();
+    expect(Auth::check())
+        ->toBeFalse()
+        ->and($this->user->fresh()?->hasTwoFactorEnabled())
+        ->toBeFalse()
+        ->and($this->user->fresh()?->two_factor_reset_requested_at)
+        ->toBeNull();
 
     $this->assertSecurityLogged($this->user, 'two_factor_reset_completed');
 });
@@ -143,7 +152,7 @@ test('a tampered completion link is refused', function () {
     Date::setTestNow(Date::now()->addHours(73));
     $url = App::make(TwoFactorResetService::class)->completeUrl($this->user->fresh());
 
-    $this->post($url . 'x')->assertForbidden();
+    $this->post($url.'x')->assertForbidden();
 
     expect($this->user->fresh()?->hasTwoFactorEnabled())->toBeTrue();
 });
@@ -262,7 +271,9 @@ test('the link is refused while a password reset by email blocks two-factor rese
     Date::setTestNow(Date::now()->addHours(73));
     $url = App::make(TwoFactorResetService::class)->completeUrl($this->user->fresh());
 
-    $this->user->fresh()?->forceFill(['password_reset_at' => Date::now()])->save();
+    $this->user->fresh()
+        ?->forceFill(['password_reset_at' => Date::now()])
+        ->save();
 
     $this->post($url)->assertRedirect('/login?two_factor_reset_complete_failed=1');
 
@@ -313,13 +324,13 @@ test('a password reset by email blocks a two-factor reset until a second factor 
 });
 
 test('two-factor reset is off by default', function () {
-    expect(require dirname(__DIR__, 2) . '/config/haztakki-auth.php')->features->two_factor_reset->toBeFalse();
+    expect(require dirname(__DIR__, 2).'/config/haztakki-auth.php')->features->two_factor_reset->toBeFalse();
 });
 
 test('canRequest says whether a reset can be asked for', function () {
     expect(App::make(TwoFactorResetService::class)->canRequest())->toBeTrue();
 
-    $this->user->forceFill(['password_reset_at' => now()])->save();
+    $this->user->forceFill(['password_reset_at' => Date::now()])->save();
 
     expect(App::make(TwoFactorResetService::class)->canRequest())->toBeFalse();
 });

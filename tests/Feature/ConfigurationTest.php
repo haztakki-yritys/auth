@@ -52,11 +52,13 @@ test('security emails use the configured views and route names', function () {
 
     $message = (new UnbrandedMailMessage)->resetPasswordAction();
 
-    expect($message->view)->toBe([
-        'html' => 'custom.html',
-        'text' => 'haztakki-auth::mail.notification-text',
-    ])
-        ->and($message->actionUrl)->toBe(Config::string('app.url') . '/account/security');
+    expect($message->view)
+        ->toBe([
+            'html' => 'custom.html',
+            'text' => 'haztakki-auth::mail.notification-text',
+        ])
+        ->and($message->actionUrl)
+        ->toBe(Config::string('app.url').'/account/security');
 });
 
 test('a user model that does not extend the package one is refused', function () {
@@ -75,12 +77,18 @@ test('the app boots before its user model extends the package one', function () 
 });
 
 test('users only get a uuid when the app identifies them by uuid', function () {
-    expect(User::factory()->create()->getAttribute('uuid'))->toBeNull();
+    expect(
+        User::factory()
+            ->create()
+            ->getAttribute('uuid'),
+    )->toBeNull();
 
     useIdentifier('uuid');
 
-    expect(Str::isUuid(User::factory()->create()->uuid, 7))->toBeTrue()
-        ->and(Str::isUuid(DeviceSession::factory()->create()->uuid, 7))->toBeTrue();
+    expect(Str::isUuid(User::factory()->create()->uuid, 7))
+        ->toBeTrue()
+        ->and(Str::isUuid(DeviceSession::factory()->create()->uuid, 7))
+        ->toBeTrue();
 });
 
 test('a model extended under another name still finds itself by sqid', function () {
@@ -103,9 +111,12 @@ test('the identifier can be the application\'s own class', function () {
     $user = User::factory()
         ->create();
 
-    expect($user->identifier())->toBe($user->email)
-        ->and(User::findByIdentifier($user->email)?->is($user))->toBeTrue()
-        ->and(User::findByIdentifier('nobody@example.com'))->toBeNull();
+    expect($user->identifier())
+        ->toBe($user->email)
+        ->and(User::findByIdentifier($user->email)?->is($user))
+        ->toBeTrue()
+        ->and(User::findByIdentifier('nobody@example.com'))
+        ->toBeNull();
 });
 
 test('a sqid is left out of a model\'s array unless the app adds it', function () {
@@ -175,14 +186,14 @@ test('a home class can send each person somewhere of their own', function () {
 
     $this->actingAs($user);
 
-    expect(App::make(SignInRedirectService::class)->home())->toBe('https://example.test/people/' . $user->identifier());
+    expect(App::make(SignInRedirectService::class)->home())->toBe('https://example.test/people/'.$user->identifier());
 });
 
 class PersonalHome implements RedirectAfterSignIn
 {
     public function url(BaseUser $user): string
     {
-        return 'https://example.test/people/' . $user->identifier();
+        return 'https://example.test/people/'.$user->identifier();
     }
 }
 
@@ -192,10 +203,14 @@ test('a user is found by the configured identifier and nothing else', function (
     $user = User::factory()
         ->create();
 
-    expect(User::findByIdentifier($user->identifier())?->is($user))->toBeTrue()
-        ->and(User::findByIdentifier((string) $user->getAttribute($other)))->toBeNull()
-        ->and(User::findByIdentifier('nonsense'))->toBeNull()
-        ->and(User::findByIdentifier(['not', 'a', 'value']))->toBeNull();
+    expect(User::findByIdentifier($user->identifier())?->is($user))
+        ->toBeTrue()
+        ->and(User::findByIdentifier((string) $user->getAttribute($other)))
+        ->toBeNull()
+        ->and(User::findByIdentifier('nonsense'))
+        ->toBeNull()
+        ->and(User::findByIdentifier(['not', 'a', 'value']))
+        ->toBeNull();
 })
     ->with([
         'id' => ['id', 'uuid'],
@@ -220,8 +235,10 @@ test('an application user model with its own hidden and casts keeps the package 
 
     expect($user->toArray())
         ->not->toHaveKeys(['name', 'two_factor_secret', 'password'])
-        ->and($user->two_factor_confirmed_at)->toBeInstanceOf(CarbonInterface::class)
-        ->and($user->pending_phone_removal)->toBeFalse();
+        ->and($user->two_factor_confirmed_at)
+        ->toBeInstanceOf(CarbonInterface::class)
+        ->and($user->pending_phone_removal)
+        ->toBeFalse();
 });
 
 #[Hidden(['name'])]
@@ -264,13 +281,20 @@ test('a remembered device stores its end in the app\'s time zone', function () {
     date_default_timezone_set('Europe/Helsinki');
 
     try {
-        $until = Date::now()->addDay()->getTimestamp();
+        $until = Date::now()
+            ->addDay()
+            ->getTimestamp();
+
         Session::put('haztakki-auth.remember', ['choice' => 'day', 'until' => $until]);
 
         $user = User::factory()->create();
         App::make(DeviceSessionService::class)->touch($user, Session::getId(), '127.0.0.1', null);
 
-        expect($user->deviceSessions()->sole()->remembered_until?->getTimestamp())->toBe($until);
+        expect(
+            $user->deviceSessions()
+                ->sole()
+                ->remembered_until?->getTimestamp(),
+        )->toBe($until);
     } finally {
         date_default_timezone_set('UTC');
     }
@@ -287,8 +311,10 @@ test('a sqid uses the model\'s own prefix when it has one', function () {
             'password' => 'password',
         ]);
 
-    expect($account->identifier())->toStartWith('acct')
-        ->and(PrefixedAccount::findByIdentifier($account->identifier())?->is($account))->toBeTrue();
+    expect($account->identifier())
+        ->toStartWith('acct')
+        ->and(PrefixedAccount::findByIdentifier($account->identifier())?->is($account))
+        ->toBeTrue();
 });
 
 class PrefixedAccount extends User

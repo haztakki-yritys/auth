@@ -6,10 +6,16 @@ namespace Haztakki\Auth;
 
 use Haztakki\Auth\Console\DeleteAccountsCommand;
 use Haztakki\Auth\Console\PruneCommand;
+use Haztakki\Auth\Console\RevokeTokensCommand;
+use Haztakki\Auth\Console\TokenKeyCommand;
+use Haztakki\Auth\Console\TokenKeyStatusCommand;
+use Haztakki\Auth\Contracts\ChallengeStore;
 use Haztakki\Auth\Contracts\RedirectAfterSignIn;
 use Haztakki\Auth\Contracts\SmsTransport;
+use Haztakki\Auth\Enums\DpopMode;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Events\SecurityActivity;
+use Haztakki\Auth\Guards\TokenGuard;
 use Haztakki\Auth\Http\Middleware\RequireSecondFactor;
 use Haztakki\Auth\Listeners\HandleSignIn;
 use Haztakki\Auth\Listeners\HandleSignOut;
@@ -18,8 +24,15 @@ use Haztakki\Auth\Listeners\NotifyPasskeyChanged;
 use Haztakki\Auth\Listeners\RevokeInvitation;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Services\AuthEmailService;
+use Haztakki\Auth\Services\TokenAuthenticator;
 use Haztakki\Auth\Support\AppGuard;
+use Haztakki\Auth\Support\CacheChallengeStore;
+use Haztakki\Auth\Support\Dpop;
 use Haztakki\Auth\Support\RedirectToRoute;
+use Haztakki\Auth\Support\TokenFailure;
+use Haztakki\Auth\Support\TokenGuards;
+use Haztakki\Auth\Support\TokenKeys;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\Events\CurrentDeviceLogout;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
@@ -28,11 +41,20 @@ use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Foundation\Exceptions\Handler;
+use Illuminate\Foundation\Http\Events\RequestHandled;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Passkeys\Contracts\PasskeyConfirmationResponse as PasskeyConfirmationResponseContract;
 use Laravel\Passkeys\Contracts\PasskeyLoginResponse;
@@ -40,6 +62,8 @@ use Laravel\Passkeys\Contracts\PasskeyUser;
 use Laravel\Passkeys\Events\PasskeyDeleted;
 use Laravel\Passkeys\Events\PasskeyRegistered;
 use Laravel\Passkeys\Passkeys;
+use LogicException;
+use Throwable;
 
 class AuthServiceProvider extends ServiceProvider
 {
@@ -48,6 +72,7 @@ class AuthServiceProvider extends ServiceProvider
         $this->mergeConfig();
 
         $this->app->bind(RedirectAfterSignIn::class, $this->home(...));
+        $this->app->bind(ChallengeStore::class, CacheChallengeStore::class);
         $this->app->bind(SmsTransport::class, fn (): SmsTransport => App::make(AuthConfig::subclass('sms.transport', SmsTransport::class)));
 
         $this->app->singleton(AppGuard::class, fn (): AppGuard => new AppGuard(Config::string('auth.defaults.guard')));
@@ -64,6 +89,7 @@ class AuthServiceProvider extends ServiceProvider
         $this->configurePasskeys();
         $this->configureSignInListeners();
         $this->configureSecurityLog();
+        $this->configureTokens();
 
         $this->app->booted(fn (): AppGuard => $this->app->make(AppGuard::class));
     }
@@ -90,7 +116,7 @@ class AuthServiceProvider extends ServiceProvider
     protected function mergeSettings(array $defaults, array $settings, string $path = ''): array
     {
         foreach ($settings as $key => $value) {
-            $keyPath = ltrim($path . '.' . $key, '.');
+            $keyPath = ltrim($path.'.'.$key, '.');
 
             $defaults[$key] = is_array($value) && is_array($defaults[$key] ?? null) && ! array_is_list($value) && ! in_array($keyPath, ['remember.choices_in_minutes', 'morph_map'], true)
                 ? $this->mergeSettings($defaults[$key], $value, $keyPath)
@@ -109,6 +135,9 @@ class AuthServiceProvider extends ServiceProvider
         $this->commands([
             DeleteAccountsCommand::class,
             PruneCommand::class,
+            RevokeTokensCommand::class,
+            TokenKeyCommand::class,
+            TokenKeyStatusCommand::class,
         ]);
 
         $this->publishes([
@@ -226,6 +255,74 @@ class AuthServiceProvider extends ServiceProvider
         Event::listen([SecurityActivity::class, Failed::class, PasswordReset::class, Verified::class, PasskeyRegistered::class, PasskeyDeleted::class], LogSecurityActivity::class);
     }
 
+    protected function configureTokens(): void
+    {
+        // The driver is always there, so a token guard left in config/auth.php finds no user rather than throwing.
+        Auth::extend(TokenGuard::DRIVER, function (Application $app, string $name, array $config): TokenGuard {
+            $provider = Auth::createUserProvider(is_string($config['provider'] ?? null) ? $config['provider'] : null)
+                ?? throw new LogicException(sprintf('The [%s] guard needs a user provider.', $name));
+
+            $guard = new TokenGuard($name, $provider, $app->make('request'), $app->make(TokenAuthenticator::class));
+
+            $app->refresh('request', $guard, 'setRequest');
+
+            return $guard;
+        });
+
+        if (! Feature::ApiTokens->isEnabled()) {
+            return;
+        }
+
+        $this->callAfterResolving(ExceptionHandler::class, function (ExceptionHandler $handler): void {
+            if ($handler instanceof Handler) {
+                $handler->renderable(fn (AuthenticationException $exception, Request $request): ?JsonResponse => $this->tokenFailureResponse($exception, $request));
+            }
+        });
+
+        Event::listen(RequestHandled::class, function (RequestHandled $event): void {
+            // Hand every application that signs with DPoP the nonce to use next, so it rarely needs a retry.
+            if (Dpop::hasProof($event->request) && TokenKeys::isConfigured()) {
+                $event->response->headers->set('DPoP-Nonce', Dpop::nonce());
+            }
+        });
+
+        $this->warnAboutBearerTokens();
+    }
+
+    protected function warnAboutBearerTokens(): void
+    {
+        if (DpopMode::configured() === DpopMode::Required || $this->app->environment(['local', 'testing']) || ! TokenKeys::isConfigured()) {
+            return;
+        }
+
+        // Once a day rather than on every request. A cache that can't be reached yet, such as while an image is built, mustn't stop the application booting.
+        try {
+            if (Cache::add('haztakki-auth.tokens.dpop-warning', true, 86400)) {
+                Log::warning('[haztakki-auth.tokens.dpop] is not "required", so new application tokens may be bearer tokens that work for whoever holds a copy.');
+            }
+        } catch (Throwable) {
+            return;
+        }
+    }
+
+    protected function tokenFailureResponse(AuthenticationException $exception, Request $request): ?JsonResponse
+    {
+        $guards = $exception->guards() === [] ? [Auth::getDefaultDriver()] : array_values($exception->guards());
+
+        // A token tried on a route for browsers only leaves the browser's answer alone.
+        if (array_intersect($guards, TokenGuards::names()) === []) {
+            return null;
+        }
+
+        $failure = TokenFailure::for($request);
+
+        if ($failure === null && TokenGuards::onlyTokens($guards)) {
+            $failure = TokenFailure::unauthenticated();
+        }
+
+        return $failure?->toResponse();
+    }
+
     protected function verificationUrl(User $notifiable): string
     {
         return App::make(AuthEmailService::class)->verificationUrl($notifiable);
@@ -243,6 +340,6 @@ class AuthServiceProvider extends ServiceProvider
 
     protected function packagePath(string $path): string
     {
-        return dirname(__DIR__) . '/' . $path;
+        return dirname(__DIR__).'/'.$path;
     }
 }

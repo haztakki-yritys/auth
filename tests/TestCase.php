@@ -35,14 +35,21 @@ abstract class TestCase extends BaseTestCase
     {
         $app->make(Repository::class)->set([
             'auth.providers.users.model' => User::class,
+            'auth.guards.token' => [
+                'driver' => 'haztakki-token',
+                'provider' => 'users',
+            ],
+            // As on every real database, so rows the database removes with their user are tested too.
+            'database.connections.testing.foreign_key_constraints' => true,
             'app.url' => 'https://example.test',
+            'haztakki-auth.tokens.key' => 'base64:'.base64_encode(str_repeat("\x07", 32)),
         ]);
     }
 
     protected function defineDatabaseMigrations(): void
     {
-        $this->loadMigrationsFrom(__DIR__ . '/Fixtures/database');
-        $this->loadMigrationsFrom(dirname(__DIR__) . '/database/migrations');
+        $this->loadMigrationsFrom(__DIR__.'/Fixtures/database');
+        $this->loadMigrationsFrom(dirname(__DIR__).'/database/migrations');
     }
 
     protected function defineRoutes($router): void

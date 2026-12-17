@@ -37,14 +37,19 @@ test('a user turns two-factor on and off', function () {
     $this->confirmIdentity($user, ConfirmationMethod::Password);
     $user->enableTwoFactor();
 
-    expect($user->hasTwoFactorEnabled())->toBeFalse()
-        ->and($user->twoFactorQrCodeSvg())->toContain('<svg')
-        ->and($user->twoFactorRecoveryCodes())->toBe([]);
+    expect($user->hasTwoFactorEnabled())
+        ->toBeFalse()
+        ->and($user->twoFactorQrCodeSvg())
+        ->toContain('<svg')
+        ->and($user->twoFactorRecoveryCodes())
+        ->toBe([]);
 
     $user->confirmTwoFactor((new Google2FA)->getCurrentOtp((string) $user->twoFactorSecret()));
 
-    expect($user->hasTwoFactorEnabled())->toBeTrue()
-        ->and($user->verifyTwoFactorRecoveryCode($user->twoFactorRecoveryCodes()[0]))->toBeTrue();
+    expect($user->hasTwoFactorEnabled())
+        ->toBeTrue()
+        ->and($user->verifyTwoFactorRecoveryCode($user->twoFactorRecoveryCodes()[0]))
+        ->toBeTrue();
 
     $this->confirmIdentity($user);
     $user->disableTwoFactor();
@@ -56,8 +61,10 @@ test('a user turns two-factor on and off', function () {
 
 test('a user updates their profile and confirms a new phone number', function () {
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
+
     $user = User::factory()
         ->create();
+
     $this->confirmIdentity($user, ConfirmationMethod::Password);
 
     $user->updateProfile([
@@ -76,14 +83,17 @@ test('a user updates their profile and confirms a new phone number', function ()
 test('a user signs out their other devices but never this one', function () {
     $user = User::factory()
         ->create();
+
     $current = DeviceSession::factory()
         ->for($user)
         ->create([
             'session_id' => Session::getId(),
         ]);
+
     $lost = DeviceSession::factory()
         ->for($user)
         ->create();
+
     $other = DeviceSession::factory()
         ->for($user)
         ->create();

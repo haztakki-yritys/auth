@@ -6,11 +6,12 @@
 - [Other events](#other-events)
     - [`AccountDeleting` and `AccountDeleted`](#accountdeleting-and-accountdeleted)
     - [`DeviceSessionEnded`](#devicesessionended)
+    - [`TokenAddressBlocked`](#tokenaddressblocked)
     - [`SignOutBroadcast`](#signoutbroadcast)
 
 ## Introduction
 
-Auth fires Laravel's own events where they exist, which are `Registered`, `Verified`, `PasswordReset`, `Login`, `Logout`, `CurrentDeviceLogout` and `Failed`. laravel/passkeys fires `PasskeyRegistered` and `PasskeyDeleted`. Auth's own events, for everything else, are in `Haztakki\Auth\Events`.
+Auth fires Laravel's own events where they exist, which are `Registered`, `Verified`, `PasswordReset`, `Login`, `Logout`, `CurrentDeviceLogout`, and `Failed`. laravel/passkeys fires `PasskeyRegistered` and `PasskeyDeleted`. Auth's own events, for everything else, are in `Haztakki\Auth\Events`.
 
 ## Listening for every security event
 
@@ -53,7 +54,7 @@ Some things the log records come from Laravel's or laravel/passkeys' own events 
 | `PasswordChanged` | The person changed their password while signed in | |
 | `EmailChanged` | A new email address was confirmed | `oldEmail`, `newEmail` |
 | `AccountReclaimed` | The old address [reclaimed the account](profile.md#reclaiming-an-account) | `email`, `removed` |
-| `PhoneChanged` | A phone number was added, replaced or removed | `change` |
+| `PhoneChanged` | A phone number was added, replaced, or removed | `change` |
 | `TwoFactorEnabled` | Two-factor authentication was turned on | |
 | `TwoFactorDisabled` | Two-factor authentication was turned off | |
 | `TwoFactorRecoveryCodesRegenerated` | New recovery codes replaced the old ones | |
@@ -64,6 +65,9 @@ Some things the log records come from Laravel's or laravel/passkeys' own events 
 | `TwoFactorResetCompleted` | A two-factor reset turned two-factor off | |
 | `DeviceTrusted` | The person chose to [skip codes on this device](two-factor-authentication.md#trusted-devices) | `days` |
 | `DevicesSignedOutRemotely` | Devices were [signed out](devices.md#signing-devices-out) from elsewhere | `devices`, `reason` |
+| `DeviceTokenIssued` | An [application](api-clients.md) signed in and got a token | `device`, a `DeviceSession` |
+| `DeviceTokenRevoked` | An application signed out, or its tokens were revoked with `haztakki:auth:revoke-tokens` | `device`, `reason` |
+| `DeviceTokenProofFailed` | A token bound to a DPoP key came without a good proof from that key. That can mean someone has a copy of the token but not the key, or the application's clock is wrong. Fired at most once an hour per token | `device`, `reason` |
 | `SignedInFromNewDevice` | A sign-in came from a new device or country | `reason` |
 | `IdentityConfirmed` | The person [confirmed who they are](confirming-identity.md) | `method`, a `ConfirmationMethod` |
 | `UserInvited` | Someone was [invited](invitations.md) | `invitedBy`, `via`, an `InvitationMethod` |
@@ -76,6 +80,8 @@ Some things the log records come from Laravel's or laravel/passkeys' own events 
 Each has a `user` property with the person whose account it was.
 
 `SignedInFromNewDevice` is fired with `sign_in_alerts` or `new_device_verification` on, whether or not the alert email goes out. `recognised_devices.alert_on_new_device` and `alert_on_new_country` switch each reason off.
+
+`DeviceTokenIssued` and `SignedInFromNewDevice` are dispatched once the sign-in is saved. Inside a database transaction, they wait for it to commit, and a sign-in that fails part-way fires neither. The alert email waits in the same way.
 
 ## Other events
 
@@ -105,6 +111,10 @@ class ForgetDeviceSessionData
 
 `$event->reason` is a `DeviceSessionEndReason`. It's `SignedOut` when the device signed itself out, `SignedOutRemotely` when it was signed out from elsewhere, `Expired` when it outlived the session lifetime, such as in [`haztakki:auth:prune`](commands.md#haztakkiauthprune), or `AccountDeleted` when its account was deleted.
 
+### `TokenAddressBlocked`
+
+Fired once when one address has sent too many bad [application tokens](api-clients.md) or DPoP proofs, and its bad ones start being refused with `429`. It names no account, as a bad token belongs to none. `$event->address` is the address, or an IPv6 address's /64, and `$event->seconds` is how long the block lasts. Auth also writes a warning to your application's log. Listen for it to alert someone or to block the address further up, such as at your firewall.
+
 ### `SignOutBroadcast`
 
-Broadcast to the person's open pages when devices are signed out, so they can reload. See [Broadcasting sign-outs](devices.md#broadcasting-sign-outs). In your app, listen for `DevicesSignedOutRemotely` instead.
+Broadcast to the person's open pages when devices are signed out, so they can reload. See [Broadcasting sign-outs](devices.md#broadcasting-sign-outs). In your application, listen for `DevicesSignedOutRemotely` instead.

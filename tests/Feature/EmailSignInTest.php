@@ -29,8 +29,10 @@ test('an emailed code signs its owner in', function () {
 
     $result = $signInService->attemptEmailCode($user->email, $this->emailedCode($user), 'week', Request::instance());
 
-    expect($result)->toBe(SignInResult::SignedIn)
-        ->and(Auth::id())->toBe($user->getKey());
+    expect($result)
+        ->toBe(SignInResult::SignedIn)
+        ->and(Auth::id())
+        ->toBe($user->getKey());
 });
 
 test('no code is sent to an address nobody has verified', function () {

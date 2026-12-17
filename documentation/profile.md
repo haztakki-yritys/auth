@@ -66,7 +66,7 @@ When an email change is applied, the old address gets a link that lasts seven da
 
 The redirect may also carry one of two flags. `&two_factor_kept=1` means two-factor was kept, so show the new recovery codes once they sign in, and tell them to contact you if they didn't set two-factor up. `&two_factor_removed=1` means two-factor was removed, so ask them to set it up again. See [Messages after a redirect](routes.md#messages-after-a-redirect).
 
-`reclaimAccount()` returns a `ReclaimResult`, which is `Reclaimed`, `ReclaimedTwoFactorKept`, `ReclaimedTwoFactorRemoved`, `AlreadyReclaimed` or `Failed`. `reclaimed()` is `true` for the first three. The `AccountReclaimed` event lists what it `removed`, from `phone`, `passkeys` and `two_factor`, or `recovery_codes` when they were replaced.
+`reclaimAccount()` returns a `ReclaimResult`, which is `Reclaimed`, `ReclaimedTwoFactorKept`, `ReclaimedTwoFactorRemoved`, `AlreadyReclaimed`, or `Failed`. `reclaimed()` is `true` for the first three. The `AccountReclaimed` event lists what it `removed`, from `phone`, `passkeys`, and `two_factor`, or `recovery_codes` when they were replaced.
 
 The link works until it expires, even after later email changes or a password change. Reclaiming cancels the links sent for those later addresses. Each address an account moves away from is held for the account until its link expires, so nobody else can register with it or change to it.
 
@@ -104,4 +104,4 @@ $user->resendEmailVerification();
 
 The link lasts `email_verification.expiry_in_minutes`, and opens your `verification.verify` [route](routes.md). Put the `RedirectIfEmailVerified` middleware on your "verify your email" page to send people who are already verified to your home page.
 
-With the `email_verification` [feature](configuration.md#features) off, Auth sends no verification emails, and `resendEmailVerification()` throws a `FeatureDisabledException`. An address still becomes verified when its owner proves they have the mailbox by resetting their password, confirming an email change or accepting an emailed invitation. Until then, it gets no [emailed sign-in codes](signing-in.md#with-an-emailed-code) and no [reclaim link](#reclaiming-an-account), and its first password reset removes anything added to the account before it, such as a phone number or passkey.
+With the `email_verification` [feature](configuration.md#features) off, Auth sends no verification emails, and `resendEmailVerification()` throws a `FeatureDisabledException`. An address still becomes verified when its owner proves they have the mailbox by resetting their password, confirming an email change, or accepting an emailed invitation. Until then, it gets no [emailed sign-in codes](signing-in.md#with-an-emailed-code) and no [reclaim link](#reclaiming-an-account), and its first password reset removes anything added to the account before it, such as a phone number or passkey.

@@ -53,7 +53,7 @@ class FortySixElksTransport implements SmsTransport
 
     protected function required(string $key): string
     {
-        $value = AuthConfig::nullableString('sms.46elks.' . $key);
+        $value = AuthConfig::nullableString('sms.46elks.'.$key);
 
         if ($value === null) {
             throw new RuntimeException('46elks is not configured.');

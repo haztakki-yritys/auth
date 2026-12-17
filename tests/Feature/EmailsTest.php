@@ -18,6 +18,7 @@ use Haztakki\Auth\Tests\Fixtures\User;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
 
@@ -121,13 +122,15 @@ test('verification links use Auth\'s route even when Laravel\'s email is kept', 
     VerifyEmail::$createUrlCallback = null;
     VerifyEmail::$toMailCallback = null;
 
-    (fn () => $this->configureAuthEmails())->call(app()->getProvider(AuthServiceProvider::class));
+    (fn () => $this->configureAuthEmails())->call(App::getProvider(AuthServiceProvider::class));
 
     $user = User::factory()->create(['email_verified_at' => null]);
     $mail = (new VerifyEmail)->toMail($user);
 
-    expect($mail->actionUrl)->toContain('/email/verify/' . $user->identifier() . '/')
-        ->and(VerifyEmail::$toMailCallback)->toBeNull();
+    expect($mail->actionUrl)
+        ->toContain('/email/verify/'.$user->identifier().'/')
+        ->and(VerifyEmail::$toMailCallback)
+        ->toBeNull();
 });
 
 test('the reclaim email says one day, not one days', function () {
@@ -142,7 +145,7 @@ test('Laravel\'s own reset email is kept when restyling is off', function () {
     Config::set('haztakki-auth.mail.customise_reset_password', false);
     ResetPassword::$toMailCallback = null;
 
-    (fn () => $this->configureAuthEmails())->call(app()->getProvider(AuthServiceProvider::class));
+    (fn () => $this->configureAuthEmails())->call(App::getProvider(AuthServiceProvider::class));
 
     expect(ResetPassword::$toMailCallback)->toBeNull();
 });

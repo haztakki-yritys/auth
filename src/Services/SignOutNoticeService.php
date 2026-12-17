@@ -52,6 +52,48 @@ class SignOutNoticeService
     /**
      * @internal
      */
+    public function recordForToken(string $tokenHash, SignOutReason $reason, ?string $note = null, ?string $dpopJkt = null): void
+    {
+        Cache::put($this->tokenKey($tokenHash), [
+            'reason' => $reason->value,
+            'note' => $this->cleanNote($note),
+            'jkt' => $dpopJkt,
+        ], $this->tokenExpiresAt());
+    }
+
+    /**
+     * @internal
+     *
+     * @param  list<string>  $tokenHashes
+     * @return array{reason: SignOutReason, note: string|null}|null
+     */
+    public function forToken(array $tokenHashes, ?string $dpopJkt = null): ?array
+    {
+        foreach ($tokenHashes as $tokenHash) {
+            $stored = Cache::get($this->tokenKey($tokenHash));
+            $reason = is_array($stored) ? $this->storedReason($stored) : null;
+
+            // A bound token's notice is only for whoever also holds its key, not for someone with a copy of the token.
+            $boundTo = is_array($stored) ? ($stored['jkt'] ?? null) : null;
+
+            if (is_string($boundTo) && ($dpopJkt === null || ! hash_equals($boundTo, $dpopJkt))) {
+                return null;
+            }
+
+            if ($reason instanceof SignOutReason) {
+                return [
+                    'reason' => $reason,
+                    'note' => $this->cleanNote($stored['note'] ?? null),
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @internal
+     */
     public function storeNote(string $note): string
     {
         $token = Str::random(40);
@@ -72,7 +114,21 @@ class SignOutNoticeService
 
     protected function sessionKey(string $sessionId): string
     {
-        return $this->cachePrefix() . '.session.' . $sessionId;
+        return $this->cachePrefix().'.session.'.$sessionId;
+    }
+
+    protected function tokenKey(string $tokenHash): string
+    {
+        return $this->cachePrefix().'.token.'.$tokenHash;
+    }
+
+    // An application may not open for weeks, so a token's notice lasts as long as the token could have.
+    protected function tokenExpiresAt(): CarbonInterface
+    {
+        $minutes = AuthConfig::nullableInteger('sign_out_notices.expiry_in_minutes') ?? 0;
+        $tokenMinutes = (AuthConfig::nullableInteger('tokens.idle_expiry_in_days') ?? 90) * 60 * 24;
+
+        return Date::now()->addMinutes(max($minutes, $tokenMinutes));
     }
 
     protected function cleanNote(mixed $note): ?string
@@ -105,7 +161,7 @@ class SignOutNoticeService
 
     protected function noteKey(string $token): string
     {
-        return $this->cachePrefix() . '.note.' . $token;
+        return $this->cachePrefix().'.note.'.$token;
     }
 
     /**

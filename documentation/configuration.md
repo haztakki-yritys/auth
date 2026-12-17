@@ -9,17 +9,17 @@
 
 ## Introduction
 
-Auth's config lives in `config/haztakki-auth.php`. Publish it with:
+Auth's configuration lives in `config/haztakki-auth.php`. Publish it with:
 
 ```bash
 php artisan vendor:publish --tag=haztakki-auth-config
 ```
 
-Each option is commented in the file. This page covers the ones most apps change. Settings with a unit say so in their name, such as `expiry_in_minutes`.
+Each option is commented in the file. This page covers the ones most applications change. Settings with a unit say so in their name, such as `expiry_in_minutes`.
 
 ## Features
 
-Email and password sign-in, registration, password resets and email changes are always on. Everything else can be switched on or off:
+Email and password sign-in, registration, password resets, and email changes are always on. Everything else can be switched on or off:
 
 ```php
 'features' => [
@@ -27,6 +27,7 @@ Email and password sign-in, registration, password resets and email changes are 
     'two_factor' => true,
     'phone' => true,
     'device_sessions' => true,
+    'api_tokens' => true,
     'sign_in_alerts' => true,
     'security_log' => true,
     'email_verification' => true,
@@ -40,7 +41,7 @@ Email and password sign-in, registration, password resets and email changes are 
 ],
 ```
 
-`two_factor_reset`, `trusted_devices`, `new_device_verification` and `impersonation` change how signing in works for everyone, or give admins more power, so they're off until you switch them on.
+`two_factor_reset`, `trusted_devices`, `new_device_verification`, and `impersonation` change how signing in works for everyone, or give admins more power, so they're off until you switch them on.
 
 A switched-off feature registers no listeners or emails, and with `passkeys` off, laravel/passkeys registers no routes. Calling one of its actions, such as `trust()` or `sendEmailCode()`, throws a `Haztakki\Auth\Exceptions\FeatureDisabledException`.
 
@@ -86,7 +87,7 @@ Every other model can be swapped for a subclass, and every table can be renamed:
 
 ## Environment variables
 
-Only secrets and per-deployment values come from the environment. Set everything else in the config file.
+Only secrets and per-deployment values come from the environment. Set everything else in the configuration file.
 
 | Variable | What it is | Default |
 |---|---|---|
@@ -94,6 +95,8 @@ Only secrets and per-deployment values come from the environment. Set everything
 | `HAZTAKKI_AUTH_SMS_SENDER` | Who [SMS messages](sms.md) come from, as a name of up to 11 characters or a number you own. | `app.name` |
 | `HAZTAKKI_AUTH_SMS_46ELKS_API_USERNAME` | Your 46elks API username, for sending [SMS messages](sms.md). | None |
 | `HAZTAKKI_AUTH_SMS_46ELKS_API_PASSWORD` | Your 46elks API password. | None |
+| `HAZTAKKI_AUTH_TOKEN_KEY` | The key for [application tokens](api-clients.md#the-token-key), made with `haztakki:auth:token-key`. Required for applications to sign in. Never the same as `APP_KEY`. | None |
+| `HAZTAKKI_AUTH_PREVIOUS_TOKEN_KEYS` | Token keys being [replaced](api-clients.md#the-token-key), comma-separated. | None |
 | `HAZTAKKI_AUTH_COUNTRY_LOOKUP_URL` | The service that finds the country of an IP address, for [sign-in alerts](emails.md#sign-in-alerts). | `https://countries.dev` |
 
 ## All options
@@ -116,6 +119,7 @@ Only secrets and per-deployment values come from the environment. Set everything
 | `throttle` | [Rate limiting](rate-limiting.md) |
 | `two_factor` | [Two-factor authentication](two-factor-authentication.md) |
 | `trusted_devices` | [Trusted devices](two-factor-authentication.md#trusted-devices) |
+| `tokens` | [Applications and API tokens](api-clients.md#configuration) |
 | `phone`, `one_time_codes`, `sms` | [SMS](sms.md) |
 | `device_sessions`, `sign_out_notices`, `broadcasting` | [Devices](devices.md) |
 | `recognised_devices`, `countries` | [Emails](emails.md#sign-in-alerts) |

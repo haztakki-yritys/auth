@@ -1,98 +1,350 @@
-name: tests
+name: Run the tests
 
 on:
-  push:
-  pull_request:
+  workflow_call:
+    inputs:
+      databases:
+        description: The database engines the code supports, separated by commas. Each is mysql, mariadb, postgres, or sqlite.
+        type: string
+        required: true
+
+      php-versions:
+        description: The PHP versions the code supports, separated by commas.
+        type: string
+        default: '8.5'
+
+      php-extensions:
+        description: The PHP extensions the code needs.
+        type: string
+        default: bcmath, intl, mbstring, pdo_mysql, pdo_pgsql, pdo_sqlite
+
+      mysql-image:
+        description: The MySQL image to test on.
+        type: string
+        default: mysql:8.4
+
+      mariadb-image:
+        description: The MariaDB image to test on.
+        type: string
+        default: mariadb:11
+
+      postgres-image:
+        description: The PostgreSQL image to test on.
+        type: string
+        default: postgres:17
+
+      redis:
+        description: Whether to start Redis beside the database, for tests that use it.
+        type: boolean
+        default: false
+
+      redis-image:
+        description: The Redis image to test on.
+        type: string
+        default: redis:7
+
+      node-version:
+        description: The Node version to build with. Leave it empty to read .node-version or .nvmrc.
+        type: string
+        default: ''
+
+      command:
+        description: The command that runs the tests. Leave it empty for php artisan test in an application, and Pest or PHPUnit in a package.
+        type: string
+        default: ''
+
+      arguments:
+        description: Extra arguments for the test command, such as --parallel.
+        type: string
+        default: ''
+
+    secrets:
+      COMPOSER_AUTH:
+        description: Composer's credentials for private packages, such as Flux Pro.
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
 
 jobs:
-  tests:
+  build:
+    name: Build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    outputs:
+      php-versions: ${{ steps.matrix.outputs.php-versions }}
+      databases: ${{ steps.matrix.outputs.databases }}
+      built: ${{ steps.build.outputs.built }}
+
+    steps:
+      - name: Read the PHP versions and databases
+        id: matrix
+        env:
+          PHP_VERSIONS: ${{ inputs.php-versions }}
+          DATABASES: ${{ inputs.databases }}
+        run: |
+          to_json() {
+            echo "$1" | jq -cR 'split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))'
+          }
+
+          for database in $(echo "$DATABASES" | tr ',' ' '); do
+            case "$database" in
+              mysql | mariadb | postgres | sqlite) ;;
+              *)
+                echo "::error::Unknown database $database. Use mysql, mariadb, postgres, or sqlite."
+                exit 1
+                ;;
+            esac
+          done
+
+          echo "php-versions=$(to_json "$PHP_VERSIONS")" >> "$GITHUB_OUTPUT"
+          echo "databases=$(to_json "$DATABASES")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+
+      - name: Look for a front end to build
+        id: packages
+        env:
+          NODE_VERSION: ${{ inputs.node-version }}
+        run: |
+          if [ ! -f package.json ] || ! jq -e '.scripts.build' package.json > /dev/null; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "build=true" >> "$GITHUB_OUTPUT"
+
+          if [ -f bun.lock ] || [ -f bun.lockb ]; then
+            echo "manager=bun" >> "$GITHUB_OUTPUT"
+            echo "install=bun install --frozen-lockfile" >> "$GITHUB_OUTPUT"
+
+            # Use the bun the application names, so the lockfile reads the same.
+            if [ -f .bun-version ]; then
+              echo "bun-version-file=.bun-version" >> "$GITHUB_OUTPUT"
+            elif jq -e '.packageManager // "" | startswith("bun@")' package.json > /dev/null; then
+              echo "bun-version-file=package.json" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "manager=npm" >> "$GITHUB_OUTPUT"
+            echo "install=npm ci" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [ -n "$NODE_VERSION" ]; then
+            echo "node-version=$NODE_VERSION" >> "$GITHUB_OUTPUT"
+          elif [ -f .node-version ]; then
+            echo "node-version-file=.node-version" >> "$GITHUB_OUTPUT"
+          elif [ -f .nvmrc ]; then
+            echo "node-version-file=.nvmrc" >> "$GITHUB_OUTPUT"
+          else
+            echo "node-version=lts/*" >> "$GITHUB_OUTPUT"
+          fi
+
+      # The build can call artisan, such as Wayfinder's Vite plugin does.
+      - uses: shivammathur/setup-php@v2
+        if: steps.packages.outputs.build == 'true'
+        with:
+          php-version: ${{ fromJSON(steps.matrix.outputs.php-versions)[0] }}
+          extensions: ${{ inputs.php-extensions }}
+          coverage: none
+
+      - uses: ramsey/composer-install@v4
+        if: steps.packages.outputs.build == 'true'
+
+      # A package has no artisan or .env, as Testbench sets up its application.
+      - name: Prepare the application
+        if: steps.packages.outputs.build == 'true' && hashFiles('artisan') != ''
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - uses: actions/setup-node@v7
+        if: steps.packages.outputs.build == 'true'
+        with:
+          node-version: ${{ steps.packages.outputs.node-version }}
+          node-version-file: ${{ steps.packages.outputs.node-version-file }}
+          cache: ${{ steps.packages.outputs.manager == 'npm' && 'npm' || '' }}
+
+      - uses: oven-sh/setup-bun@v2
+        if: steps.packages.outputs.manager == 'bun'
+        with:
+          bun-version-file: ${{ steps.packages.outputs.bun-version-file }}
+
+      - name: Build the front end
+        id: build
+        if: steps.packages.outputs.build == 'true'
+        env:
+          MANAGER: ${{ steps.packages.outputs.manager }}
+          INSTALL: ${{ steps.packages.outputs.install }}
+        run: |
+          $INSTALL
+          "$MANAGER" run build
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.build.outputs.built == 'true'
+        with:
+          name: build
+          path: public/build
+          retention-days: 1
+
+  tests:
+    name: PHP ${{ matrix.php }} on ${{ matrix.database }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     strategy:
       fail-fast: false
+
       matrix:
-        include:
-          - name: SQLite
-            database: sqlite
-            image: ''
-            port: ''
-            username: ''
-          - name: MySQL 8.4
-            database: mysql
-            image: mysql:8.4
-            port: 3306
-            username: root
-          - name: MySQL 9.7
-            database: mysql
-            image: mysql:9.7
-            port: 3306
-            username: root
-          - name: Postgres 15
-            database: pgsql
-            image: postgres:15
-            port: 5432
-            username: postgres
-          - name: Postgres 18
-            database: pgsql
-            image: postgres:18
-            port: 5432
-            username: postgres
-
-    services:
-      mysql:
-        image: ${{ matrix.database == 'mysql' && matrix.image || '' }}
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: yes
-          MYSQL_DATABASE: auth_testing
-        ports:
-          - 3306:3306
-        options: --health-cmd="mysqladmin ping -h 127.0.0.1" --health-interval=10s --health-timeout=5s --health-retries=10
-
-      redis:
-        image: ${{ matrix.database == 'sqlite' && 'redis:7' || '' }}
-        ports:
-          - 6379:6379
-        options: --health-cmd="redis-cli ping" --health-interval=10s --health-timeout=5s --health-retries=10
-
-      postgres:
-        image: ${{ matrix.database == 'pgsql' && matrix.image || '' }}
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: auth_testing
-        ports:
-          - 5432:5432
-        options: --health-cmd="pg_isready" --health-interval=10s --health-timeout=5s --health-retries=10
-
-    name: ${{ matrix.name }}
+        php: ${{ fromJSON(needs.build.outputs.php-versions) }}
+        database: ${{ fromJSON(needs.build.outputs.databases) }}
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
+
+      - name: Start the database
+        env:
+          DATABASE: ${{ matrix.database }}
+          MYSQL_IMAGE: ${{ inputs.mysql-image }}
+          MARIADB_IMAGE: ${{ inputs.mariadb-image }}
+          POSTGRES_IMAGE: ${{ inputs.postgres-image }}
+        run: |
+          case "$DATABASE" in
+            mysql)
+              docker run --detach --name database --publish 3306:3306 \
+                --env MYSQL_ROOT_PASSWORD=password \
+                --env MYSQL_DATABASE=testing \
+                "$MYSQL_IMAGE"
+
+              ready="mysqladmin ping -h 127.0.0.1 -uroot -ppassword --silent"
+
+              {
+                echo "DB_CONNECTION=mysql"
+                echo "DB_PORT=3306"
+                echo "DB_USERNAME=root"
+              } >> "$GITHUB_ENV"
+              ;;
+
+            mariadb)
+              docker run --detach --name database --publish 3306:3306 \
+                --env MARIADB_ROOT_PASSWORD=password \
+                --env MARIADB_DATABASE=testing \
+                "$MARIADB_IMAGE"
+
+              ready="healthcheck.sh --connect --innodb_initialized"
+
+              {
+                echo "DB_CONNECTION=mariadb"
+                echo "DB_PORT=3306"
+                echo "DB_USERNAME=root"
+              } >> "$GITHUB_ENV"
+              ;;
+
+            postgres)
+              docker run --detach --name database --publish 5432:5432 \
+                --env POSTGRES_PASSWORD=password \
+                --env POSTGRES_DB=testing \
+                "$POSTGRES_IMAGE"
+
+              ready="pg_isready -h 127.0.0.1 -U postgres"
+
+              {
+                echo "DB_CONNECTION=pgsql"
+                echo "DB_PORT=5432"
+                echo "DB_USERNAME=postgres"
+              } >> "$GITHUB_ENV"
+              ;;
+
+            sqlite)
+              {
+                echo "DB_CONNECTION=sqlite"
+                echo "DB_DATABASE=:memory:"
+              } >> "$GITHUB_ENV"
+
+              exit 0
+              ;;
+          esac
+
+          {
+            echo "DB_HOST=127.0.0.1"
+            echo "DB_DATABASE=testing"
+            echo "DB_PASSWORD=password"
+          } >> "$GITHUB_ENV"
+
+          for attempt in $(seq 1 60); do
+            if docker exec database sh -c "$ready" > /dev/null 2>&1; then
+              exit 0
+            fi
+
+            sleep 2
+          done
+
+          docker logs database
+          echo "::error::$DATABASE didn't start within two minutes."
+          exit 1
+
+      - name: Start Redis
+        if: inputs.redis
+        env:
+          REDIS_IMAGE: ${{ inputs.redis-image }}
+        run: |
+          docker run --detach --name redis --publish 6379:6379 "$REDIS_IMAGE"
+
+          {
+            echo "REDIS_HOST=127.0.0.1"
+            echo "REDIS_PORT=6379"
+          } >> "$GITHUB_ENV"
+
+          for attempt in $(seq 1 30); do
+            if docker exec redis redis-cli ping > /dev/null 2>&1; then
+              exit 0
+            fi
+
+            sleep 1
+          done
+
+          docker logs redis
+          echo "::error::Redis didn't start within thirty seconds."
+          exit 1
 
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.5'
-          extensions: intl, pdo_sqlite, pdo_mysql, pdo_pgsql, redis
+          php-version: ${{ matrix.php }}
+          extensions: ${{ inputs.php-extensions }}
           coverage: none
 
-      - run: composer update --no-interaction --prefer-dist
+      - uses: ramsey/composer-install@v4
 
-      - run: vendor/bin/pint --test
-        if: matrix.database == 'sqlite'
+      - name: Prepare the application
+        if: hashFiles('artisan') != ''
+        run: |
+          cp .env.example .env
+          php artisan key:generate
 
-      - run: vendor/bin/phpstan analyse --no-progress
-        if: matrix.database == 'sqlite'
+      - uses: actions/download-artifact@v8
+        if: needs.build.outputs.built == 'true'
+        with:
+          name: build
+          path: public/build
 
-      - run: vendor/bin/pest --compact
-        if: matrix.database == 'sqlite'
+      - name: Run the tests
         env:
-          REDIS_HOST: 127.0.0.1
+          COMMAND: ${{ inputs.command }}
+          ARGUMENTS: ${{ inputs.arguments }}
+        run: |
+          if [ -z "$COMMAND" ]; then
+            if [ -f artisan ]; then
+              COMMAND="php artisan test"
+            elif [ -x vendor/bin/pest ]; then
+              COMMAND="vendor/bin/pest"
+            else
+              COMMAND="vendor/bin/phpunit"
+            fi
+          fi
 
-      - run: vendor/bin/pest --compact
-        if: matrix.database != 'sqlite'
-        env:
-          DB_CONNECTION: ${{ matrix.database }}
-          DB_HOST: 127.0.0.1
-          DB_PORT: ${{ matrix.port }}
-          DB_DATABASE: auth_testing
-          DB_USERNAME: ${{ matrix.username }}
-          DB_PASSWORD: ${{ matrix.database == 'pgsql' && 'postgres' || '' }}
+          $COMMAND $ARGUMENTS

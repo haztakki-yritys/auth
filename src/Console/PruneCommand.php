@@ -9,11 +9,13 @@ use Haztakki\Auth\Services\OneTimeCodeService;
 use Haztakki\Auth\Services\ReclaimableEmailService;
 use Haztakki\Auth\Services\SecurityLogService;
 use Haztakki\Auth\Services\SignInHistoryService;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
-use Symfony\Component\Console\Attribute\AsCommand;
 
-#[AsCommand(name: 'haztakki:auth:prune', description: 'Remove expired one-time codes, ended device sessions, old recognised devices, old security log entries and expired reclaimable addresses.')]
+#[Signature('haztakki:auth:prune')]
+#[Description('Remove expired one-time codes, ended device sessions and application tokens, old recognised devices, old security log entries, and expired reclaimable addresses.')]
 class PruneCommand extends Command
 {
     public function handle(OneTimeCodeService $oneTimeCodeService, DeviceSessionService $deviceSessionService, SignInHistoryService $signInHistoryService, SecurityLogService $securityLogService, ReclaimableEmailService $reclaimableEmailService): int

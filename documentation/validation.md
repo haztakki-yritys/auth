@@ -8,11 +8,11 @@
 
 ## Introduction
 
-Auth includes validation rules for passwords, phone numbers, remember me choices and unique email addresses and phone numbers. The rules are in `Haztakki\Auth\Rules`.
+Auth includes validation rules for passwords, phone numbers, remember me choices, and unique email addresses and phone numbers. The rules are in `Haztakki\Auth\Rules`.
 
 ## `DefaultPassword`
 
-Applies your app's `Password::defaults()`:
+Applies your application's `Password::defaults()`:
 
 ```php
 use Haztakki\Auth\Rules\DefaultPassword;
@@ -34,7 +34,7 @@ use Haztakki\Auth\Rules\InternationalPhone;
 
 ## `RememberChoice`
 
-Checks the value is one of the [remember me](remember-me.md) choices in the `remember` config:
+Checks the value is one of the [remember me](remember-me.md) choices in the `remember` configuration:
 
 ```php
 use Haztakki\Auth\Rules\RememberChoice;

@@ -11,12 +11,15 @@ use Haztakki\Auth\Events\AccountDeleted;
 use Haztakki\Auth\Events\AccountDeleting;
 use Haztakki\Auth\Events\AccountDeletionCancelled;
 use Haztakki\Auth\Events\AccountDeletionScheduled;
+use Haztakki\Auth\Events\DeviceSessionEnded;
 use Haztakki\Auth\Exceptions\AccountNotDeleted;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Session;
 use Throwable;
 
 class AccountDeletionService
@@ -95,30 +98,35 @@ class AccountDeletionService
     protected function deleteIfStillDue(mixed $key): bool
     {
         try {
-            return $this->dueQuery()->getConnection()->transaction(function () use ($key): bool {
-                $user = $this->dueQuery()->whereKey($key)->lockForUpdate()->first();
+            return $this->dueQuery()
+                ->getConnection()
+                ->transaction(function () use ($key): bool {
+                    $user = $this->dueQuery()
+                        ->whereKey($key)
+                        ->lockForUpdate()
+                        ->first();
 
-                if (! $user instanceof User) {
-                    return false;
-                }
+                    if (! $user instanceof User) {
+                        return false;
+                    }
 
-                AccountDeleting::dispatch($user);
+                    AccountDeleting::dispatch($user);
 
-                $sessions = $this->deviceSessionService->forUser($user);
-                $email = $user->email;
+                    $sessions = $this->deviceSessionService->forUser($user);
+                    $email = $user->email;
 
-                if ($user->delete() !== true) {
-                    throw new AccountNotDeleted;
-                }
+                    if ($user->delete() !== true) {
+                        throw new AccountNotDeleted;
+                    }
 
-                $user->getConnection()->afterCommit(fn () => $this->finishDeletion($sessions, $key, $email));
+                    $user->getConnection()->afterCommit(fn () => $this->finishDeletion($sessions, $key, $email));
 
-                return true;
-            });
+                    return true;
+                });
         } catch (AccountNotDeleted) {
             return false;
         } catch (Throwable $exception) {
-            report($exception);
+            Exceptions::report($exception);
 
             return false;
         }
@@ -130,11 +138,32 @@ class AccountDeletionService
     protected function finishDeletion(EloquentCollection $sessions, mixed $key, string $email): void
     {
         try {
-            $this->deviceSessionService->destroyAndEnd($sessions, DeviceSessionEndReason::AccountDeleted);
+            $this->endSessions($sessions);
 
             AccountDeleted::dispatch(is_int($key) ? $key : (string) $key, $email);
         } catch (Throwable $exception) {
-            report($exception);
+            Exceptions::report($exception);
+        }
+    }
+
+    /**
+     * The foreign key has usually removed the rows with the account already, so each
+     * one is said to have ended without asking whether this delete removed it.
+     *
+     * @param  EloquentCollection<int, DeviceSession>  $sessions
+     */
+    protected function endSessions(EloquentCollection $sessions): void
+    {
+        AuthConfig::deviceSessionModel()::query()
+            ->whereKey($sessions->modelKeys())
+            ->delete();
+
+        foreach ($sessions as $deviceSession) {
+            if ($deviceSession->session_id !== null) {
+                Session::getHandler()->destroy($deviceSession->session_id);
+            }
+
+            DeviceSessionEnded::dispatch($deviceSession, DeviceSessionEndReason::AccountDeleted);
         }
     }
 

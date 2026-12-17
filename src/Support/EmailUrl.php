@@ -44,7 +44,7 @@ class EmailUrl
             throw new LogicException('Set APP_URL, since links in Auth\'s emails are built from it.');
         }
 
-        return str_contains($appUrl, '://') ? $appUrl : 'https://' . $appUrl;
+        return str_contains($appUrl, '://') ? $appUrl : 'https://'.$appUrl;
     }
 
     protected static function generator(): UrlGenerator

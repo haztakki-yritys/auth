@@ -18,14 +18,14 @@ class RequestDetails
             return (string) $ip;
         }
 
-        return (string) inet_ntop(substr($packed, 0, 8) . str_repeat("\0", 8)) . '/64';
+        return (string) inet_ntop(substr($packed, 0, 8).str_repeat("\0", 8)).'/64';
     }
 
     public static function unmapped(?string $ip): ?string
     {
         $packed = static::packedIpv6($ip);
 
-        if ($packed !== null && str_starts_with($packed, str_repeat("\0", 10) . "\xff\xff")) {
+        if ($packed !== null && str_starts_with($packed, str_repeat("\0", 10)."\xff\xff")) {
             return (string) inet_ntop(substr($packed, 12));
         }
 

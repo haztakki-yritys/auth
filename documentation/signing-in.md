@@ -69,7 +69,7 @@ Every way of signing in returns a `SignInResult`. Handle it with the same `match
 | `TwoFactorRequired` | Ask for a [two-factor code](#the-two-factor-challenge) |
 | `DeviceVerificationRequired` | Ask for the [new device check](#new-device-checks) code sent to the person's email address |
 
-`destination()` returns the page the person was trying to reach, or your [home page](routes.md#the-home-page). It only ever returns addresses in your app. `home()` returns the home page itself, or the sign-in page for guests, for when there's no page to go back to, such as after registering.
+`destination()` returns the page the person was trying to reach, or your [home page](routes.md#the-home-page). It only ever returns addresses in your application. `home()` returns the home page itself, or the sign-in page for guests, for when there's no page to go back to, such as after registering.
 
 ## With an SMS code
 
@@ -174,7 +174,7 @@ public function store(Request $request, SignInService $signInService, SignInRedi
 }
 ```
 
-`completeTwoFactorChallenge()` checks the code itself. A wrong code, or a challenge that has expired, throws a `ValidationException`. The challenge lasts `sign_in.challenge_expiry_in_minutes` (10 by default). The [remember me](remember-me.md) choice from the first step carries through.
+`completeTwoFactorChallenge()` checks the code itself. A wrong code, or a challenge that has expired, throws a `ValidationException`. So does a password changed in another request since the first step, such as by a reset, even while the code is being checked. The challenge lasts `sign_in.challenge_expiry_in_minutes` (10 by default). The [remember me](remember-me.md) choice from the first step carries through.
 
 `trustDevice` lets the person skip codes on this device for a while. See [Trusted devices](two-factor-authentication.md#trusted-devices).
 
@@ -203,15 +203,17 @@ A wrong or expired code throws a `ValidationException`.
 
 Accounts with two-factor authentication get the two-factor challenge instead. Signing in with an emailed code, or by resetting the password, skips the check.
 
+Applications get the same check, and keep a device key so each install is only checked once. See [Applications and API tokens](api-clients.md#signing-an-application-in).
+
 ## Signing someone in yourself
 
-When your app checks the first factor itself, such as with a magic link of its own, hand the person to `beginSignIn()`. It starts a challenge when one is needed, like every other way of signing in:
+When your application checks the first factor itself, such as with a magic link of its own, hand the person to `beginSignIn()`. It starts a challenge when one is needed, like every other way of signing in:
 
 ```php
 $result = $signInService->beginSignIn($user, $request->boolean('remember'), $request);
 ```
 
-Pass a `Haztakki\Auth\Enums\FirstFactor` last to say what your app checked (`Custom` by default). `FirstFactor::EmailLink` skips the [new device check](#new-device-checks). Only `FirstFactor::Password` allows a [two-factor reset](two-factor-authentication.md#two-factor-reset), so pass it only if your app checked the password.
+Pass a `Haztakki\Auth\Enums\FirstFactor` last to say what your application checked (`Custom` by default). `FirstFactor::EmailLink` skips the [new device check](#new-device-checks). Only `FirstFactor::Password` allows a [two-factor reset](two-factor-authentication.md#two-factor-reset), so pass it only if your application checked the password.
 
 `signInWithoutChallenge()` signs the person in straight away, skipping two-factor and new device checks. Use it only when the person has just proved more than a password would, such as by creating their account.
 

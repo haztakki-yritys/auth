@@ -28,6 +28,8 @@ class TwoFactorResetWindow
 
     public static function lapsesAt(User $user): CarbonInterface
     {
-        return static::availableAt($user)->copy()->addHours(AuthConfig::integer('two_factor_reset.completion_window_in_hours'));
+        return static::availableAt($user)
+            ->copy()
+            ->addHours(AuthConfig::integer('two_factor_reset.completion_window_in_hours'));
     }
 }

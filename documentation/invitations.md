@@ -65,7 +65,7 @@ The account still needs an email address. The number must be in international fo
 Until the person accepts, the number is kept in `pending_phone`, so nobody can sign in with it. What accepting verifies depends on how the invitation was sent:
 
 - **By email**, accepting verifies the email address only. The number stays pending until the person confirms it with a code from `$user->resendPhoneVerification()`, as when [changing a phone number](profile.md#phone-numbers).
-- **By SMS**, accepting verifies the number, unless another account has verified it meanwhile. The email address isn't verified, so send Laravel's verification email if your app needs it.
+- **By SMS**, accepting verifies the number, unless another account has verified it meanwhile. The email address isn't verified, so send Laravel's verification email if your application needs it.
 
 To switch method, pass it when resending. The link sent before stops working:
 
@@ -122,11 +122,11 @@ class AcceptInvitationController
 }
 ```
 
-`accept()` sets the password, verifies the address or phone the link was sent to, and signs the person in. Its third argument is a [remember me](remember-me.md) choice, as for every way of signing in. The request must be the one from the link, query string included, since the link names the invitation it was sent for. If the invitation has been used, replaced by a newer one or revoked, or has expired, `accept()` throws a `ValidationException` on `password`. It does the same if the invited account already has two-factor authentication on.
+`accept()` sets the password, verifies the address or phone the link was sent to, and signs the person in. Its third argument is a [remember me](remember-me.md) choice, as for every way of signing in. The request must be the one from the link, query string included, since the link names the invitation it was sent for. If the invitation has been used, replaced by a newer one, or revoked, or has expired, `accept()` throws a `ValidationException` on `password`. It does the same if the invited account already has two-factor authentication on.
 
 ## Doing more when someone is invited
 
-Auth only makes the account. Anything else, such as adding the person to a team, is up to your app. `invite()` returns the new user, so do it straight after:
+Auth only makes the account. Anything else, such as adding the person to a team, is up to your application. `invite()` returns the new user, so do it straight after:
 
 ```php
 $user = $invitationService->invite($input, invitedBy: $request->user());

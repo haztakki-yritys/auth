@@ -2,6 +2,64 @@
 
 All notable changes to this package are listed here. Versions before 1.0 may include breaking changes.
 
+## 0.3 (2026-12-17)
+
+### Added
+
+- [Applications and API tokens](documentation/api-clients.md). Phone and desktop applications sign in with the same checks as a browser, including two-factor and new device checks, and get a token. Each token is a device in the person's devices list. Behind the new `api_tokens` feature, on by default.
+- A `haztakki-token` guard driver, and `RequireAbility` middleware for token abilities.
+- Tokens are bound to a key on the device with DPoP (RFC 9449), required by default (`tokens.dpop`).
+- Tokens are stored as a keyed hash under their own key, `HAZTAKKI_AUTH_TOKEN_KEY`, which can be replaced with `HAZTAKKI_AUTH_PREVIOUS_TOKEN_KEYS`.
+- Tokens stop working after 90 days unused (`tokens.idle_expiry_in_days`), and can have a longest lifetime (`tokens.max_lifetime_in_days`).
+- `SignInService::forClient()`, with client versions of the password, SMS code, emailed code, two-factor, and new device steps, and `registerForClient()`, `resetForClient()`, and `acceptForClient()`.
+- Device keys and trust keys, so an application is recognised, and can be trusted to skip two-factor, without cookies.
+- `haztakki:auth:revoke-tokens`, `haztakki:auth:token-key`, and `haztakki:auth:token-key:status` commands. `haztakki:auth:prune` removes expired tokens.
+- `DeviceTokenIssued` and `DeviceTokenRevoked` events, logged in the security log.
+- A `tokens` rate limiter for bad tokens and proofs, and `sign_in.challenge_max_attempts` for codes tried against one application sign-in.
+- `DeviceName::for()`, which names applications as well as browsers.
+- `DeviceSessionService::revoke()`, which ends one device of either kind, even with `device_sessions` off, and returns whether it was still there.
+- Testing helpers `actingAsDevice()`, `signInWithClient()`, `fakeClient()`, `assertTokenRevoked()`, and `assertTokenActive()`, and `DpopKey` for making proofs. `actingAsDevice()` sends each request as an application would, over HTTPS with a real token and a new DPoP proof, so it goes through every token check.
+- `TrustedDeviceService::renewedTrustKey()`. An application that changes its own password, turns two-factor on again, or signs other devices out, keeps its trust, as the browser does: when it sends its `trust_key` with that request, it gets a replacement that ends when the old one would have and works only with the same DPoP key.
+- A `TokenAddressBlocked` event and a log warning, once, when an address starts being refused for sending too many bad tokens or proofs.
+- A `device_token_proof_failed` security log entry (`DeviceTokenProofFailed` event) when a token bound to a DPoP key arrives without a good proof from that key, at most once an hour per token.
+
+### Changed
+
+- Identity confirmation made in an application is kept on its token, and counts for that application only.
+- `RequireSecondFactor` answers JSON requests, and every application, with `"code": "identity_confirmation_required"` and the `method` it needs.
+- Impersonation can't start from a request made with a token, and an application can't sign in while impersonating.
+- `AccountSecurityService::passwordChanged()`, `signOutDevice()`, and `signOutOtherDevices()` take the current `DeviceSession`, or `null`, instead of a session ID.
+- `DeviceSessionService::otherDevice()` and `others()` take a `DeviceSession` instead of a session ID, and `current()` no longer takes one.
+- A password reset signs every other device out before it signs the person in, so a failure while signing in can't leave them signed in.
+- `DeviceSessionEnded` fires once per device, even when two requests end it, and still fires for every device of a deleted account.
+- `DeviceSession` allows mass assignment of `client_name`, `client_platform`, `client_version`, and `device_name`. The token's own columns can only be set with `forceFill()`.
+- `RequireSecondFactor` answers every request made with a token with JSON, even without `Accept: application/json`.
+- The test suite runs SQLite with foreign keys on, as every real database does.
+- A `null` `tokens.idle_expiry_in_days` means tokens never end by going unused.
+- `DpopException` is never reported, as anyone can send a bad proof.
+- Password, reset, and registration arguments are hidden from stack traces with `#[SensitiveParameter]`.
+- `DeviceTokenIssued` and `SignedInFromNewDevice` are dispatched after the database transaction commits, and the new device alert email waits for it too, so a sign-in that fails part-way fires no events and sends no email.
+- A browser sign-in re-checks the password under a row lock as it finishes, as an application's does, so a password reset in another request can't leave a session behind. A browser sign-in that fails part-way is undone, so no one is left signed in without a record of it.
+
+### Upgrading
+
+1. Publish and run the new migration. It makes `device_sessions.session_id` nullable and adds the token columns:
+
+   ```shell
+   php artisan vendor:publish --tag=haztakki-auth-migrations
+   php artisan migrate
+   ```
+
+2. If your code calls the `AccountSecurityService` or `DeviceSessionService` methods above, pass a device instead of a session ID. `$user->currentDevice()` gives the current one.
+3. To let applications sign in, set `HAZTAKKI_AUTH_TOKEN_KEY` (made with `haztakki:auth:token-key`) and add a `haztakki-token` guard. See [Applications and API tokens](documentation/api-clients.md#setting-up). Without a key, browsers work as before and applications are refused.
+4. `api_tokens` is on even in a published configuration. If you don't want applications at all, switch it off. A token guard left in `config/auth.php` then finds no user.
+5. If you've extended Auth's classes, check the methods that changed: `DeviceSessionService::destroyAndEnd()` and `endAll()` now return how many devices ended, instead of nothing, and these protected methods are new, so a subclass with a method of the same name needs renaming: `SignInService::signOutToken()` and `routeUsesTokenGuard()`, `DeviceSessionService::whereExpired()` and `tokenIdleBefore()`, `ThrottleService::count()`, and `DeviceSession::can()`. Also check these protected methods: `PasswordService::completeReset()` now takes the user and password and returns nothing, `reset()` no longer calls `passwordChanged()` itself, as `resetPassword()` does it first, `AccountSecurityService::signOutSession()` is now `signOutDeviceRow()` and takes a `DeviceSession`, `endOtherSessions()` takes the current `DeviceSession`, and `InvitationService::accept()` now calls `acceptInvitation()`.
+6. A `DeviceSession` now has either a `session_id` or a `token_hash`, never both or neither, and saving one that breaks this throws a `LogicException`. Code that creates device rows or expects `session_id` to be set needs to allow for applications.
+7. On a request made with a token, `$user->currentDevice()` is the token's device, and `SignInService::signOut()` on a token guard's route revokes the token.
+8. Use a shared cache store that supports atomic `add`, and trust your proxies and hosts, before letting applications sign in. See [Applications and API tokens](documentation/api-clients.md#setting-up).
+9. Run the migration even with `api_tokens` off. A password change, reset, or lock-down removes any token rows, so it needs the new columns.
+10. Auth now requires PHP's `openssl` extension, for DPoP proofs and trust keys. Composer refuses to install without it.
+
 ## 0.2 (2026-12-07)
 
 ### Added

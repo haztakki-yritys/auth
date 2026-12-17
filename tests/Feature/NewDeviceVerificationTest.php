@@ -29,10 +29,14 @@ test('a sign-in from a new device waits for an emailed code', function () {
 
     $signInService = App::make(SignInService::class);
 
-    expect($signInService->attemptPassword($user->email, 'password', false, Request::instance()))->toBe(SignInResult::DeviceVerificationRequired)
-        ->and(Auth::check())->toBeFalse()
-        ->and($signInService->twoFactorChallengedUser())->toBeNull()
-        ->and($signInService->deviceChallengedUser()?->is($user))->toBeTrue();
+    expect($signInService->attemptPassword($user->email, 'password', false, Request::instance()))
+        ->toBe(SignInResult::DeviceVerificationRequired)
+        ->and(Auth::check())
+        ->toBeFalse()
+        ->and($signInService->twoFactorChallengedUser())
+        ->toBeNull()
+        ->and($signInService->deviceChallengedUser()?->is($user))
+        ->toBeTrue();
 
     $signInService->completeDeviceVerification($this->emailedCode($user, OneTimeCodePurpose::NewDevice), Request::instance());
 
@@ -147,7 +151,7 @@ test('resending a device code sends a new one that works', function () {
     $signInService->attemptPassword($user->email, 'password', false, Request::instance());
     $first = $this->emailedCode($user, OneTimeCodePurpose::NewDevice);
 
-    Date::setTestNow(now()->addMinutes(2));
+    Date::setTestNow(Date::now()->addMinutes(2));
     $signInService->resendDeviceVerification();
     $second = $this->emailedCode($user, OneTimeCodePurpose::NewDevice);
 
@@ -155,6 +159,8 @@ test('resending a device code sends a new one that works', function () {
 
     $signInService->completeDeviceVerification($second, Request::instance());
 
-    expect(Auth::id())->toBe($user->getKey())
-        ->and($first)->toBeString();
+    expect(Auth::id())
+        ->toBe($user->getKey())
+        ->and($first)
+        ->toBeString();
 });

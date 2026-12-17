@@ -452,7 +452,11 @@ class ProfileService
 
     protected function lockAndRefresh(User $user): void
     {
-        $user->newQuery()->whereKey($user->getKey())->lockForUpdate()->first();
+        $user->newQuery()
+            ->whereKey($user->getKey())
+            ->lockForUpdate()
+            ->first();
+
         $user->refresh();
     }
 

@@ -89,7 +89,11 @@ class TwoFactorResetService
     public function completeFromLink(User $user, int $requestedAt): bool
     {
         return $user->getConnection()->transaction(function () use ($user, $requestedAt): bool {
-            $user->newQuery()->whereKey($user->getKey())->lockForUpdate()->first();
+            $user->newQuery()
+                ->whereKey($user->getKey())
+                ->lockForUpdate()
+                ->first();
+
             $user->refresh();
 
             if (

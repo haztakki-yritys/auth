@@ -6,10 +6,12 @@ namespace Haztakki\Auth\Console;
 
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Services\AccountDeletionService;
+use Illuminate\Console\Attributes\Description;
+use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
-use Symfony\Component\Console\Attribute\AsCommand;
 
-#[AsCommand(name: 'haztakki:auth:delete-accounts', description: 'Delete accounts whose deletion grace period has ended.')]
+#[Signature('haztakki:auth:delete-accounts')]
+#[Description('Delete accounts whose deletion grace period has ended.')]
 class DeleteAccountsCommand extends Command
 {
     public function handle(AccountDeletionService $accountDeletionService): int

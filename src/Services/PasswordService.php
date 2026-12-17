@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
+use Closure;
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\FirstFactor;
 use Haztakki\Auth\Enums\SignInResult;
 use Haztakki\Auth\Enums\SignOutReason;
 use Haztakki\Auth\Events\PasswordChanged;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\Client;
+use Haztakki\Auth\Support\ClientSignIn;
+use Haztakki\Auth\Support\CurrentDevice;
 use Haztakki\Auth\Support\Errors;
 use Haztakki\Auth\Support\RequestDetails;
 use Illuminate\Auth\Events\PasswordReset;
@@ -19,8 +23,8 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Timebox;
+use SensitiveParameter;
 
 class PasswordService
 {
@@ -31,11 +35,11 @@ class PasswordService
         protected RememberService $rememberService,
     ) {}
 
-    public function change(User $user, string $password): void
+    public function change(User $user, #[SensitiveParameter] string $password): void
     {
         $this->savePassword($user, $password);
 
-        $this->accountSecurityService->passwordChanged($user, Session::getId(), SignOutReason::PasswordChanged);
+        $this->accountSecurityService->passwordChanged($user, CurrentDevice::for($user), SignOutReason::PasswordChanged);
 
         PasswordChanged::dispatch($user);
     }
@@ -52,29 +56,67 @@ class PasswordService
     /**
      * @param  array{email: string, password: string, password_confirmation: string, token: string}  $credentials
      */
-    public function reset(array $credentials, bool|string|null $remember, Request $request): SignInResult
+    public function reset(#[SensitiveParameter] array $credentials, bool|string|null $remember, Request $request): SignInResult
     {
         $this->rememberService->resolve($remember);
 
         $result = SignInResult::TwoFactorRequired;
 
+        $this->resetPassword($credentials, $request, function (User $user) use ($request, $remember, &$result): void {
+            $result = $this->signInService->beginSignIn($user, $remember, $request, FirstFactor::PasswordReset);
+        });
+
+        return $result;
+    }
+
+    /**
+     * Resets the password from an application, which is signed in with a token unless two-factor is still needed.
+     *
+     * @param  array{email: string, password: string, password_confirmation: string, token: string}  $credentials
+     * @param  list<string>|null  $abilities
+     */
+    public function resetForClient(#[SensitiveParameter] array $credentials, Client $client, bool|string|null $remember, Request $request, ?array $abilities = null): ClientSignIn
+    {
+        $clientSignIn = $this->signInService->forClient($client, $abilities);
+        $clientSignIn->ensureCanSignIn($request);
+
+        $this->rememberService->resolve($remember);
+
+        $result = null;
+
+        $this->resetPassword($credentials, $request, function (User $user) use ($clientSignIn, $request, $remember, &$result): void {
+            $result = $clientSignIn->beginSignIn($user, $remember, $request, FirstFactor::PasswordReset);
+        });
+
+        return $result ?? throw Errors::on('email', Password::INVALID_TOKEN);
+    }
+
+    /**
+     * @param  array{email: string, password: string, password_confirmation: string, token: string}  $credentials
+     * @param  Closure(User): void  $signIn
+     */
+    protected function resetPassword(#[SensitiveParameter] array $credentials, Request $request, Closure $signIn): void
+    {
         $credentials['email'] = AuthConfig::userModel()::normaliseEmail($credentials['email']);
 
         $this->throttleService->hit('password_resets', RequestDetails::throttleAddress($request->ip()), 'email');
 
-        $status = Password::reset($credentials, function (User $user, string $password) use ($request, $remember, &$result): void {
-            $result = $this->completeReset($user, $password, $request, $remember);
+        $status = Password::reset($credentials, function (User $user, string $password) use ($signIn): void {
+            $this->completeReset($user, $password);
+
+            // Every other device is signed out before signing in, so nothing that fails while signing in can leave them signed in.
+            $this->accountSecurityService->passwordChanged($user, null, SignOutReason::PasswordReset);
+
+            $signIn($user);
         });
 
         if ($status !== Password::PASSWORD_RESET) {
             // An unknown address is answered like a wrong token, so the form can't reveal who has an account.
             throw Errors::on('email', $status === Password::INVALID_USER ? Password::INVALID_TOKEN : $status);
         }
-
-        return $result;
     }
 
-    protected function completeReset(User $user, string $password, Request $request, bool|string|null $remember): SignInResult
+    protected function completeReset(User $user, #[SensitiveParameter] string $password): void
     {
         $wasUnverified = ! $user->hasVerifiedEmail();
 
@@ -94,13 +136,6 @@ class PasswordService
         if ($wasUnverified) {
             Event::dispatch(new Verified($user));
         }
-
-        $result = $this->signInService->beginSignIn($user, $remember, $request, FirstFactor::PasswordReset);
-        $currentSessionId = $result === SignInResult::SignedIn ? Session::getId() : null;
-
-        $this->accountSecurityService->passwordChanged($user, $currentSessionId, SignOutReason::PasswordReset);
-
-        return $result;
     }
 
     protected function savePassword(User $user, string $password): void

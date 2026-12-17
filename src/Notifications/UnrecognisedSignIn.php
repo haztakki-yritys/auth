@@ -64,9 +64,9 @@ class UnrecognisedSignIn extends QueuedMailNotification
             return null;
         }
 
-        $name = Locale::getDisplayRegion('-' . $this->country, App::getLocale());
+        $name = Locale::getDisplayRegion('-'.$this->country, App::getLocale());
 
-        return $this->flag() . ' ' . (Strings::filled($name) ?? strtoupper($this->country));
+        return $this->flag().' '.(Strings::filled($name) ?? strtoupper($this->country));
     }
 
     protected function flag(): string

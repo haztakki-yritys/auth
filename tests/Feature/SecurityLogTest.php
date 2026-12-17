@@ -77,7 +77,11 @@ test('sign-ins, failed attempts and changes are logged', function () {
     $signInService->attemptPassword($user->email, 'password', false, Request::instance());
     $user->changePassword('a-new-password-123');
 
-    expect($user->securityEvents()->pluck('type')->all())->toBe([
+    expect(
+        $user->securityEvents()
+            ->pluck('type')
+            ->all(),
+    )->toBe([
         'password_changed',
         'signed_in_from_new_device',
         'signed_in',
@@ -95,10 +99,14 @@ test('an entry records where it came from and any details', function () {
 
     $entry = $user->securityEvents()->sole();
 
-    expect($entry->type)->toBe('exported_data')
-        ->and($entry->details)->toBe(['format' => 'csv'])
-        ->and($entry->ip_address)->toBe('127.0.0.1')
-        ->and($entry->wasImpersonated())->toBeFalse();
+    expect($entry->type)
+        ->toBe('exported_data')
+        ->and($entry->details)
+        ->toBe(['format' => 'csv'])
+        ->and($entry->ip_address)
+        ->toBe('127.0.0.1')
+        ->and($entry->wasImpersonated())
+        ->toBeFalse();
 });
 
 test('nothing is logged with the feature off', function () {
@@ -124,7 +132,11 @@ test('old entries are pruned', function () {
 
     $this->artisan('haztakki:auth:prune')->assertSuccessful();
 
-    expect($user->securityEvents()->pluck('type')->all())->toBe(['recent']);
+    expect(
+        $user->securityEvents()
+            ->pluck('type')
+            ->all(),
+    )->toBe(['recent']);
 });
 
 test('the two-factor event carries no secrets', function () {

@@ -92,12 +92,12 @@ class AuthConfig
 
     public static function table(string $name): string
     {
-        return static::string('tables.' . $name);
+        return static::string('tables.'.$name);
     }
 
     public static function routeName(string $name): string
     {
-        return static::string('routes.' . $name);
+        return static::string('routes.'.$name);
     }
 
     /**
@@ -115,7 +115,7 @@ class AuthConfig
      */
     public static function notificationClass(string $name): string
     {
-        return static::subclass('notifications.' . $name, Notification::class);
+        return static::subclass('notifications.'.$name, Notification::class);
     }
 
     /**
@@ -131,7 +131,7 @@ class AuthConfig
      */
     public static function string(string $key): string
     {
-        return Config::string('haztakki-auth.' . $key);
+        return Config::string('haztakki-auth.'.$key);
     }
 
     /**
@@ -139,7 +139,7 @@ class AuthConfig
      */
     public static function integer(string $key): int
     {
-        return Config::integer('haztakki-auth.' . $key);
+        return Config::integer('haztakki-auth.'.$key);
     }
 
     /**
@@ -147,7 +147,7 @@ class AuthConfig
      */
     public static function boolean(string $key): bool
     {
-        return Config::boolean('haztakki-auth.' . $key);
+        return Config::boolean('haztakki-auth.'.$key);
     }
 
     /**
@@ -175,7 +175,7 @@ class AuthConfig
      */
     public static function nullableString(string $key): ?string
     {
-        $value = Config::get('haztakki-auth.' . $key);
+        $value = Config::get('haztakki-auth.'.$key);
 
         return Strings::filled($value);
     }
@@ -187,7 +187,7 @@ class AuthConfig
      */
     public static function array(string $key): array
     {
-        return Config::array('haztakki-auth.' . $key);
+        return Config::array('haztakki-auth.'.$key);
     }
 
     /**
@@ -233,7 +233,7 @@ class AuthConfig
      */
     public static function subclass(string $key, string $parent): string
     {
-        return static::ensureSubclass(Config::get('haztakki-auth.' . $key), $parent, $key);
+        return static::ensureSubclass(Config::get('haztakki-auth.'.$key), $parent, $key);
     }
 
     /**
@@ -241,7 +241,7 @@ class AuthConfig
      */
     public static function value(string $key): mixed
     {
-        return Config::get('haztakki-auth.' . $key);
+        return Config::get('haztakki-auth.'.$key);
     }
 
     /**
@@ -249,7 +249,7 @@ class AuthConfig
      */
     public static function nullableInteger(string $key): ?int
     {
-        $value = Config::get('haztakki-auth.' . $key);
+        $value = Config::get('haztakki-auth.'.$key);
 
         return is_numeric($value) ? (int) $value : null;
     }

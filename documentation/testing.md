@@ -12,7 +12,7 @@
 
 ## Introduction
 
-Auth's `InteractsWithAuth` trait adds helpers for testing your sign-in pages and account features, such as fake SMS, emailed and two-factor codes, device sign-ins, and assertions for security emails and the log.
+Auth's `InteractsWithAuth` trait adds helpers for testing your sign-in pages and account features, such as fake SMS, emailed, and two-factor codes, device sign-ins, and assertions for security emails and the log.
 
 ## Setting up
 
@@ -72,7 +72,7 @@ $this->emailedCode($user, OneTimeCodePurpose::NewDevice);
 
 ## Signing in with a device
 
-`actingAsWithDevice()` signs a user in like `actingAs()`, and records their device, so device lists, remote sign-out and `$user->currentDevice()` work in the requests that follow:
+`actingAsWithDevice()` signs a user in like `actingAs()`, and records their device, so device lists, remote sign-out, and `$user->currentDevice()` work in the requests that follow:
 
 ```php
 $this->actingAsWithDevice($user)
@@ -83,6 +83,42 @@ $device = $this->recordedDevice($user);
 ```
 
 The device's user agent is Safari on macOS unless you pass your own as the second argument. `recordedDevice()` returns the device it recorded.
+
+## Applications
+
+`actingAsDevice()` acts as an application signed in with a token. Each request is sent as that application sends it, with its abilities, until its token is revoked:
+
+```php
+$device = $this->actingAsDevice($user, ['drive:read']);
+
+$this->getJson('/api/files')->assertOk();
+$this->postJson('/api/files')->assertForbidden();
+```
+
+Nothing is skipped. Each request carries the token and a new DPoP proof, with a current nonce, and goes through the same checks as a real application's. With `tokens.dpop` set to `off`, it sends a bearer token instead. Requests are sent over HTTPS, as tokens are refused over plain HTTP. A request that sets its own `Authorization` header is left as it is. As the token is really issued, `actingAsDevice()` fires `DeviceTokenIssued` and writes a `device_token_issued` security log entry, so fake events or check the log after it, not before.
+
+Use it rather than `actingAs($user, 'token')`, which has no device, so a route with `RequireAbility` refuses it. Pass `guard` to check it against another token guard, and `client` or `key` to choose the application or its `DpopKey`.
+
+To test proofs themselves, send the request yourself, signed with a `DpopKey`:
+
+```php
+use Haztakki\Auth\Testing\DpopKey;
+
+$key = new DpopKey;
+$token = $this->signInWithClient($user, $this->fakeClient(key: $key))->token->token;
+$url = 'https://example.test/api/files';
+
+$this->getJson($url, [
+    'Authorization' => 'DPoP '.$token,
+    'DPoP' => $key->proof('GET', $url, accessToken: $token),
+])->assertOk();
+```
+
+- `signInWithClient()` signs an application in without the code checks, and returns the `ClientSignIn` the application would get.
+- `fakeClient()` makes a `Client` with its own key.
+- `assertTokenRevoked()` and `assertTokenActive()` check a token, or its device.
+
+When no token key is set, these helpers set one for the test.
 
 ## Two-factor codes
 
@@ -104,7 +140,7 @@ Each code works once, so call `$this->travel(30)->seconds()` before using anothe
 
 ## Security emails
 
-Fake notifications, then assert by the email's name in the `notifications` config, or by its class:
+Fake notifications, then assert by the email's name in the `notifications` configuration, or by its class:
 
 ```php
 Notification::fake();

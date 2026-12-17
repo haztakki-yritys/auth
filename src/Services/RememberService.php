@@ -59,7 +59,13 @@ class RememberService
 
         $minutes = AuthConfig::rememberChoices()[$choice] ?? null;
 
-        $this->store($user, $guard, $choice, $minutes === null ? null : Date::now()->addMinutes($minutes)->getTimestamp());
+        $until = $minutes === null
+            ? null
+            : Date::now()
+                ->addMinutes($minutes)
+                ->getTimestamp();
+
+        $this->store($user, $guard, $choice, $until);
     }
 
     /**
@@ -121,7 +127,7 @@ class RememberService
     {
         Cookie::queue(Cookie::make(
             $guard->getRecallerName(),
-            $user->getAuthIdentifier() . '|' . $user->getRememberToken() . '|' . $guard->hashPasswordForCookie($user->getAuthPassword()),
+            $user->getAuthIdentifier().'|'.$user->getRememberToken().'|'.$guard->hashPasswordForCookie($user->getAuthPassword()),
             $minutes,
         ));
     }

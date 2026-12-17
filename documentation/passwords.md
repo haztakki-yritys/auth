@@ -79,6 +79,6 @@ public function store(Request $request, PasswordService $passwordService, SignIn
 
 `reset()` saves the new password, signs out every other device, and emails the person. Accounts with two-factor authentication still get [the challenge](signing-in.md#the-two-factor-challenge). A reset skips the [new device check](signing-in.md#new-device-checks). An invalid or expired token throws a `ValidationException`.
 
-A reset doesn't remove passkeys, the phone number or two-factor authentication, unless the email address had never been verified. To secure an account someone else has used, call [`secureAccount()`](devices.md#signing-someone-out-as-an-admin) instead.
+A reset doesn't remove passkeys, the phone number, or two-factor authentication, unless the email address had never been verified. To secure an account someone else has used, call [`secureAccount()`](devices.md#signing-someone-out-as-an-admin) instead.
 
 `SignInRedirectService::home()` returns your [home page](routes.md#the-home-page), or the sign-in page for guests.

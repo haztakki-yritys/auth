@@ -12,12 +12,12 @@ Auth uses [laravel/passkeys](https://github.com/laravel/passkeys) for passkeys. 
 - **Remember me.** A passkey sign-in with `remember` gets your default [remember me](remember-me.md) choice.
 - **Security emails.** Adding or removing a passkey emails the person. Set `passkeys.notify_changes` to `false` to stop this.
 - **Identifiers.** Passkeys appear in routes by your configured [identifier](identifiers.md).
-- **A second factor to manage them.** Adding or removing a passkey goes through [`RequireSecondFactor`](confirming-identity.md#requiring-a-second-factor), unless you've set `management_middleware` in laravel/passkeys' config.
+- **A second factor to manage them.** Adding or removing a passkey goes through [`RequireSecondFactor`](confirming-identity.md#requiring-a-second-factor), unless you've set `management_middleware` in laravel/passkeys' configuration.
 
-Auth's migrations create the passkeys table, so [don't publish laravel/passkeys' own](installation.md#publishing-the-config-and-migrations).
+Auth's migrations create the passkeys table, so [don't publish laravel/passkeys' own](installation.md#publishing-the-configuration-and-migrations).
 
 ## Customising responses
 
-To change what happens after a passkey sign-in, extend `Haztakki\Auth\Http\Responses\PasskeyLoginResponse` and set it as `passkeys.login_response`. Extend it rather than replacing it, because the package's response records the device, sends sign-in alerts, logs the sign-in and cancels a pending [two-factor reset](two-factor-authentication.md#two-factor-reset).
+To change what happens after a passkey sign-in, extend `Haztakki\Auth\Http\Responses\PasskeyLoginResponse` and set it as `passkeys.login_response`. Extend it rather than replacing it, because the package's response records the device, sends sign-in alerts, logs the sign-in, and cancels a pending [two-factor reset](two-factor-authentication.md#two-factor-reset).
 
 Passkey [confirmations](confirming-identity.md) use `Haztakki\Auth\Http\Responses\PasskeyConfirmationResponse` (`passkeys.confirmation_response`). Extend it rather than replacing it, or confirmations stop being recorded.

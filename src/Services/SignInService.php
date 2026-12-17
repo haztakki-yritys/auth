@@ -12,18 +12,24 @@ use Haztakki\Auth\Enums\OneTimeCodePurpose;
 use Haztakki\Auth\Enums\SignInResult;
 use Haztakki\Auth\Events\TwoFactorChallengeFailed;
 use Haztakki\Auth\Exceptions\CodeRecentlySentException;
+use Haztakki\Auth\Exceptions\ImpersonationException;
+use Haztakki\Auth\Guards\TokenGuard;
 use Haztakki\Auth\Models\OneTimeCode;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\Client;
+use Haztakki\Auth\Support\CurrentDevice;
 use Haztakki\Auth\Support\CurrentGuard;
 use Haztakki\Auth\Support\EmailKey;
 use Haztakki\Auth\Support\Errors;
 use Haztakki\Auth\Support\PasswordFingerprint;
 use Haztakki\Auth\Support\RequestDetails;
+use Haztakki\Auth\Support\TokenGuards;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
@@ -31,6 +37,8 @@ use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 use Illuminate\Support\Timebox;
 use Illuminate\Validation\ValidationException;
+use SensitiveParameter;
+use Throwable;
 
 class SignInService
 {
@@ -50,6 +58,34 @@ class SignInService
     public function attemptPassword(string $email, string $password, bool|string|null $remember, Request $request): SignInResult
     {
         $remember = $this->rememberService->resolve($remember);
+
+        $user = $this->passwordOwner($email, $password, $request);
+
+        return $this->beginSignIn($user, $remember, $request, firstFactor: FirstFactor::Password);
+    }
+
+    /**
+     * Signs in an application instead of this browser, so it gets a token rather than a session.
+     *
+     * @param  list<string>|null  $abilities  what the application's token may do, or null for tokens.abilities
+     */
+    public function forClient(Client $client, ?array $abilities = null): ClientSignInService
+    {
+        Feature::ApiTokens->ensureEnabled();
+        Feature::DeviceSessions->ensureEnabled();
+
+        if ($this->impersonationService->isImpersonating()) {
+            throw ImpersonationException::notWithTokens();
+        }
+
+        return App::make(ClientSignInService::class, ['client' => $client, 'abilities' => $abilities]);
+    }
+
+    /**
+     * @internal
+     */
+    public function passwordOwner(string $email, #[SensitiveParameter] string $password, Request $request): User
+    {
         $throttleKey = $this->throttleKey($request, $email);
         $accountKey = EmailKey::for($email);
 
@@ -61,7 +97,27 @@ class SignInService
         $this->throttleService->clear('sign_in', $throttleKey);
         $this->throttleService->clear('sign_in_account', $accountKey);
 
-        return $this->beginSignIn($user, $remember, $request, firstFactor: FirstFactor::Password);
+        return $user;
+    }
+
+    /**
+     * @internal
+     */
+    public function phoneCodeOwnerOrFail(string $phone, #[SensitiveParameter] string $code): User
+    {
+        Feature::Phone->ensureEnabled();
+
+        return $this->phoneCodeOwner($phone, $code) ?? throw Errors::codeIncorrectOrExpired();
+    }
+
+    /**
+     * @internal
+     */
+    public function emailCodeOwnerOrFail(string $email, #[SensitiveParameter] string $code): User
+    {
+        Feature::EmailSignIn->ensureEnabled();
+
+        return $this->emailCodeOwner($email, $code) ?? throw Errors::codeIncorrectOrExpired();
     }
 
     public function sendPhoneCode(string $phone): void
@@ -74,11 +130,7 @@ class SignInService
         Feature::Phone->ensureEnabled();
 
         $remember = $this->rememberService->resolve($remember);
-        $user = $this->phoneCodeOwner($phone, $code);
-
-        if (! $user instanceof User) {
-            throw Errors::codeIncorrectOrExpired();
-        }
+        $user = $this->phoneCodeOwnerOrFail($phone, $code);
 
         return $this->beginSignIn($user, $remember, $request, firstFactor: FirstFactor::SmsCode);
     }
@@ -93,11 +145,7 @@ class SignInService
         Feature::EmailSignIn->ensureEnabled();
 
         $remember = $this->rememberService->resolve($remember);
-        $user = $this->emailCodeOwner($email, $code);
-
-        if (! $user instanceof User) {
-            throw Errors::codeIncorrectOrExpired();
-        }
+        $user = $this->emailCodeOwnerOrFail($email, $code);
 
         return $this->beginSignIn($user, $remember, $request, FirstFactor::EmailCode);
     }
@@ -116,7 +164,7 @@ class SignInService
             return $this->challengeDevice($user, $remember, $firstFactor);
         }
 
-        $this->signInWithoutChallenge($user, $remember, $request);
+        $this->signInUnchanged($user, $remember, $request, errorKey: $this->firstFactorErrorKey($firstFactor));
 
         return SignInResult::SignedIn;
     }
@@ -184,14 +232,13 @@ class SignInService
     public function clearChallenge(): void
     {
         foreach (['id', 'remember', 'expires_at', 'challenge', 'first_factor', 'password'] as $key) {
-            Session::forget(static::SESSION_PREFIX . $key);
+            Session::forget(static::SESSION_PREFIX.$key);
         }
     }
 
     public function signInWithoutChallenge(User $user, bool|string|null $remember, Request $request): void
     {
-        $this->logIn($user, $remember);
-        $this->recordSignIn($user, $request);
+        $this->signInUnchanged($user, $remember, $request);
     }
 
     /**
@@ -199,8 +246,7 @@ class SignInService
      */
     public function signInNewAccount(User $user, bool|string|null $remember, Request $request): void
     {
-        $this->logIn($user, $remember);
-        $this->recordSignIn($user, $request, alert: false);
+        $this->signInUnchanged($user, $remember, $request, alert: false, errorKey: 'email');
     }
 
     /**
@@ -214,6 +260,10 @@ class SignInService
 
     public function signOut(): void
     {
+        if ($this->signOutToken()) {
+            return;
+        }
+
         $this->impersonationService->stop();
 
         Auth::logout();
@@ -223,7 +273,39 @@ class SignInService
 
     public function signOutThisDevice(): void
     {
+        if ($this->signOutToken()) {
+            return;
+        }
+
         CurrentGuard::signOutThisDevice();
+    }
+
+    /**
+     * An application signing out ends its token. There is no session to invalidate.
+     */
+    protected function signOutToken(): bool
+    {
+        // A request can carry a session cookie and a token. It's the guard the route used that decides which is signed out.
+        if (! CurrentDevice::isToken() || ! $this->routeUsesTokenGuard()) {
+            return false;
+        }
+
+        App::make(DeviceTokenService::class)->signOutCurrent();
+
+        foreach (TokenGuards::names() as $guard) {
+            $tokenGuard = Auth::guard($guard);
+
+            if ($tokenGuard instanceof TokenGuard) {
+                $tokenGuard->signedOut();
+            }
+        }
+
+        return true;
+    }
+
+    protected function routeUsesTokenGuard(): bool
+    {
+        return in_array(Auth::getDefaultDriver(), TokenGuards::names(), true);
     }
 
     protected function deviceChallengedUserOrFail(): User
@@ -231,9 +313,88 @@ class SignInService
         return $this->deviceChallengedUser() ?? throw $this->challengeExpired();
     }
 
-    protected function challengeExpired(): ValidationException
+    protected function challengeExpired(string $key = 'code'): ValidationException
     {
-        return Errors::on('code', 'This sign-in has expired. Please sign in again.');
+        return Errors::on($key, 'This sign-in has expired. Please sign in again.');
+    }
+
+    /**
+     * The field a form shows the first factor's errors under, so an expired sign-in is shown there.
+     */
+    protected function firstFactorErrorKey(FirstFactor $firstFactor): string
+    {
+        return in_array($firstFactor, [FirstFactor::SmsCode, FirstFactor::EmailCode], true) ? 'code' : 'email';
+    }
+
+    /**
+     * Signs in only if the password is still the one checked, so a reset in another request since then ends
+     * this sign-in. A sign-in that fails part-way is undone, so nobody is left signed in without a record.
+     */
+    protected function signInUnchanged(User $user, bool|string|null $remember, Request $request, bool $alert = true, string $errorKey = 'code'): void
+    {
+        $fingerprint = PasswordFingerprint::of($user);
+        $queued = $this->queuedCookieNames();
+        $signedIn = false;
+
+        // Looked up now, as the lookup may call another server, and the account stays locked until the sign-in is saved.
+        App::make(CountryService::class)->countryCode(RequestDetails::ip($request->ip()));
+
+        try {
+            $user->getConnection()->transaction(function () use ($user, $remember, $request, $alert, $fingerprint, $errorKey, &$signedIn): void {
+                $current = $user->newQuery()
+                    ->whereKey($user->getKey())
+                    ->lockForUpdate()
+                    ->first();
+
+                if (! $current instanceof User || ! PasswordFingerprint::matches($current, $fingerprint)) {
+                    $this->clearChallenge();
+
+                    throw $this->challengeExpired($errorKey);
+                }
+
+                $this->logIn($user, $remember);
+
+                $signedIn = true;
+
+                $this->recordSignIn($user, $request, $alert);
+            });
+        } catch (Throwable $exception) {
+            if ($signedIn) {
+                $this->undoSignIn($queued);
+            }
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    protected function queuedCookieNames(): array
+    {
+        return array_values(array_map(fn ($cookie): string => $cookie->getName(), Cookie::getQueuedCookies()));
+    }
+
+    /**
+     * Signs this browser back out after a sign-in that
+     * failed part-way. Only this session ends, so the
+     * person's other devices stay signed in, and the
+     * cookies the sign-in queued are never sent.
+     *
+     * @param  list<string>  $keep
+     */
+    protected function undoSignIn(array $keep): void
+    {
+        foreach ($this->queuedCookieNames() as $name) {
+            if (! in_array($name, $keep, true)) {
+                Cookie::unqueue($name);
+            }
+        }
+
+        // Forgotten quietly, as firing a sign-out would log one for a sign-in that was never saved.
+        CurrentGuard::session()?->forgetUser();
+
+        Session::invalidate();
     }
 
     protected function logIn(User $user, bool|string|null $remember): void
@@ -302,7 +463,7 @@ class SignInService
 
     protected function throttleKey(Request $request, string $email): string
     {
-        return EmailKey::for($email) . '|' . RequestDetails::throttleAddress($request->ip());
+        return EmailKey::for($email).'|'.RequestDetails::throttleAddress($request->ip());
     }
 
     protected function phoneCodeOwner(string $phone, string $code): ?User
@@ -341,12 +502,14 @@ class SignInService
         $this->clearChallenge();
 
         Session::put([
-            static::SESSION_PREFIX . 'challenge' => $challenge->value,
-            static::SESSION_PREFIX . 'first_factor' => $firstFactor->value,
-            static::SESSION_PREFIX . 'id' => $user->getKey(),
-            static::SESSION_PREFIX . 'password' => PasswordFingerprint::of($user),
-            static::SESSION_PREFIX . 'remember' => $remember,
-            static::SESSION_PREFIX . 'expires_at' => Date::now()->addMinutes(AuthConfig::integer('sign_in.challenge_expiry_in_minutes'))->getTimestamp(),
+            static::SESSION_PREFIX.'challenge' => $challenge->value,
+            static::SESSION_PREFIX.'first_factor' => $firstFactor->value,
+            static::SESSION_PREFIX.'id' => $user->getKey(),
+            static::SESSION_PREFIX.'password' => PasswordFingerprint::of($user),
+            static::SESSION_PREFIX.'remember' => $remember,
+            static::SESSION_PREFIX.'expires_at' => Date::now()
+                ->addMinutes(AuthConfig::integer('sign_in.challenge_expiry_in_minutes'))
+                ->getTimestamp(),
         ]);
     }
 
@@ -363,7 +526,7 @@ class SignInService
 
     protected function session(string $key): mixed
     {
-        return Session::get(static::SESSION_PREFIX . $key);
+        return Session::get(static::SESSION_PREFIX.$key);
     }
 
     protected function userForCredentials(string $email, string $password): User
@@ -415,7 +578,7 @@ class SignInService
 
     protected function dummyHashKey(): string
     {
-        return AuthConfig::string('sign_in.cache_prefix') . '.dummy-hash';
+        return AuthConfig::string('sign_in.cache_prefix').'.dummy-hash';
     }
 
     protected function challengeIsCurrent(): bool

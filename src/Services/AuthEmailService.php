@@ -68,6 +68,6 @@ class AuthEmailService
     {
         $broker = Config::string('auth.defaults.passwords');
 
-        return Config::integer('auth.passwords.' . $broker . '.expire');
+        return Config::integer('auth.passwords.'.$broker.'.expire');
     }
 }

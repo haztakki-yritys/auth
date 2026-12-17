@@ -29,6 +29,22 @@ class DeviceSessionFactory extends Factory
         ];
     }
 
+    /**
+     * A token row. The plain token is unknown, so it can only be found by its row. Use DeviceTokenService::issue() for one an application can send.
+     */
+    public function token(): static
+    {
+        return $this->state(fn (): array => [
+            'session_id' => null,
+            'token_hash' => hash('sha256', Str::random(64)),
+            'token_key_id' => null,
+            'abilities' => ['*'],
+            'client_name' => 'Test app',
+            'device_name' => 'Test device',
+            'created_at' => Date::now(),
+        ]);
+    }
+
     public function modelName(): string
     {
         return AuthConfig::deviceSessionModel();

@@ -2,13 +2,13 @@
 
 - [Introduction](#introduction)
 - [Package controllers](#package-controllers)
-- [Named routes your app needs](#named-routes-your-app-needs)
+- [Named routes your application needs](#named-routes-your-application-needs)
 - [Messages after a redirect](#messages-after-a-redirect)
 - [The home page](#the-home-page)
 
 ## Introduction
 
-Auth registers no routes of its own. You define the routes and build the pages. Auth's emails and redirects find them by name, as set in the `routes` config.
+Auth registers no routes of its own. You define the routes and build the pages. Auth's emails and redirects find them by name, as set in the `routes` configuration.
 
 ## Package controllers
 
@@ -69,11 +69,11 @@ You also need Laravel's `password.confirm` route, and with two-factor authentica
 
 Nothing changes when the link is only opened, so a mail scanner that follows it does no harm.
 
-## Named routes your app needs
+## Named routes your application needs
 
 Auth's emails and redirects link to these named routes:
 
-| Config key | Default name | Used for |
+| Configuration key | Default name | Used for |
 |---|---|---|
 | `account_reclaim` | `account.reclaim` | The link that reclaims an account |
 | `email_change_confirm` | `email.change.confirm` | The link that confirms an email change |
@@ -81,7 +81,7 @@ Auth's emails and redirects link to these named routes:
 | `identity_confirm` | `identity.confirm` | Where [`RequireSecondFactor`](confirming-identity.md#requiring-a-second-factor) sends someone with two-factor authentication |
 | `invitation_accept` | `invitation.accept` | The link in an invitation |
 | `login` | `login` | Signed-out redirects, after [remote sign-out](devices.md), and after a [two-factor reset](two-factor-authentication.md#two-factor-reset) |
-| `password_confirm` | `password.confirm` | [Confirming identity](confirming-identity.md) with a password, before an email change, phone change or two-factor setup |
+| `password_confirm` | `password.confirm` | [Confirming identity](confirming-identity.md) with a password, before an email change, phone change, or two-factor setup |
 | `password_request` | `password.request` | Links to your forgot password page, and after [reclaiming an account](profile.md#reclaiming-an-account) |
 | `password_reset` | `password.reset` | The link in the reset email |
 | `profile` | `profile.edit` | After an [email change](profile.md#email-changes) |
@@ -89,7 +89,7 @@ Auth's emails and redirects link to these named routes:
 | `two_factor_reset_cancel` | `two-factor.reset.cancel` | The link that cancels a two-factor reset |
 | `two_factor_reset_complete` | `two-factor.reset.complete` | The link that finishes a two-factor reset |
 
-Rename any of them in the `routes` config:
+Rename any of them in the `routes` configuration:
 
 ```php
 'routes' => [

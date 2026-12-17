@@ -18,4 +18,9 @@ class ImpersonationException extends RuntimeException
     {
         return new self(Lang::get('Nobody can impersonate themselves.'));
     }
+
+    public static function notWithTokens(): self
+    {
+        return new self(Lang::get('Impersonation works in the browser only, never with an application token.'));
+    }
 }

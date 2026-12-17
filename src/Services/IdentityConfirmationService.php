@@ -8,6 +8,7 @@ use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\Errors;
 use Illuminate\Support\Facades\Auth;
+use SensitiveParameter;
 
 class IdentityConfirmationService
 {
@@ -17,7 +18,7 @@ class IdentityConfirmationService
         protected ConfirmationSession $confirmationSession,
     ) {}
 
-    public function confirmPassword(User $user, string $password): void
+    public function confirmPassword(User $user, #[SensitiveParameter] string $password): void
     {
         $this->throttleService->hitAll($this->confirmationSession->limiters($user), 'password');
 
@@ -28,7 +29,7 @@ class IdentityConfirmationService
         $this->confirmationSession->markConfirmed($user, ConfirmationMethod::Password);
     }
 
-    public function confirmTwoFactorCode(User $user, string $code): void
+    public function confirmTwoFactorCode(User $user, #[SensitiveParameter] string $code): void
     {
         $this->throttleService->hitAll($this->confirmationSession->limiters($user), 'code');
 

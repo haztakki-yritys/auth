@@ -1,0 +1,38 @@
+name: Audit the PHP packages
+
+on:
+  workflow_call:
+    secrets:
+      COMPOSER_AUTH:
+        description: Composer's credentials for private packages, such as Flux Pro.
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
+
+jobs:
+  audit:
+    name: Composer audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          coverage: none
+
+      # A package doesn't commit composer.lock, so one is made first, without
+      # installing anything. The audit checks what a new install will get.
+      - name: Lock the packages
+        if: hashFiles('composer.lock') == ''
+        run: composer update --no-install --no-interaction --no-progress
+
+      # The audit reads composer.lock, so nothing needs installing. An abandoned
+      # package is reported, though only a known vulnerability fails the run.
+      - name: Audit the packages
+        run: composer audit --locked --abandoned=report

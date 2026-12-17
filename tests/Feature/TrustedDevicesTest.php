@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Haztakki\Auth\Services\ImpersonationService;
+use Haztakki\Auth\Services\PasswordService;
 use Haztakki\Auth\Services\SignInService;
 use Haztakki\Auth\Services\TrustedDeviceService;
 use Haztakki\Auth\Tests\Fixtures\User;
@@ -13,6 +14,7 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use PragmaRX\Google2FA\Google2FA;
@@ -38,19 +40,26 @@ beforeEach(function () {
 
 function signInWithCode(bool $trust): TestResponse
 {
-    test()->postJson('/sign-in', ['email' => test()->user->email])->assertSee('TwoFactorRequired');
+    test()
+        ->postJson('/sign-in', ['email' => test()->user->email])
+        ->assertSee('TwoFactorRequired');
 
     Date::setTestNow(Date::now()->addMinute());
 
-    return test()->postJson('/two-factor', [
-        'code' => (new Google2FA)->getCurrentOtp('TESTSECRET234567'),
-        'trust' => $trust,
-    ])->assertSee('signed in');
+    return test()
+        ->postJson('/two-factor', [
+            'code' => (new Google2FA)->getCurrentOtp('TESTSECRET234567'),
+            'trust' => $trust,
+        ])
+        ->assertSee('signed in');
 }
 
 function newBrowserWith(?string $trusted): void
 {
-    App::make('session')->driver()->flush();
+    App::make('session')
+        ->driver()
+        ->flush();
+
     Auth::forgetGuards();
     test()->flushHeaders();
 
@@ -62,7 +71,9 @@ function newBrowserWith(?string $trusted): void
 }
 
 test('a trusted device skips the two-factor code', function () {
-    $trusted = (string) signInWithCode(trust: true)->getCookie('trusted_device')?->getValue();
+    $trusted = (string) signInWithCode(trust: true)
+        ->getCookie('trusted_device')
+        ?->getValue();
 
     newBrowserWith($trusted);
 
@@ -78,7 +89,9 @@ test('a device is not trusted unless the person asks', function () {
 });
 
 test('changing the password stops other devices being trusted', function () {
-    $trusted = (string) signInWithCode(trust: true)->getCookie('trusted_device')?->getValue();
+    $trusted = (string) signInWithCode(trust: true)
+        ->getCookie('trusted_device')
+        ?->getValue();
 
     $this->user->fresh()?->changePassword('a-new-password-123');
 
@@ -88,7 +101,9 @@ test('changing the password stops other devices being trusted', function () {
 });
 
 test('forgetting trusted devices asks for a code again', function () {
-    $trusted = (string) signInWithCode(trust: true)->getCookie('trusted_device')?->getValue();
+    $trusted = (string) signInWithCode(trust: true)
+        ->getCookie('trusted_device')
+        ?->getValue();
 
     $this->user->fresh()?->forgetTrustedDevices();
 
@@ -98,7 +113,9 @@ test('forgetting trusted devices asks for a code again', function () {
 });
 
 test('trust is ignored with the feature off', function () {
-    $trusted = (string) signInWithCode(trust: true)->getCookie('trusted_device')?->getValue();
+    $trusted = (string) signInWithCode(trust: true)
+        ->getCookie('trusted_device')
+        ?->getValue();
 
     Config::set('haztakki-auth.features.trusted_devices', false);
 
@@ -108,7 +125,9 @@ test('trust is ignored with the feature off', function () {
 });
 
 test('a trusted device cookie doesn\'t work for another account', function () {
-    $trusted = (string) signInWithCode(trust: true)->getCookie('trusted_device')?->getValue();
+    $trusted = (string) signInWithCode(trust: true)
+        ->getCookie('trusted_device')
+        ?->getValue();
 
     $other = User::factory()
         ->withTwoFactor('TESTSECRET234567')
@@ -120,7 +139,9 @@ test('a trusted device cookie doesn\'t work for another account', function () {
 });
 
 test('a device stops being trusted after the trust duration', function () {
-    $trusted = (string) signInWithCode(trust: true)->getCookie('trusted_device')?->getValue();
+    $trusted = (string) signInWithCode(trust: true)
+        ->getCookie('trusted_device')
+        ?->getValue();
 
     Date::setTestNow(Date::now()->addDays(31));
     newBrowserWith($trusted);
@@ -129,9 +150,11 @@ test('a device stops being trusted after the trust duration', function () {
 });
 
 test('a changed trusted device cookie is refused', function () {
-    $trusted = (string) signInWithCode(trust: true)->getCookie('trusted_device')?->getValue();
+    $trusted = (string) signInWithCode(trust: true)
+        ->getCookie('trusted_device')
+        ?->getValue();
 
-    newBrowserWith($trusted . 'x');
+    newBrowserWith($trusted.'x');
 
     $this->postJson('/sign-in', ['email' => $this->user->email])->assertSee('TwoFactorRequired');
 });
@@ -164,4 +187,25 @@ test('a trusted-device cookie isn\'t sent to an admin\'s browser while impersona
     App::make(TrustedDeviceService::class)->forgetOtherDevices($this->user);
 
     expect(Cookie::queued('trusted_device'))->toBeNull();
+});
+
+test('a password reset on a trusted device signs straight in, as before', function () {
+    $trusted = (string) signInWithCode(trust: true)
+        ->getCookie('trusted_device')
+        ?->getValue();
+
+    Route::middleware('web')->post('/reset', fn (Request $request): string => App::make(PasswordService::class)
+        ->reset([
+            'email' => $this->user->email,
+            'password' => 'a-new-password-123',
+            'password_confirmation' => 'a-new-password-123',
+            'token' => Password::createToken($this->user->fresh()),
+        ], false, $request)
+        ->name);
+
+    newBrowserWith($trusted);
+
+    $this->postJson('/reset')->assertSee('SignedIn');
+
+    expect(Cookie::queued('trusted_device'))->not->toBeNull();
 });

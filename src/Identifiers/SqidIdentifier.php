@@ -37,7 +37,7 @@ class SqidIdentifier implements Identifier
 
         $prefix = $this->prefix($model);
 
-        return ($prefix === null ? '' : $prefix . Config::separator()) . Sqids::encodeId($model::class, $key);
+        return ($prefix === null ? '' : $prefix.Config::separator()).Sqids::encodeId($model::class, $key);
     }
 
     public function scope(Builder $query, mixed $identifier): void

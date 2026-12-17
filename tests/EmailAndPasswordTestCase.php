@@ -32,7 +32,7 @@ abstract class EmailAndPasswordTestCase extends TestCase
         parent::defineEnvironment($app);
 
         foreach (Feature::cases() as $feature) {
-            $app->make(Repository::class)->set('haztakki-auth.features.' . $feature->value, false);
+            $app->make(Repository::class)->set('haztakki-auth.features.'.$feature->value, false);
         }
     }
 

@@ -189,12 +189,12 @@ class OneTimeCodeService
             ]);
         }
 
-        $this->throttleService->hit($dailyLimiter, $purpose->value . '|' . $destination, $field);
+        $this->throttleService->hit($dailyLimiter, $purpose->value.'|'.$destination, $field);
     }
 
     protected function resendKey(string $destination, OneTimeCodePurpose $purpose): string
     {
-        return AuthConfig::string('one_time_codes.cache_prefix') . '.' . $purpose->value . '.' . hash('sha256', $destination);
+        return AuthConfig::string('one_time_codes.cache_prefix').'.'.$purpose->value.'.'.hash('sha256', $destination);
     }
 
     protected function waitMessage(): string
@@ -256,7 +256,7 @@ class OneTimeCodeService
 
     protected function check(string $column, string $destination, OneTimeCodePurpose $purpose, string $code, ?User $user): ?OneTimeCode
     {
-        $throttleKey = $purpose->value . '|' . $destination . '|' . RequestDetails::throttleAddress(Request::ip());
+        $throttleKey = $purpose->value.'|'.$destination.'|'.RequestDetails::throttleAddress(Request::ip());
 
         $this->throttleService->hit('one_time_code_checks', $throttleKey, 'code');
 

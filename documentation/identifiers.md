@@ -10,7 +10,7 @@
 
 ## Introduction
 
-Users, devices and passkeys appear in links, routes and broadcast channels by an identifier. You choose what that identifier is with a class in the config:
+Users, devices, and passkeys appear in links, routes, and broadcast channels by an identifier. You choose what that identifier is with a class in the configuration:
 
 ```php
 use Haztakki\Auth\Identifiers\UuidIdentifier;
@@ -18,7 +18,7 @@ use Haztakki\Auth\Identifiers\UuidIdentifier;
 'identifier' => UuidIdentifier::class,
 ```
 
-The numeric `id` always stays the primary key. Only what appears outside the app changes.
+The numeric `id` always stays the primary key. Only what appears outside the application changes.
 
 > [!WARNING]
 > Changing the identifier changes every link already sent, such as verification and email change links.
@@ -64,7 +64,7 @@ New users get a UUID automatically once `UuidIdentifier` is configured.
 composer require red-explosion/laravel-sqids
 ```
 
-Its config, published with `php artisan vendor:publish --tag=sqids-config`, sets the alphabet, length and prefixes.
+Its configuration, published with `php artisan vendor:publish --tag=sqids-config`, sets the alphabet, length, and prefixes.
 
 ## Using identifiers
 
@@ -133,9 +133,9 @@ class HandleIdentifier implements Identifier
 - `for()` returns a model's identifier.
 - `scope()` narrows a query to the model with that identifier. A value that can't be an identifier must match nothing, rather than throw.
 
-It's used for users, devices and passkeys, so each of those tables needs the column it reads.
+It's used for users, devices, and passkeys, so each of those tables needs the column it reads.
 
-Then set it in the config:
+Then set it in the configuration:
 
 ```php
 'identifier' => App\Auth\HandleIdentifier::class,

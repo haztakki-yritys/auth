@@ -35,13 +35,19 @@ test('an admin can act as someone and switch back', function () {
 
     $impersonationService->start($this->admin, $this->user);
 
-    expect(Auth::id())->toBe($this->user->getKey())
-        ->and($impersonationService->isImpersonating())->toBeTrue()
-        ->and($impersonationService->impersonator()?->is($this->admin))->toBeTrue();
+    expect(Auth::id())
+        ->toBe($this->user->getKey())
+        ->and($impersonationService->isImpersonating())
+        ->toBeTrue()
+        ->and($impersonationService->impersonator()?->is($this->admin))
+        ->toBeTrue();
 
-    expect($impersonationService->stop()?->is($this->admin))->toBeTrue()
-        ->and(Auth::id())->toBe($this->admin->getKey())
-        ->and($impersonationService->isImpersonating())->toBeFalse();
+    expect($impersonationService->stop()?->is($this->admin))
+        ->toBeTrue()
+        ->and(Auth::id())
+        ->toBe($this->admin->getKey())
+        ->and($impersonationService->isImpersonating())
+        ->toBeFalse();
 });
 
 test('impersonating is logged, and so is what the admin does meanwhile', function () {
@@ -53,13 +59,20 @@ test('impersonating is logged, and so is what the admin does meanwhile', functio
 
     $entries = $this->user->securityEvents()->get();
 
-    expect($entries->pluck('type')->all())->toBe([
-        'impersonation_ended',
-        'password_changed',
-        'impersonation_started',
-    ])
-        ->and($entries->every(fn ($entry): bool => $entry->impersonator_id === $this->admin->getKey()))->toBeTrue()
-        ->and($this->user->securityEvents()->where('type', 'signed_in')->exists())->toBeFalse();
+    expect($entries->pluck('type')->all())
+        ->toBe([
+            'impersonation_ended',
+            'password_changed',
+            'impersonation_started',
+        ])
+        ->and($entries->every(fn ($entry): bool => $entry->impersonator_id === $this->admin->getKey()))
+        ->toBeTrue()
+        ->and(
+            $this->user->securityEvents()
+                ->where('type', 'signed_in')
+                ->exists(),
+        )
+        ->toBeFalse();
 });
 
 test('the person gets no device or sign-in alert', function () {
@@ -67,8 +80,14 @@ test('the person gets no device or sign-in alert', function () {
 
     App::make(DeviceSessionService::class)->start($this->user, Request::instance());
 
-    expect(DeviceSession::query()->where('user_id', $this->user->getKey())->exists())->toBeFalse()
-        ->and($this->user->recognisedDevices()->exists())->toBeFalse();
+    expect(
+        DeviceSession::query()
+            ->where('user_id', $this->user->getKey())
+            ->exists(),
+    )
+        ->toBeFalse()
+        ->and($this->user->recognisedDevices()->exists())
+        ->toBeFalse();
 });
 
 test('signing out while impersonating leaves the person\'s remember token alone', function () {
@@ -77,8 +96,10 @@ test('signing out while impersonating leaves the person\'s remember token alone'
     App::make(ImpersonationService::class)->start($this->admin, $this->user);
     App::make(SignInService::class)->signOut();
 
-    expect($this->user->fresh()?->getRememberToken())->toBe('their-token')
-        ->and(Auth::check())->toBeFalse();
+    expect($this->user->fresh()?->getRememberToken())
+        ->toBe('their-token')
+        ->and(Auth::check())
+        ->toBeFalse();
 });
 
 test('nobody can impersonate themselves', function () {
@@ -98,8 +119,10 @@ test('the admin\'s password confirmation doesn\'t carry over', function () {
 
     App::make(ImpersonationService::class)->start($this->admin, $this->user);
 
-    expect(App::make(IdentityConfirmationService::class)->isConfirmed($this->admin))->toBeFalse()
-        ->and(App::make(IdentityConfirmationService::class)->isConfirmed($this->user))->toBeFalse();
+    expect(App::make(IdentityConfirmationService::class)->isConfirmed($this->admin))
+        ->toBeFalse()
+        ->and(App::make(IdentityConfirmationService::class)->isConfirmed($this->user))
+        ->toBeFalse();
 });
 
 test('changing the person\'s password doesn\'t give the admin their remember cookie', function () {
@@ -117,8 +140,10 @@ test('a browser impersonating a deleted admin is signed out', function () {
 
     $this->admin->delete();
 
-    expect(App::make(ImpersonationService::class)->stop())->toBeNull()
-        ->and(Auth::check())->toBeFalse();
+    expect(App::make(ImpersonationService::class)->stop())
+        ->toBeNull()
+        ->and(Auth::check())
+        ->toBeFalse();
 });
 
 test('switching back is refused once the admin\'s password has changed', function () {
@@ -128,8 +153,10 @@ test('switching back is refused once the admin\'s password has changed', functio
 
     $this->admin->forceFill(['password' => 'a-brand-new-password'])->save();
 
-    expect($impersonationService->stop())->toBeNull()
-        ->and(Auth::check())->toBeFalse();
+    expect($impersonationService->stop())
+        ->toBeNull()
+        ->and(Auth::check())
+        ->toBeFalse();
 
     $this->assertSecurityLogged($this->user, 'impersonation_ended');
 });
@@ -145,8 +172,18 @@ test('the admin\'s device stays listed while impersonating', function () {
 
     App::make(DeviceSessionService::class)->start($this->user, Request::instance());
 
-    expect(DeviceSession::query()->where('user_id', $this->admin->getKey())->value('last_activity'))->toBe(Date::now()->getTimestamp())
-        ->and(DeviceSession::query()->where('user_id', $this->user->getKey())->exists())->toBeFalse();
+    expect(
+        DeviceSession::query()
+            ->where('user_id', $this->admin->getKey())
+            ->value('last_activity'),
+    )
+        ->toBe(Date::now()->getTimestamp())
+        ->and(
+            DeviceSession::query()
+                ->where('user_id', $this->user->getKey())
+                ->exists(),
+        )
+        ->toBeFalse();
 });
 
 test('an impersonation ended by force is logged against the admin', function () {
@@ -158,13 +195,17 @@ test('an impersonation ended by force is logged against the admin', function () 
 
     $impersonationService->stop();
 
-    expect($this->user->securityEvents()->where('type', 'signed_out')->value('impersonator_id'))->toBe($this->admin->getKey());
+    expect(
+        $this->user->securityEvents()
+            ->where('type', 'signed_out')
+            ->value('impersonator_id'),
+    )->toBe($this->admin->getKey());
 });
 
 test('an admin\'s own second-factor confirmation doesn\'t carry over to the person they act as', function () {
     $this->user->forceFill([
         'two_factor_secret' => Crypt::encryptString('TESTSECRET234567'),
-        'two_factor_confirmed_at' => now(),
+        'two_factor_confirmed_at' => Date::now(),
     ])->save();
 
     $this->confirmIdentity($this->admin);

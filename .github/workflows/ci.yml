@@ -1,0 +1,37 @@
+name: Check the application
+
+on:
+  push:
+    branches:
+      - master
+
+  pull_request:
+
+# A new push cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+    secrets: inherit
+    with:
+      databases: sqlite, mysql, mariadb, postgres
+      php-versions: '8.5'
+      redis: true
+
+  pint:
+    uses: ./.github/workflows/pint.yml
+    secrets: inherit
+
+  phpstan:
+    uses: ./.github/workflows/phpstan.yml
+    secrets: inherit
+
+  audit:
+    uses: ./.github/workflows/audit.yml
+    secrets: inherit

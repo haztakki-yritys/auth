@@ -27,11 +27,11 @@ test('a user is bound in a route by the configured identifier', function (string
     $user = User::factory()
         ->create();
 
-    $this->get('/people/' . $user->identifier())
+    $this->get('/people/'.$user->identifier())
         ->assertOk()
         ->assertSee((string) $user->getKey());
 
-    $this->get('/people/' . $user->getAttribute($other))
+    $this->get('/people/'.$user->getAttribute($other))
         ->assertNotFound();
 })
     ->with('identifiers');
@@ -45,11 +45,11 @@ test('a device session is bound in a route by the configured identifier', functi
     $deviceSession = DeviceSession::factory()
         ->create();
 
-    $this->get('/devices/' . $deviceSession->identifier())
+    $this->get('/devices/'.$deviceSession->identifier())
         ->assertOk()
         ->assertSee((string) $deviceSession->getKey());
 
-    $this->get('/devices/' . $deviceSession->getAttribute($other))
+    $this->get('/devices/'.$deviceSession->getAttribute($other))
         ->assertNotFound();
 })
     ->with('identifiers');
@@ -75,11 +75,11 @@ test('a passkey is bound in a route by the configured identifier', function (str
 
     $passkey = Passkey::query()->findOrFail($id);
 
-    $this->get('/passkeys/' . $passkey->identifier())
+    $this->get('/passkeys/'.$passkey->identifier())
         ->assertOk()
         ->assertSee((string) $id);
 
-    $this->get('/passkeys/' . $passkey->getAttribute($other))
+    $this->get('/passkeys/'.$passkey->getAttribute($other))
         ->assertNotFound();
 })
     ->with('identifiers');
@@ -88,12 +88,12 @@ test('a route that names the configured identifier as its key still binds', func
     useIdentifier($identifier);
 
     Route::middleware(SubstituteBindings::class)
-        ->get('/people/{user:' . $identifier . '}', fn (User $user): string => (string) $user->getKey());
+        ->get('/people/{user:'.$identifier.'}', fn (User $user): string => (string) $user->getKey());
 
     $user = User::factory()
         ->create();
 
-    $this->get('/people/' . $user->identifier())
+    $this->get('/people/'.$user->identifier())
         ->assertOk()
         ->assertSee((string) $user->getKey());
 })
@@ -116,11 +116,11 @@ test('a device is bound as a scoped child of its user', function (string $identi
     $someoneElse = User::factory()
         ->create();
 
-    $this->get('/people/' . $deviceSession->user->identifier() . '/devices/' . $deviceSession->identifier())
+    $this->get('/people/'.$deviceSession->user->identifier().'/devices/'.$deviceSession->identifier())
         ->assertOk()
         ->assertSee((string) $deviceSession->getKey());
 
-    $this->get('/people/' . $someoneElse->identifier() . '/devices/' . $deviceSession->identifier())
+    $this->get('/people/'.$someoneElse->identifier().'/devices/'.$deviceSession->identifier())
         ->assertNotFound();
 })
     ->with([

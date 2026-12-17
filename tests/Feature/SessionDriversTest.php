@@ -39,7 +39,7 @@ function useSessionDriver(string $driver): void
 
 function useSessionFolder(): void
 {
-    $folder = sys_get_temp_dir() . '/haztakki-auth-sessions-' . Str::random(8);
+    $folder = sys_get_temp_dir().'/haztakki-auth-sessions-'.Str::random(8);
 
     File::ensureDirectoryExists($folder);
     Config::set('session.files', $folder);
@@ -61,9 +61,11 @@ test('signing a device out ends its session, whichever driver stores it', functi
 
     $user = User::factory()
         ->create();
+
     $current = DeviceSession::factory()
         ->for($user)
         ->create();
+
     $other = DeviceSession::factory()
         ->for($user)
         ->create([
@@ -71,16 +73,23 @@ test('signing a device out ends its session, whichever driver stores it', functi
         ]);
 
     $handler = Session::getHandler();
+
     $handler->write($other->session_id, serialize([
         'signed_in' => true,
     ]));
 
     expect($handler->read($other->session_id))->not->toBe('');
 
-    App::make(AccountSecurityService::class)->signOutDevice($user, $other->identifier(), $current->session_id);
+    App::make(AccountSecurityService::class)->signOutDevice($user, $other->identifier(), $current);
 
-    expect($handler->read($other->session_id))->toBe('')
-        ->and(DeviceSession::query()->whereKey($other->getKey())->exists())->toBeFalse();
+    expect($handler->read($other->session_id))
+        ->toBe('')
+        ->and(
+            DeviceSession::query()
+                ->whereKey($other->getKey())
+                ->exists(),
+        )
+        ->toBeFalse();
 })
     ->with([
         'file',
@@ -94,14 +103,22 @@ test('deleting an account ends every session, even when one has already gone fro
     App::make('session')->forgetDrivers();
 
     $user = User::factory()->create(['deletion_scheduled_at' => Date::now()->subDay()]);
-    $gone = DeviceSession::factory()->for($user)->create();
-    $live = DeviceSession::factory()->for($user)->create();
+
+    $gone = DeviceSession::factory()
+        ->for($user)
+        ->create();
+
+    $live = DeviceSession::factory()
+        ->for($user)
+        ->create();
 
     $handler = Session::getHandler();
     $handler->write($live->session_id, serialize(['signed_in' => true]));
 
-    expect($handler->read($gone->session_id))->toBe('')
-        ->and($handler->read($live->session_id))->not->toBe('');
+    expect($handler->read($gone->session_id))
+        ->toBe('')
+        ->and($handler->read($live->session_id))
+        ->not->toBe('');
 
     App::make(AccountDeletionService::class)->deleteDue();
 

@@ -21,11 +21,17 @@ test('prune removes what the package no longer needs', function () {
         'expires_at' => Date::now()->subDays(2),
     ]);
 
-    DeviceSession::factory()->for($user)->create([
-        'last_activity' => Date::now()->subDay()->getTimestamp(),
-    ]);
+    DeviceSession::factory()
+        ->for($user)
+        ->create([
+            'last_activity' => Date::now()
+                ->subDay()
+                ->getTimestamp(),
+        ]);
 
-    $current = DeviceSession::factory()->for($user)->create();
+    $current = DeviceSession::factory()
+        ->for($user)
+        ->create();
 
     $this->artisan('haztakki:auth:prune')
         ->expectsOutputToContain('1 one-time code pruned.')
@@ -35,7 +41,11 @@ test('prune removes what the package no longer needs', function () {
         ->expectsOutputToContain('0 reclaimable addresses pruned.')
         ->assertSuccessful();
 
-    expect(DeviceSession::query()->sole()->is($current))->toBeTrue();
+    expect(
+        DeviceSession::query()
+            ->sole()
+            ->is($current),
+    )->toBeTrue();
 });
 
 test('delete-accounts says when the feature is off and deletes nothing', function () {

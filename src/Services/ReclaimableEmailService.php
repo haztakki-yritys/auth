@@ -17,7 +17,9 @@ class ReclaimableEmailService
 {
     public function hold(User $user, string $email): CarbonInterface
     {
-        $expiresAt = Date::now()->startOfSecond()->addMinutes(AuthConfig::integer('email_changes.reclaim_expiry_in_minutes'));
+        $expiresAt = Date::now()
+            ->startOfSecond()
+            ->addMinutes(AuthConfig::integer('email_changes.reclaim_expiry_in_minutes'));
 
         $this->query()->insert([
             'user_id' => $user->getKey(),
@@ -82,6 +84,8 @@ class ReclaimableEmailService
 
     protected function query(): Builder
     {
-        return AuthConfig::userModel()::query()->getConnection()->table(AuthConfig::table('reclaimable_emails'));
+        return AuthConfig::userModel()::query()
+            ->getConnection()
+            ->table(AuthConfig::table('reclaimable_emails'));
     }
 }

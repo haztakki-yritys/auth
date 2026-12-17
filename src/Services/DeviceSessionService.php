@@ -11,8 +11,8 @@ use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Events\DeviceSessionEnded;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\CurrentDevice;
 use Haztakki\Auth\Support\RequestDetails;
-use Haztakki\Auth\Support\Strings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
@@ -57,7 +57,7 @@ class DeviceSessionService
      */
     public function start(User $user, Request $request): void
     {
-        if (! Feature::DeviceSessions->isEnabled() || ! $request->hasSession()) {
+        if (! Feature::DeviceSessions->isEnabled() || ! $request->hasSession() || CurrentDevice::isToken($request)) {
             return;
         }
 
@@ -71,13 +71,13 @@ class DeviceSessionService
     /**
      * @internal
      */
-    public function otherDevice(User $user, string $identifier, string $currentSessionId): ?DeviceSession
+    public function otherDevice(User $user, string $identifier, ?DeviceSession $current): ?DeviceSession
     {
         Feature::DeviceSessions->ensureEnabled();
 
         return $this->query()
             ->where('user_id', $user->getKey())
-            ->where('session_id', '!=', $currentSessionId)
+            ->when($current instanceof DeviceSession, fn (Builder $query): Builder => $query->whereKeyNot($current?->getKey()))
             ->whereIdentifier($identifier)
             ->first();
     }
@@ -105,6 +105,17 @@ class DeviceSessionService
     /**
      * @internal
      *
+     * Ends one device of either kind, even with device sessions off, so a token can always be revoked. A session is
+     * destroyed in the session store, and a token's row is its only copy. Returns whether it was still there.
+     */
+    public function revoke(DeviceSession $device, DeviceSessionEndReason $reason): bool
+    {
+        return $this->destroyAndEnd(new EloquentCollection([$device]), $reason) > 0;
+    }
+
+    /**
+     * @internal
+     *
      * @return EloquentCollection<int, DeviceSession>
      */
     public function forUser(User $user): EloquentCollection
@@ -113,7 +124,9 @@ class DeviceSessionService
             return new EloquentCollection;
         }
 
-        return $this->query()->where('user_id', $user->getKey())->get();
+        return $this->query()
+            ->where('user_id', $user->getKey())
+            ->get();
     }
 
     /**
@@ -121,13 +134,15 @@ class DeviceSessionService
      *
      * @param  EloquentCollection<int, DeviceSession>  $sessions
      */
-    public function destroyAndEnd(EloquentCollection $sessions, DeviceSessionEndReason $reason): void
+    public function destroyAndEnd(EloquentCollection $sessions, DeviceSessionEndReason $reason): int
     {
         foreach ($sessions as $deviceSession) {
-            Session::getHandler()->destroy($deviceSession->session_id);
+            if ($deviceSession->session_id !== null) {
+                Session::getHandler()->destroy($deviceSession->session_id);
+            }
         }
 
-        $this->endAll($sessions, $reason);
+        return $this->endAll($sessions, $reason);
     }
 
     /**
@@ -155,7 +170,7 @@ class DeviceSessionService
 
         return $this->query()
             ->where('user_id', $user->getKey())
-            ->where('last_activity', '>=', $this->expiredBefore())
+            ->whereNot(fn (Builder $query) => $this->whereExpired($query))
             ->orderByDesc('last_activity')
             ->get();
     }
@@ -165,27 +180,39 @@ class DeviceSessionService
      *
      * @return Collection<int, DeviceSession>
      */
-    public function others(User $user, ?string $except): Collection
+    public function others(User $user, ?DeviceSession $except): Collection
     {
         Feature::DeviceSessions->ensureEnabled();
 
         return $this->query()
             ->where('user_id', $user->getKey())
-            ->when(Strings::filled($except) !== null, fn (Builder $query): Builder => $query->where('session_id', '!=', $except))
+            ->when($except instanceof DeviceSession, fn (Builder $query): Builder => $query->whereKeyNot($except?->getKey()))
             ->get();
     }
 
     /**
      * @internal
      */
-    public function current(User $user, string $sessionId): ?DeviceSession
+    public function current(User $user): ?DeviceSession
     {
         Feature::DeviceSessions->ensureEnabled();
 
-        return $this->query()
-            ->where('user_id', $user->getKey())
-            ->where('session_id', $sessionId)
-            ->first();
+        return CurrentDevice::for($user);
+    }
+
+    /**
+     * @internal
+     */
+    public function isExpired(DeviceSession $device): bool
+    {
+        if (! $device->isToken()) {
+            return $device->last_activity < $this->expiredBefore();
+        }
+
+        $idleBefore = $this->tokenIdleBefore();
+
+        return ($idleBefore !== null && $device->last_activity < $idleBefore)
+            || ($device->expires_at !== null && ! $device->expires_at->isFuture());
     }
 
     public function refreshIntervalInSeconds(): int
@@ -201,7 +228,7 @@ class DeviceSessionService
         $pruned = 0;
 
         $this->query()
-            ->where('last_activity', '<', $this->expiredBefore())
+            ->where(fn (Builder $query) => $this->whereExpired($query))
             ->chunkById(500, function (EloquentCollection $sessions) use (&$pruned): void {
                 $this->endAll($sessions, DeviceSessionEndReason::Expired);
 
@@ -230,19 +257,28 @@ class DeviceSessionService
     /**
      * @param  EloquentCollection<int, DeviceSession>  $sessions
      */
-    protected function endAll(EloquentCollection $sessions, DeviceSessionEndReason $reason): void
+    /**
+     * Each device is removed on its own, so when two requests end the same one, only one says it ended.
+     *
+     * @param  EloquentCollection<int, DeviceSession>  $sessions
+     */
+    protected function endAll(EloquentCollection $sessions, DeviceSessionEndReason $reason): int
     {
-        if ($sessions->isEmpty()) {
-            return;
-        }
-
-        $this->query()
-            ->whereKey($sessions->modelKeys())
-            ->delete();
+        $ended = 0;
 
         foreach ($sessions as $deviceSession) {
-            DeviceSessionEnded::dispatch($deviceSession, $reason);
+            $deleted = $this->query()
+                ->whereKey($deviceSession->getKey())
+                ->delete();
+
+            if ($deleted > 0) {
+                DeviceSessionEnded::dispatch($deviceSession, $reason);
+
+                $ended++;
+            }
         }
+
+        return $ended;
     }
 
     /**
@@ -278,13 +314,47 @@ class DeviceSessionService
     {
         $this->end($this->query()
             ->where('user_id', $user->getKey())
-            ->where('last_activity', '<', $this->expiredBefore()), DeviceSessionEndReason::Expired);
+            ->where(fn (Builder $query) => $this->whereExpired($query)), DeviceSessionEndReason::Expired);
+    }
+
+    /**
+     * Sessions end with the session lifetime. Tokens end when idle too long, or at their own end.
+     *
+     * @param  Builder<DeviceSession>  $query
+     */
+    protected function whereExpired(Builder $query): void
+    {
+        $idleBefore = $this->tokenIdleBefore();
+
+        $query
+            ->where(fn (Builder $sessions) => $sessions
+                ->whereNull('token_hash')
+                ->where('last_activity', '<', $this->expiredBefore()))
+            ->orWhere(fn (Builder $tokens) => $tokens
+                ->whereNotNull('token_hash')
+                ->where(fn (Builder $ended) => $ended
+                    ->when($idleBefore !== null, fn (Builder $idle) => $idle->where('last_activity', '<', $idleBefore))
+                    ->orWhere(fn (Builder $ended) => $ended
+                        ->whereNotNull('expires_at')
+                        ->where('expires_at', '<=', Date::now()))));
     }
 
     protected function expiredBefore(): int
     {
         return Date::now()
             ->subMinutes(AuthConfig::sessionLifetimeInMinutes())
+            ->getTimestamp();
+    }
+
+    /**
+     * Null when tokens.idle_expiry_in_days is null, so tokens never end by going unused.
+     */
+    protected function tokenIdleBefore(): ?int
+    {
+        $days = AuthConfig::nullableInteger('tokens.idle_expiry_in_days');
+
+        return $days === null ? null : Date::now()
+            ->subDays($days)
             ->getTimestamp();
     }
 }

@@ -53,7 +53,9 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     use HasAuthAttributes;
     use HasConfiguredIdentifier;
 
-    /** @use HasFactory<Factory<static>> */
+    /**
+     * @use HasFactory<Factory<static>>
+     */
     use HasFactory;
 
     use ManagesAccount;

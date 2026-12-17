@@ -17,7 +17,7 @@ A form with a single "remember me" checkbox can pass `$request->boolean('remembe
 
 ## Choices
 
-Set the choices in the config, in minutes, with `null` meaning forever:
+Set the choices in the configuration, in minutes, with `null` meaning forever:
 
 ```php
 'remember' => [
@@ -62,8 +62,10 @@ Each [device](devices.md#listing-devices) records the choice it signed in with.
 
 ## How remembering works
 
-The server enforces each choice, not just the browser. The choice and when it ends are kept in an encrypted `remember_choice` cookie beside Laravel's remember cookie. Once a choice ends, a copied cookie no longer signs anyone in. Removing a choice from the config stops it working too.
+The server enforces each choice, not just the browser. The choice and when it ends are kept in an encrypted `remember_choice` cookie beside Laravel's remember cookie. Once a choice ends, a copied cookie no longer signs anyone in. Removing a choice from the configuration stops it working too.
 
-Passkey sign-ins, and any `Auth::login($user, true)` in your app, get the default choice.
+Passkey sign-ins, and any `Auth::login($user, true)` in your application, get the default choice.
+
+For an [application](api-clients.md#remember-me), the choice sets when its token ends. With no choice, or one that lasts forever, it lasts until it goes unused for `tokens.idle_expiry_in_days`.
 
 [Signing out other devices](devices.md#signing-devices-out) or changing the password stops every other remembered device from signing back in.

@@ -37,7 +37,7 @@ class FakeSmsTransport implements SmsTransport
         $message = $this->lastMessage($to);
         $digits = AuthConfig::integer('one_time_codes.digits');
 
-        preg_match_all('/(?<!\d)\d{' . $digits . '}(?!\d)/', $message, $matches);
+        preg_match_all('/(?<!\d)\d{'.$digits.'}(?!\d)/', $message, $matches);
 
         Assert::assertCount(1, $matches[0], "The last SMS message has no single {$digits}-digit code: [{$message}].");
 

@@ -56,6 +56,27 @@ class ThrottleService
         }
     }
 
+    /**
+     * Seconds until the limiter lets the key through again, or null when it may go ahead.
+     */
+    public function blockedFor(string $limiter, string $key): ?int
+    {
+        if (! $this->enabled()) {
+            return null;
+        }
+
+        $cacheKey = $this->cacheKey($limiter, $key);
+
+        return RateLimiter::tooManyAttempts($cacheKey, $this->maxAttempts($limiter)) ? max(1, RateLimiter::availableIn($cacheKey)) : null;
+    }
+
+    public function count(string $limiter, string $key): void
+    {
+        if ($this->enabled()) {
+            RateLimiter::hit($this->cacheKey($limiter, $key), $this->decayInSeconds($limiter));
+        }
+    }
+
     public function clear(string $limiter, string $key): void
     {
         RateLimiter::clear($this->cacheKey($limiter, $key));
@@ -68,16 +89,16 @@ class ThrottleService
 
     protected function maxAttempts(string $limiter): int
     {
-        return AuthConfig::integer('throttle.limiters.' . $limiter . '.max_attempts');
+        return AuthConfig::integer('throttle.limiters.'.$limiter.'.max_attempts');
     }
 
     protected function decayInSeconds(string $limiter): int
     {
-        return AuthConfig::integer('throttle.limiters.' . $limiter . '.decay_in_seconds');
+        return AuthConfig::integer('throttle.limiters.'.$limiter.'.decay_in_seconds');
     }
 
     protected function cacheKey(string $limiter, string $key): string
     {
-        return AuthConfig::string('throttle.cache_prefix') . '.' . $limiter . '.' . hash('sha256', $key);
+        return AuthConfig::string('throttle.cache_prefix').'.'.$limiter.'.'.hash('sha256', $key);
     }
 }

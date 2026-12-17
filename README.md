@@ -1,10 +1,10 @@
 # Auth
 
-Auth is a frontend-agnostic authentication backend for Laravel.
+Auth is an authentication back end for Laravel that works with any front end.
 
 ## Features
 
-Features with a key can be switched on or off under `features` in the config.
+Features with a key can be switched on or off under `features` in the configuration.
 
 | Feature | Key | Default |
 |---|---|---|
@@ -20,6 +20,7 @@ Features with a key can be switched on or off under `features` in the config.
 | [Emailed sign-in codes](documentation/signing-in.md#with-an-emailed-code) | `email_sign_in` | On |
 | [New device checks](documentation/signing-in.md#new-device-checks) | `new_device_verification` | Off |
 | [Devices and remote sign-out](documentation/devices.md) | `device_sessions` | On |
+| [Applications and API tokens](documentation/api-clients.md), bound to the device with DPoP | `api_tokens` | On |
 | [Sign-in alerts](documentation/emails.md#sign-in-alerts) | `sign_in_alerts` | On |
 | [Security log](documentation/security-log.md) | `security_log` | On |
 | [Invitations](documentation/invitations.md) | `invitations` | On |
@@ -28,7 +29,7 @@ Features with a key can be switched on or off under `features` in the config.
 
 ## Requirements
 
-Auth needs PHP 8.5 with the `intl` extension, and Laravel 13.
+Auth needs PHP 8.5 with the `intl` and `openssl` extensions, and Laravel 13.
 
 ## Installation
 
@@ -50,7 +51,7 @@ class User extends Authenticatable
 }
 ```
 
-Then publish the config and migrations, and migrate:
+Then publish the configuration and migrations, and migrate:
 
 ```bash
 php artisan vendor:publish --tag=haztakki-auth-config
@@ -68,6 +69,6 @@ The full documentation is in [`documentation`](documentation/README.md). To work
 
 If you discover a security vulnerability, please email [security@haztakki.solutions](mailto:security@haztakki.solutions) instead of opening an issue. See [SECURITY.md](SECURITY.md).
 
-## License
+## Licence
 
-The MIT License (MIT). Please see [License File](LICENSE.md) for more information.
+The MIT License (MIT). Please see [Licence File](LICENSE.md) for more information.

@@ -10,6 +10,7 @@ use Haztakki\Auth\Exceptions\FeatureDisabledException;
 enum Feature: string
 {
     case AccountDeletion = 'account_deletion';
+    case ApiTokens = 'api_tokens';
     case DeviceSessions = 'device_sessions';
     case EmailSignIn = 'email_sign_in';
     case EmailVerification = 'email_verification';
@@ -26,7 +27,7 @@ enum Feature: string
 
     public function isEnabled(): bool
     {
-        return AuthConfig::boolean('features.' . $this->value);
+        return AuthConfig::boolean('features.'.$this->value);
     }
 
     public function ensureEnabled(): void

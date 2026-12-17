@@ -59,7 +59,9 @@ trait HasConfiguredIdentifier
     {
         // Laravel passes the model itself, not a builder, for a scoped child binding.
         if ($query instanceof Model) {
-            /** @var Builder<static> $query */
+            /**
+             * @var Builder<static> $query
+             */
             $query = $query->newQuery();
         }
 

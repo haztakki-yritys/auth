@@ -71,14 +71,19 @@ test('Laravel\'s password.confirm middleware accepts a confirmation', function (
         ->create();
 
     Route::middleware(['web', 'auth', 'password.confirm'])->get('/danger', fn (): string => 'ok');
+
     Route::middleware(['web', 'auth'])->post('/confirm', function (Request $request): string {
         App::make(IdentityConfirmationService::class)->confirmPassword($request->user(), 'password');
 
         return 'confirmed';
     });
+
     Route::get('/confirm-password', fn (): string => 'confirm page')->name('password.confirm');
 
-    $this->actingAs($user)->get('/danger')->assertRedirect();
+    $this->actingAs($user)
+        ->get('/danger')
+        ->assertRedirect();
+
     $this->post('/confirm')->assertSee('confirmed');
     $this->get('/danger')->assertSee('ok');
 });
@@ -150,17 +155,24 @@ test('a second-factor confirmation only counts for the person who made it', func
 
     $this->confirmIdentity($user);
 
-    expect(App::make(IdentityConfirmationService::class)->isConfirmedWithSecondFactor($user))->toBeTrue()
-        ->and(App::make(IdentityConfirmationService::class)->isConfirmedWithSecondFactor($other))->toBeFalse();
+    expect(App::make(IdentityConfirmationService::class)->isConfirmedWithSecondFactor($user))
+        ->toBeTrue()
+        ->and(App::make(IdentityConfirmationService::class)->isConfirmedWithSecondFactor($other))
+        ->toBeFalse();
 });
 
 test('RequireSecondFactor asks someone with two-factor for a code or passkey, not just a password', function () {
     Route::middleware(['web', 'auth', RequireSecondFactor::class])->get('/two-factor/off', fn (): string => 'allowed');
     Route::get('/confirm-identity', fn (): string => '')->name('identity.confirm');
     Route::get('/confirm-password', fn (): string => '')->name('password.confirm');
-    App::make('router')->getRoutes()->refreshNameLookups();
 
-    $user = User::factory()->withTwoFactor()->create();
+    App::make('router')
+        ->getRoutes()
+        ->refreshNameLookups();
+
+    $user = User::factory()
+        ->withTwoFactor()
+        ->create();
 
     $this->actingAs($user);
     $this->confirmIdentity($user, ConfirmationMethod::Password);
@@ -176,9 +188,14 @@ test('RequireSecondFactor asks someone with two-factor for a code or passkey, no
 test('RequireSecondFactor asks someone without two-factor for their password', function () {
     Route::middleware(['web', 'auth', RequireSecondFactor::class])->get('/passkeys/new', fn (): string => 'allowed');
     Route::get('/confirm-password', fn (): string => '')->name('password.confirm');
-    App::make('router')->getRoutes()->refreshNameLookups();
 
-    $this->actingAs(User::factory()->create())->get('/passkeys/new')->assertRedirect('/confirm-password');
+    App::make('router')
+        ->getRoutes()
+        ->refreshNameLookups();
+
+    $this->actingAs(User::factory()->create())
+        ->get('/passkeys/new')
+        ->assertRedirect('/confirm-password');
 });
 
 test('adding a passkey needs a second factor by default', function () {
@@ -191,8 +208,10 @@ test('a confirmation only counts for the person who made it', function () {
 
     App::make(IdentityConfirmationService::class)->confirmPassword($user, 'password');
 
-    expect(App::make(IdentityConfirmationService::class)->isConfirmed($user))->toBeTrue()
-        ->and(App::make(IdentityConfirmationService::class)->isConfirmed($other))->toBeFalse();
+    expect(App::make(IdentityConfirmationService::class)->isConfirmed($user))
+        ->toBeTrue()
+        ->and(App::make(IdentityConfirmationService::class)->isConfirmed($other))
+        ->toBeFalse();
 });
 
 test('signing in forgets an earlier confirmation, including Laravel\'s own', function () {
@@ -203,8 +222,10 @@ test('signing in forgets an earlier confirmation, including Laravel\'s own', fun
 
     Auth::login($other);
 
-    expect(Session::has('auth.password_confirmed_at'))->toBeFalse()
-        ->and(Session::has('haztakki-auth.confirmation'))->toBeFalse();
+    expect(Session::has('auth.password_confirmed_at'))
+        ->toBeFalse()
+        ->and(Session::has('haztakki-auth.confirmation'))
+        ->toBeFalse();
 });
 
 test('Laravel\'s own password confirmation counts for the person signed in, and nobody else', function () {
@@ -214,9 +235,12 @@ test('Laravel\'s own password confirmation counts for the person signed in, and 
     Auth::login($user);
     Session::passwordConfirmed();
 
-    expect(App::make(IdentityConfirmationService::class)->isConfirmed($user))->toBeTrue()
-        ->and(App::make(IdentityConfirmationService::class)->isConfirmed($other))->toBeFalse()
-        ->and(App::make(IdentityConfirmationService::class)->isConfirmedWithSecondFactor($user))->toBeFalse();
+    expect(App::make(IdentityConfirmationService::class)->isConfirmed($user))
+        ->toBeTrue()
+        ->and(App::make(IdentityConfirmationService::class)->isConfirmed($other))
+        ->toBeFalse()
+        ->and(App::make(IdentityConfirmationService::class)->isConfirmedWithSecondFactor($user))
+        ->toBeFalse();
 });
 
 test('a password timeout set as a string in the environment still works', function () {
@@ -236,6 +260,8 @@ test('a fresh Laravel confirmation counts even after an older one through Auth h
     Date::setTestNow(Date::now()->addHours(4));
     Session::passwordConfirmed();
 
-    expect(App::make(IdentityConfirmationService::class)->isConfirmed($user))->toBeTrue()
-        ->and(App::make(IdentityConfirmationService::class)->isConfirmedWithSecondFactor($user))->toBeFalse();
+    expect(App::make(IdentityConfirmationService::class)->isConfirmed($user))
+        ->toBeTrue()
+        ->and(App::make(IdentityConfirmationService::class)->isConfirmedWithSecondFactor($user))
+        ->toBeFalse();
 });

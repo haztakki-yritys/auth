@@ -47,7 +47,7 @@ class CountryService
 
     protected function lookupKey(string $ip): string
     {
-        return ($this->baseUrl() ?? '') . '|' . $ip;
+        return ($this->baseUrl() ?? '').'|'.$ip;
     }
 
     protected function baseUrl(): ?string
@@ -74,7 +74,7 @@ class CountryService
 
     protected function cacheKey(string $ip): string
     {
-        return AuthConfig::string('countries.cache_prefix') . '.' . hash('sha256', $this->lookupKey($ip));
+        return AuthConfig::string('countries.cache_prefix').'.'.hash('sha256', $this->lookupKey($ip));
     }
 
     protected function validCountryCode(mixed $code): ?string
@@ -108,7 +108,7 @@ class CountryService
         try {
             return Http::timeout(AuthConfig::integer('countries.timeout_in_seconds'))
                 ->acceptJson()
-                ->get(rtrim($baseUrl, '/') . '/ip/' . $ip);
+                ->get(rtrim($baseUrl, '/').'/ip/'.$ip);
         } catch (Throwable) {
             return null;
         }

@@ -10,11 +10,13 @@ use Haztakki\Auth\Http\Middleware\TrackDeviceSession;
 use Haztakki\Auth\Notifications\PasswordChanged;
 use Haztakki\Auth\Services\AccountSecurityService;
 use Haztakki\Auth\Services\DeviceSessionService;
+use Haztakki\Auth\Services\DeviceTokenService;
 use Haztakki\Auth\Services\PasswordService;
 use Haztakki\Auth\Services\ProfileService;
 use Haztakki\Auth\Services\RegistrationService;
 use Haztakki\Auth\Services\SignInService;
 use Haztakki\Auth\Services\TwoFactorService;
+use Haztakki\Auth\Support\Client;
 use Haztakki\Auth\Tests\Fixtures\User;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\App;
@@ -33,8 +35,10 @@ test('a password signs in without a device record or a country lookup', function
 
     $result = App::make(SignInService::class)->attemptPassword($user->email, 'password', false, Request::instance());
 
-    expect($result)->toBe(SignInResult::SignedIn)
-        ->and(Auth::id())->toBe($user->getKey());
+    expect($result)
+        ->toBe(SignInResult::SignedIn)
+        ->and(Auth::id())
+        ->toBe($user->getKey());
 
     Notification::assertNothingSent();
 });
@@ -78,8 +82,10 @@ test('a switched-off feature refuses to run', function (Closure $call) {
         'phone sign-in' => fn () => App::make(SignInService::class)->sendPhoneCode('+358401234567'),
         'phone verification' => fn (User $user) => App::make(ProfileService::class)->verifyPhone($user, '123456'),
         'device sessions' => fn (User $user) => App::make(DeviceSessionService::class)->active($user),
-        'remote sign-out' => fn (User $user) => App::make(AccountSecurityService::class)->signOutDevice($user, 'abc', 'session'),
+        'remote sign-out' => fn (User $user) => App::make(AccountSecurityService::class)->signOutDevice($user, 'abc'),
         'email verification' => fn (User $user) => App::make(ProfileService::class)->resendEmailVerification($user),
+        'app sign-in' => fn () => App::make(SignInService::class)->forClient(new Client('App', dpopJkt: str_repeat('a', 43))),
+        'app tokens' => fn (User $user) => App::make(DeviceTokenService::class)->issue($user, Request::instance(), new Client('App', dpopJkt: str_repeat('a', 43))),
     ])
     ->throws(FeatureDisabledException::class);
 
@@ -88,7 +94,7 @@ test('passkey routes are not registered', function () {
 });
 
 test('every migration is still published', function () {
-    expect(ServiceProvider::pathsToPublish(AuthServiceProvider::class, 'haztakki-auth-migrations'))->toHaveKey(dirname(__DIR__, 2) . '/database/migrations');
+    expect(ServiceProvider::pathsToPublish(AuthServiceProvider::class, 'haztakki-auth-migrations'))->toHaveKey(dirname(__DIR__, 2).'/database/migrations');
 });
 
 test('the device middleware lets requests through when device sessions are off', function () {
@@ -121,4 +127,14 @@ test('registering sends no verification email, and a password reset still verifi
     ], false, Request::instance());
 
     expect($user->fresh()?->hasVerifiedEmail())->toBeTrue();
+});
+
+test('without app tokens, a token guard finds no user and a bearer header is ignored', function () {
+    Route::get('/api/me', fn (Illuminate\Http\Request $request) => ['id' => $request->user()?->getKey()]);
+
+    $this->getJson('/api/me', ['Authorization' => 'Bearer hzt_'.str_repeat('a', 49)])
+        ->assertOk()
+        ->assertJson(['id' => null]);
+
+    expect(Auth::guard('token')->user())->toBeNull();
 });

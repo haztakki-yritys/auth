@@ -19,7 +19,7 @@ class MailDetails implements Htmlable, Stringable
         $lines = [];
 
         foreach ($this->rows as $label => $value) {
-            $lines[] = $label . ': ' . $value;
+            $lines[] = $label.': '.$value;
         }
 
         return implode("\n", $lines);
@@ -30,9 +30,9 @@ class MailDetails implements Htmlable, Stringable
         $rows = '';
 
         foreach ($this->rows as $label => $value) {
-            $rows .= '<tr><td style="padding: 4px 24px 4px 0; color: #71717a; white-space: nowrap; vertical-align: top;">' . e($label) . '</td><td style="padding: 4px 0;">' . e($value) . '</td></tr>';
+            $rows .= '<tr><td style="padding: 4px 24px 4px 0; color: #71717a; white-space: nowrap; vertical-align: top;">'.e($label).'</td><td style="padding: 4px 0;">'.e($value).'</td></tr>';
         }
 
-        return '<table role="presentation" style="margin: 0 0 16px; border-collapse: collapse;">' . $rows . '</table>';
+        return '<table role="presentation" style="margin: 0 0 16px; border-collapse: collapse;">'.$rows.'</table>';
     }
 }

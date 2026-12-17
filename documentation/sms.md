@@ -8,7 +8,7 @@
 
 ## Introduction
 
-Auth sends sign-in codes, phone confirmation codes and invitations by SMS. Requires the `phone` [feature](configuration.md#features).
+Auth sends sign-in codes, phone confirmation codes, and invitations by SMS. Requires the `phone` [feature](configuration.md#features).
 
 ## Sending SMS messages
 
@@ -18,7 +18,7 @@ Codes are sent by SMS from the queue. Set the sender name (up to 11 characters) 
 HAZTAKKI_AUTH_SMS_SENDER=MyApp
 ```
 
-It defaults to your app's name.
+It defaults to your application's name.
 
 ### 46elks
 
@@ -57,9 +57,9 @@ class ExampleTransport implements SmsTransport
 }
 ```
 
-`AuthConfig::smsSender()` returns the sender you set with `HAZTAKKI_AUTH_SMS_SENDER`, or your app's name. Throw an exception when sending fails, so the queued job fails and can be retried.
+`AuthConfig::smsSender()` returns the sender you set with `HAZTAKKI_AUTH_SMS_SENDER`, or your application's name. Throw an exception when sending fails, so the queued job fails and can be retried.
 
-Then set it in the config:
+Then set it in the configuration:
 
 ```php
 'sms' => [

@@ -34,7 +34,7 @@ class PhoneNumber
 
     public static function masked(string $phone): string
     {
-        return '•••• ' . static::lastDigits($phone);
+        return '•••• '.static::lastDigits($phone);
     }
 
     protected static function lastDigits(string $phone): string

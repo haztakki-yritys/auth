@@ -41,7 +41,7 @@ class SignOutBroadcast implements ShouldBroadcastNow
 
         defer(function () use ($event): void {
             static::deliver($event);
-        }, 'sessions-signed-out-' . $event->userIdentifier . '-' . implode(',', $devices));
+        }, 'sessions-signed-out-'.$event->userIdentifier.'-'.implode(',', $devices));
     }
 
     /**
@@ -50,7 +50,7 @@ class SignOutBroadcast implements ShouldBroadcastNow
     public function broadcastOn(): array
     {
         return [
-            new PrivateChannel(AuthConfig::string('broadcasting.channel') . '.' . $this->userIdentifier),
+            new PrivateChannel(AuthConfig::string('broadcasting.channel').'.'.$this->userIdentifier),
         ];
     }
 

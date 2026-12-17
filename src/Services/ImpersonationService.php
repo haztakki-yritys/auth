@@ -10,6 +10,7 @@ use Haztakki\Auth\Events\ImpersonationEnded;
 use Haztakki\Auth\Events\ImpersonationStarted;
 use Haztakki\Auth\Exceptions\ImpersonationException;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\CurrentDevice;
 use Haztakki\Auth\Support\CurrentGuard;
 use Haztakki\Auth\Support\PasswordFingerprint;
 use Illuminate\Auth\SessionGuard;
@@ -27,6 +28,10 @@ class ImpersonationService
     public function start(User $impersonator, User $user): void
     {
         Feature::Impersonation->ensureEnabled();
+
+        if (CurrentDevice::isToken()) {
+            throw ImpersonationException::notWithTokens();
+        }
 
         if ($this->isImpersonating()) {
             throw ImpersonationException::alreadyImpersonating();
@@ -105,7 +110,9 @@ class ImpersonationService
         $id = Session::get(static::SESSION_KEY);
 
         return is_int($id) || is_string($id)
-            ? AuthConfig::userModel()::query()->whereKey($id)->first()
+            ? AuthConfig::userModel()::query()
+                ->whereKey($id)
+                ->first()
             : null;
     }
 
@@ -123,7 +130,7 @@ class ImpersonationService
         $guard = $this->guard();
 
         Session::put($guard->getName(), $user->getAuthIdentifier());
-        Session::forget('password_hash_' . CurrentGuard::name());
+        Session::forget('password_hash_'.CurrentGuard::name());
         $this->confirmationSession->forget();
         Session::regenerateToken();
 

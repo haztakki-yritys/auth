@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Support;
 
+use Haztakki\Auth\Models\DeviceSession;
 use Illuminate\Support\Facades\Lang;
 
 class DeviceName
@@ -35,6 +36,20 @@ class DeviceName
         'Linux' => 'Linux',
     ];
 
+    /**
+     * A name for a device in the devices list: the application and the device it said it runs on, or the browser.
+     */
+    public static function for(DeviceSession $device): string
+    {
+        if (! $device->isToken()) {
+            return static::fromUserAgent($device->user_agent);
+        }
+
+        $names = array_values(array_filter([static::clean($device->device_name), static::clean($device->client_name)], fn (?string $name): bool => $name !== null));
+
+        return $names === [] ? static::fromUserAgent($device->user_agent) : implode(' · ', $names);
+    }
+
     public static function fromUserAgent(?string $userAgent): string
     {
         $browser = static::match($userAgent, static::$browsers);
@@ -47,6 +62,16 @@ class DeviceName
             ]),
             default => $browser ?? $system ?? Lang::get('Unknown device'),
         };
+    }
+
+    /**
+     * The application chooses these names, so anything that isn't printable is dropped.
+     */
+    protected static function clean(?string $name): ?string
+    {
+        $name = is_string($name) ? trim((string) preg_replace('/[^\P{C}]+/u', ' ', $name)) : '';
+
+        return $name === '' ? null : $name;
     }
 
     /**

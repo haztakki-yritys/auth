@@ -38,7 +38,7 @@ class RegisterController
 }
 ```
 
-`register()` takes `name`, `email` and `password`, a [remember me](remember-me.md) choice and the request, in the same order as the [sign-in](signing-in.md) methods. It:
+`register()` takes `name`, `email`, and `password`, a [remember me](remember-me.md) choice, and the request, in the same order as the [sign-in](signing-in.md) methods. It:
 
 - creates the user and fires Laravel's `Registered` event in one transaction, so a listener that fails rolls the account back,
 - signs the new user in, and records their device without a sign-in alert,

@@ -10,11 +10,11 @@
 
 ## Introduction
 
-Two-factor authentication asks for a code from an authenticator app after the password. These docs call that a two-factor code. Requires the `two_factor` [feature](configuration.md#features). For signing in with a code, see [the two-factor challenge](signing-in.md#the-two-factor-challenge).
+Two-factor authentication asks for a code from an authenticator app after the password. This documentation calls that a two-factor code. Requires the `two_factor` [feature](configuration.md#features). For signing in with a code, see [the two-factor challenge](signing-in.md#the-two-factor-challenge).
 
 ## Setting it up
 
-Setting up takes two steps, so a person can't lock themselves out with an app that was never set up.
+Setting up takes two steps, so a person can't lock themselves out with an application that was never set up.
 
 Put the setup routes behind Laravel's `password.confirm` middleware, so someone who finds a signed-in device can't set up two-factor without the password. Setting it up needs a recent identity confirmation of any kind, and `enableTwoFactor()` throws a `ValidationException` on `code` without one.
 
@@ -92,7 +92,7 @@ $request->user()->hasTwoFactorEnabled();
 $request->user()->disableTwoFactor();
 ```
 
-Turning it off needs a recent [identity confirmation with a second factor](confirming-identity.md#requiring-a-second-factor), such as a two-factor code, a recovery code or a passkey. Put the route behind `RequireSecondFactor`. Without one, `disableTwoFactor()` throws a `ValidationException` on `code`. Someone who has lost their app uses a recovery code, or a [two-factor reset](#two-factor-reset).
+Turning it off needs a recent [identity confirmation with a second factor](confirming-identity.md#requiring-a-second-factor), such as a two-factor code, a recovery code, or a passkey. Put the route behind `RequireSecondFactor`. Without one, `disableTwoFactor()` throws a `ValidationException` on `code`. Someone who has lost their application uses a recovery code, or a [two-factor reset](#two-factor-reset).
 
 For support staff, `TwoFactorService::forceDisable($user)` turns it off without a confirmation, and still emails the person and logs it. Check that whoever calls it is allowed to.
 
@@ -106,7 +106,7 @@ $signInService->completeTwoFactorChallenge($request->string('code')->toString(),
 
 With the feature off, `trustDevice` is ignored. `TrustedDeviceService::isTrusted($user, $request)` says whether the device in use is trusted.
 
-Other devices stop being trusted when the password changes, two-factor authentication is turned on again, or devices are signed out. The device in use stays trusted. Turning two-factor authentication off forgets every device, including the one in use. To ask every device for a code again:
+Other devices stop being trusted when the password changes, two-factor authentication is turned on again, or devices are signed out. The device in use stays trusted. An application gets a new trust key for that, see [Keeping a trust key](api-clients.md#keeping-a-trust-key). Turning two-factor authentication off forgets every device, including the one in use. To ask every device for a code again:
 
 ```php
 $request->user()->forgetTrustedDevices();
@@ -116,7 +116,7 @@ $request->user()->forgetTrustedDevices();
 
 Someone who has lost both their authenticator app and their recovery codes can turn two-factor off by email, after a wait. It requires the `two_factor_reset` [feature](configuration.md#features).
 
-It's off by default. It takes the password, the inbox and the wait together, so it's only as strong as the person's email account. Switch it on only if your support team can help people who miss the emails.
+It's off by default. It takes the password, the inbox, and the wait together, so it's only as strong as the person's email account. Switch it on only if your support team can help people who miss the emails.
 
 A reset is only offered to someone who reached the [two-factor challenge](signing-in.md#the-two-factor-challenge) with their password. Signing in with a code sent by email or SMS, or by resetting the password, isn't enough.
 
@@ -155,18 +155,18 @@ class TwoFactorResetController
 
 The password alone never turns two-factor off, so someone who has only stolen it can't finish a reset, however long the owner takes to notice. Someone who has only the inbox can't start one, since a password reset by email blocks it.
 
-Using a two-factor code or passkey, changing the password, or turning two-factor off or on cancels the request, and any link sent for it stops working. After a password reset, a new request can't be made until the person uses a two-factor code, recovery code or passkey again. `TwoFactorResetService::canRequest()` tells you whether to offer it.
+Using a two-factor code or passkey, changing the password, or turning two-factor off or on cancels the request, and any link sent for it stops working. After a password reset, a new request can't be made until the person uses a two-factor code, recovery code, or passkey again. `TwoFactorResetService::canRequest()` tells you whether to offer it.
 
 For a page that shows where a request stands, `isPending($user)` says whether there's one, `availableAt($user)` when it can be finished, and `lapsesAt($user)` when it stops counting. `cancel($user)` cancels it and returns whether there was one.
 
-The emailed links open your `two-factor.reset.cancel` and `two-factor.reset.complete` [routes](routes.md#named-routes-your-app-needs), pages with a button that posts to the package's `CancelTwoFactorResetController` or `CompleteTwoFactorResetController`. Each acts only on the request it was sent for.
+The emailed links open your `two-factor.reset.cancel` and `two-factor.reset.complete` [routes](routes.md#named-routes-your-application-needs), pages with a button that posts to the package's `CancelTwoFactorResetController` or `CompleteTwoFactorResetController`. Each acts only on the request it was sent for.
 
 - Cancelling sends the person to your forgot password page with `?two_factor_reset_cancelled=1`, or `?two_factor_reset_cancel_failed=1` when there was nothing to cancel.
 - Finishing sends them to your sign-in page with `?two_factor_reset_completed=1`, or `?two_factor_reset_complete_failed=1` when nothing changed.
 
 ## Configuration
 
-The `two_factor` config sets:
+The `two_factor` configuration sets:
 
 - `issuer`, the name authenticator apps show, which defaults to `app.name`,
 - `recovery_code_count` and `recovery_code_length`,

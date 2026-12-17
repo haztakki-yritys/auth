@@ -4,16 +4,23 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Events\IdentityConfirmed;
+use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\CurrentDevice;
 use Haztakki\Auth\Support\Errors;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Session;
+use LogicException;
 
 /**
+ * Whether the person proved it's them recently: in the session for a browser, on the token's
+ * own row for an application, so confirming in one application never counts for another.
+ *
  * @internal
  */
 class ConfirmationSession
@@ -26,6 +33,12 @@ class ConfirmationSession
 
     public function isConfirmed(User $user): bool
     {
+        $device = $this->tokenDevice();
+
+        if ($device instanceof DeviceSession) {
+            return $this->tokenConfirmation($device, $user) !== null;
+        }
+
         $confirmedAt = Session::get(static::LARAVEL_CONFIRMATION_KEY);
 
         if (! is_int($confirmedAt) || ! $this->isRecent($confirmedAt)) {
@@ -58,6 +71,19 @@ class ConfirmationSession
 
     public function forget(): void
     {
+        $device = $this->tokenDevice();
+
+        if ($device instanceof DeviceSession) {
+            // Written directly, as this copy of the row may be older than a confirmation made since.
+            AuthConfig::deviceSessionModel()::query()
+                ->whereKey($device->getKey())
+                ->update(['confirmed_at' => null, 'confirmed_method' => null]);
+
+            $device->forceFill(['confirmed_at' => null, 'confirmed_method' => null])->syncOriginal();
+
+            return;
+        }
+
         Session::forget([
             static::LARAVEL_CONFIRMATION_KEY,
             static::CONFIRMATION_KEY,
@@ -68,8 +94,18 @@ class ConfirmationSession
     {
         $this->throttleService->clearAll($this->limiters($user));
 
-        Session::passwordConfirmed();
-        Session::put(static::CONFIRMATION_KEY, ['method' => $method->value, 'at' => Date::now()->getTimestamp(), 'user' => (string) $user->getKey()]);
+        $device = $this->tokenDevice();
+
+        if ($device instanceof DeviceSession) {
+            if (! $device->isFor($user)) {
+                throw new LogicException('A token can only confirm the identity of the user it belongs to.');
+            }
+
+            $device->forceFill(['confirmed_at' => Date::now(), 'confirmed_method' => $method])->save();
+        } else {
+            Session::passwordConfirmed();
+            Session::put(static::CONFIRMATION_KEY, ['method' => $method->value, 'at' => Date::now()->getTimestamp(), 'user' => (string) $user->getKey()]);
+        }
 
         IdentityConfirmed::dispatch($user, $method);
     }
@@ -90,6 +126,12 @@ class ConfirmationSession
      */
     protected function confirmation(User $user): ?array
     {
+        $device = $this->tokenDevice();
+
+        if ($device instanceof DeviceSession) {
+            return $this->tokenConfirmation($device, $user);
+        }
+
         $confirmed = Session::get(static::CONFIRMATION_KEY);
 
         if (! is_array($confirmed) || ($confirmed['user'] ?? null) !== (string) $user->getKey() || ! is_string($confirmed['method'] ?? null) || ! is_int($confirmed['at'] ?? null) || ! $this->isRecent($confirmed['at'])) {
@@ -99,10 +141,28 @@ class ConfirmationSession
         return $confirmed;
     }
 
+    /**
+     * @return array{method: string, at: int, user: string}|null
+     */
+    protected function tokenConfirmation(DeviceSession $device, User $user): ?array
+    {
+        if (! $device->isFor($user) || $device->confirmed_at === null || ! $device->confirmed_method instanceof ConfirmationMethod || ! $this->isRecent($device->confirmed_at->getTimestamp())) {
+            return null;
+        }
+
+        return ['method' => $device->confirmed_method->value, 'at' => $device->confirmed_at->getTimestamp(), 'user' => (string) $user->getKey()];
+    }
+
     protected function isRecent(int $timestamp): bool
     {
         $timeout = Config::get('auth.password_timeout');
 
         return Date::now()->getTimestamp() - $timestamp <= (is_numeric($timeout) ? (int) $timeout : 10800);
+    }
+
+    // A browser's request that also carries a token keeps its confirmation in its session.
+    protected function tokenDevice(): ?DeviceSession
+    {
+        return CurrentDevice::isToken() ? CurrentDevice::token() : null;
     }
 }

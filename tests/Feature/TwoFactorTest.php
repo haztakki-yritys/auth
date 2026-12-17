@@ -21,24 +21,31 @@ test('an authenticator code works only once', function () {
     $user = User::factory()
         ->withTwoFactor('TESTSECRET234567')
         ->create();
+
     $code = (new Google2FA)->getCurrentOtp('TESTSECRET234567');
     $twoFactorService = App::make(TwoFactorService::class);
 
-    expect($twoFactorService->verify($user, $code))->toBeTrue()
-        ->and($twoFactorService->verify($user, $code))->toBeFalse();
+    expect($twoFactorService->verify($user, $code))
+        ->toBeTrue()
+        ->and($twoFactorService->verify($user, $code))
+        ->toBeFalse();
 });
 
 test('a recovery code works only once', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
+
     $twoFactorService = App::make(TwoFactorService::class);
 
     $this->confirmIdentity($user);
 
-    expect($twoFactorService->verifyRecoveryCode($user, 'recovery-code-1'))->toBeTrue()
-        ->and($twoFactorService->verifyRecoveryCode($user, 'recovery-code-1'))->toBeFalse()
-        ->and($twoFactorService->recoveryCodes($user))->toBe([
+    expect($twoFactorService->verifyRecoveryCode($user, 'recovery-code-1'))
+        ->toBeTrue()
+        ->and($twoFactorService->verifyRecoveryCode($user, 'recovery-code-1'))
+        ->toBeFalse()
+        ->and($twoFactorService->recoveryCodes($user))
+        ->toBe([
             'recovery-code-2',
         ]);
 });
@@ -47,6 +54,7 @@ test('a recovery code already used elsewhere is refused on a stale copy of the u
     $user = User::factory()
         ->withTwoFactor()
         ->create();
+
     $staleCopy = User::query()->findOrFail($user->getKey());
     $twoFactorService = App::make(TwoFactorService::class);
 
@@ -71,8 +79,10 @@ test('a code from a secret that was never confirmed is not accepted', function (
     $this->confirmIdentity($user, ConfirmationMethod::Password);
     $twoFactorService->enable($user);
 
-    expect($twoFactorService->verify($user, (new Google2FA)->getCurrentOtp((string) $twoFactorService->secret($user))))->toBeFalse()
-        ->and($twoFactorService->recoveryCodes($user))->toBe([]);
+    expect($twoFactorService->verify($user, (new Google2FA)->getCurrentOtp((string) $twoFactorService->secret($user))))
+        ->toBeFalse()
+        ->and($twoFactorService->recoveryCodes($user))
+        ->toBe([]);
 });
 
 test('a wrong code at the two-factor challenge is logged', function () {
@@ -92,7 +102,9 @@ test('a wrong code at the two-factor challenge is logged', function () {
 });
 
 test('confirming two-factor that is already on is refused', function () {
-    $user = User::factory()->withTwoFactor('TESTSECRET234567')->create();
+    $user = User::factory()
+        ->withTwoFactor('TESTSECRET234567')
+        ->create();
 
     App::make(TwoFactorService::class)->confirm($user, (new Google2FA)->getCurrentOtp('TESTSECRET234567'));
 })
@@ -158,8 +170,10 @@ test('a secret set up in another session isn\'t reused', function () {
 
     Session::flush();
 
-    expect($user->fresh()?->twoFactorSecret())->toBeNull()
-        ->and($user->fresh()?->twoFactorQrCodeUrl())->toBe('');
+    expect($user->fresh()?->twoFactorSecret())
+        ->toBeNull()
+        ->and($user->fresh()?->twoFactorQrCodeUrl())
+        ->toBe('');
 
     $this->confirmIdentity($user, ConfirmationMethod::Password);
     $user->fresh()?->enableTwoFactor();
@@ -172,14 +186,19 @@ test('setting up two-factor or making new recovery codes needs a recent identity
 
     expect(fn () => $user->enableTwoFactor())->toThrow(ValidationException::class, 'Confirm it\'s you');
 
-    $withTwoFactor = User::factory()->withTwoFactor()->create();
+    $withTwoFactor = User::factory()
+        ->withTwoFactor()
+        ->create();
 
     expect(fn () => $withTwoFactor->regenerateTwoFactorRecoveryCodes())->toThrow(ValidationException::class, 'Confirm it\'s you');
 });
 
 test('a new secret\'s first code works even right after the old secret\'s code was used', function () {
     Notification::fake();
-    $user = User::factory()->withTwoFactor('TESTSECRET234567')->create();
+
+    $user = User::factory()
+        ->withTwoFactor('TESTSECRET234567')
+        ->create();
 
     App::make(TwoFactorService::class)->verify($user, (new Google2FA)->getCurrentOtp('TESTSECRET234567'));
     App::make(TwoFactorService::class)->forceDisable($user->fresh());
@@ -193,7 +212,10 @@ test('a new secret\'s first code works even right after the old secret\'s code w
 
 test('support staff can turn someone\'s two-factor off', function () {
     Notification::fake();
-    $user = User::factory()->withTwoFactor()->create();
+
+    $user = User::factory()
+        ->withTwoFactor()
+        ->create();
 
     App::make(TwoFactorService::class)->forceDisable($user);
 
@@ -202,14 +224,18 @@ test('support staff can turn someone\'s two-factor off', function () {
 });
 
 test('recovery codes can\'t be regenerated with two-factor off', function () {
-    User::factory()->create()->regenerateTwoFactorRecoveryCodes();
+    User::factory()
+        ->create()
+        ->regenerateTwoFactorRecoveryCodes();
 })
     ->throws(LogicException::class, 'off');
 
 test('using a recovery code says how many are left', function () {
     Event::fake([TwoFactorRecoveryCodeUsed::class]);
 
-    $user = User::factory()->withTwoFactor()->create();
+    $user = User::factory()
+        ->withTwoFactor()
+        ->create();
 
     App::make(TwoFactorService::class)->verifyRecoveryCode($user, 'recovery-code-1');
 
@@ -217,20 +243,29 @@ test('using a recovery code says how many are left', function () {
 });
 
 test('a password alone can\'t read the secret or recovery codes once two-factor is on, or make new codes', function () {
-    $user = User::factory()->withTwoFactor('TESTSECRET234567')->create();
+    $user = User::factory()
+        ->withTwoFactor('TESTSECRET234567')
+        ->create();
 
     $this->confirmIdentity($user, ConfirmationMethod::Password);
 
-    expect($user->twoFactorSecret())->toBeNull()
-        ->and($user->twoFactorQrCodeUrl())->toBe('')
-        ->and($user->twoFactorQrCodeSvg())->toBe('')
-        ->and(fn () => $user->twoFactorRecoveryCodes())->toThrow(ValidationException::class, 'Confirm it\'s you with a code')
-        ->and(fn () => $user->regenerateTwoFactorRecoveryCodes())->toThrow(ValidationException::class, 'Confirm it\'s you with a code');
+    expect($user->twoFactorSecret())
+        ->toBeNull()
+        ->and($user->twoFactorQrCodeUrl())
+        ->toBe('')
+        ->and($user->twoFactorQrCodeSvg())
+        ->toBe('')
+        ->and(fn () => $user->twoFactorRecoveryCodes())
+        ->toThrow(ValidationException::class, 'Confirm it\'s you with a code')
+        ->and(fn () => $user->regenerateTwoFactorRecoveryCodes())
+        ->toThrow(ValidationException::class, 'Confirm it\'s you with a code');
 
     $this->confirmIdentity($user);
 
-    expect($user->twoFactorSecret())->toBeNull()
-        ->and($user->twoFactorRecoveryCodes())->toHaveCount(2);
+    expect($user->twoFactorSecret())
+        ->toBeNull()
+        ->and($user->twoFactorRecoveryCodes())
+        ->toHaveCount(2);
 });
 
 test('confirming two-factor counts as confirming with a second factor, so the new recovery codes can be shown', function () {
@@ -245,10 +280,18 @@ test('confirming two-factor counts as confirming with a second factor, so the ne
 });
 
 test('the user\'s verifyTwoFactorCode checks a code, and says no when two-factor is off', function () {
-    $user = User::factory()->withTwoFactor('TESTSECRET234567')->create();
+    $user = User::factory()
+        ->withTwoFactor('TESTSECRET234567')
+        ->create();
 
-    expect($user->verifyTwoFactorCode((new Google2FA)->getCurrentOtp('TESTSECRET234567')))->toBeTrue()
-        ->and(User::factory()->create()->verifyTwoFactorCode('123456'))->toBeFalse();
+    expect($user->verifyTwoFactorCode((new Google2FA)->getCurrentOtp('TESTSECRET234567')))
+        ->toBeTrue()
+        ->and(
+            User::factory()
+                ->create()
+                ->verifyTwoFactorCode('123456'),
+        )
+        ->toBeFalse();
 });
 
 test('a wrong code when setting up two-factor gets the same message as anywhere else', function () {

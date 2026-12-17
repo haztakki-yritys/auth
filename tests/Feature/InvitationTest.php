@@ -50,11 +50,14 @@ test('an invited person gets a link to set up their account', function () {
         'email' => 'Ada@Example.com',
     ], $admin);
 
-    expect($user->email)->toBe('ada@example.com')
-        ->and($user->hasVerifiedEmail())->toBeFalse()
-        ->and($user->hasUnacceptedInvitation())->toBeTrue();
+    expect($user->email)
+        ->toBe('ada@example.com')
+        ->and($user->hasVerifiedEmail())
+        ->toBeFalse()
+        ->and($user->hasUnacceptedInvitation())
+        ->toBeTrue();
 
-    Notification::assertSentTo($user, Invitation::class, fn (Invitation $notification): bool => str_contains($notification->url, '/invitation/' . $user->identifier())
+    Notification::assertSentTo($user, Invitation::class, fn (Invitation $notification): bool => str_contains($notification->url, '/invitation/'.$user->identifier())
         && str_contains($notification->url, 'signature='));
 
     $this->assertSecurityLogged($user, 'user_invited');
@@ -65,10 +68,14 @@ test('accepting sets the password, verifies the address and signs in', function 
 
     App::make(InvitationService::class)->accept($user, 'a-new-password-123', false, invitationRequest($user));
 
-    expect(Hash::check('a-new-password-123', (string) $user->fresh()?->password))->toBeTrue()
-        ->and($user->fresh()?->hasVerifiedEmail())->toBeTrue()
-        ->and(Auth::id())->toBe($user->getKey())
-        ->and($user->fresh()->hasUnacceptedInvitation())->toBeFalse();
+    expect(Hash::check('a-new-password-123', (string) $user->fresh()?->password))
+        ->toBeTrue()
+        ->and($user->fresh()?->hasVerifiedEmail())
+        ->toBeTrue()
+        ->and(Auth::id())
+        ->toBe($user->getKey())
+        ->and($user->fresh()->hasUnacceptedInvitation())
+        ->toBeFalse();
 });
 
 test('an invitation works only once', function () {
@@ -107,7 +114,9 @@ test('a link from before an email change no longer works', function () {
 
     App::make(InvitationService::class)->accept($user, 'a-new-password-123', false, $oldLink);
 
-    $user->fresh()?->forceFill(['email' => 'new@example.com', 'email_verified_at' => null])->save();
+    $user->fresh()
+        ?->forceFill(['email' => 'new@example.com', 'email_verified_at' => null])
+        ->save();
 
     App::make(InvitationService::class)->accept($user->fresh(), 'stolen-password-456', false, $oldLink);
 })
@@ -151,18 +160,25 @@ test('an invitation can be sent by SMS, and accepting verifies the phone', funct
     $sms->assertSentTo('+358401234567');
     Notification::assertNotSentTo($user, Invitation::class);
 
-    expect($user->phone)->toBeNull()
-        ->and($user->pending_phone)->toBe('+358401234567');
+    expect($user->phone)
+        ->toBeNull()
+        ->and($user->pending_phone)
+        ->toBe('+358401234567');
 
     App::make(InvitationService::class)->accept($user, 'a-new-password-123', false, smsInvitationRequest($sms));
 
     $user = $user->fresh();
 
-    expect($user?->phone)->toBe('+358401234567')
-        ->and($user?->pending_phone)->toBeNull()
-        ->and($user?->phone_verified_at)->not->toBeNull()
-        ->and($user?->hasVerifiedEmail())->toBeFalse()
-        ->and(Auth::id())->toBe($user?->getKey());
+    expect($user?->phone)
+        ->toBe('+358401234567')
+        ->and($user?->pending_phone)
+        ->toBeNull()
+        ->and($user?->phone_verified_at)
+        ->not->toBeNull()
+        ->and($user?->hasVerifiedEmail())
+        ->toBeFalse()
+        ->and(Auth::id())
+        ->toBe($user?->getKey());
 });
 
 test('a phone given with an emailed invitation stays pending', function () {
@@ -178,9 +194,12 @@ test('a phone given with an emailed invitation stays pending', function () {
 
     App::make(InvitationService::class)->accept($user, 'a-new-password-123', false, invitationRequest($user));
 
-    expect($user->fresh()?->phone)->toBeNull()
-        ->and($user->fresh()?->pending_phone)->toBe('+358401234567')
-        ->and($user->fresh()?->hasVerifiedEmail())->toBeTrue();
+    expect($user->fresh()?->phone)
+        ->toBeNull()
+        ->and($user->fresh()?->pending_phone)
+        ->toBe('+358401234567')
+        ->and($user->fresh()?->hasVerifiedEmail())
+        ->toBeTrue();
 });
 
 test('resending uses the same method unless told otherwise', function () {
@@ -204,8 +223,10 @@ test('resending uses the same method unless told otherwise', function () {
 
     App::make(InvitationService::class)->accept($user, 'a-new-password-123', false, invitationRequest($user));
 
-    expect($user->fresh()?->hasVerifiedEmail())->toBeTrue()
-        ->and($user->fresh()?->phone)->toBeNull();
+    expect($user->fresh()?->hasVerifiedEmail())
+        ->toBeTrue()
+        ->and($user->fresh()?->phone)
+        ->toBeNull();
 });
 
 test('an SMS link stops working once an email is sent instead', function () {
@@ -216,6 +237,7 @@ test('an SMS link stops working once an email is sent instead', function () {
         'email' => 'ada@example.com',
         'phone' => '+358401234567',
     ], via: InvitationMethod::Sms);
+
     $smsLink = smsInvitationRequest($sms);
 
     App::make(InvitationService::class)->resend($user, InvitationMethod::Email);
@@ -307,9 +329,12 @@ test('an SMS invitation still works when the number was taken meanwhile, leaving
 
     App::make(InvitationService::class)->accept($user, 'a-new-password-123', false, smsInvitationRequest($sms));
 
-    expect($user->fresh()?->phone)->toBeNull()
-        ->and($user->fresh()?->pending_phone)->toBe('+358401234567')
-        ->and(Auth::id())->toBe($user->getKey());
+    expect($user->fresh()?->phone)
+        ->toBeNull()
+        ->and($user->fresh()?->pending_phone)
+        ->toBe('+358401234567')
+        ->and(Auth::id())
+        ->toBe($user->getKey());
 });
 
 test('a refused resend leaves the last link working', function () {
@@ -334,13 +359,21 @@ test('an invitation knows when it expires', function () {
     $invitationService = App::make(InvitationService::class);
     $user = $invitationService->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
 
-    expect($invitationService->expiresAt($user)?->toDateString())->toBe(Date::now()->addDays(7)->toDateString())
-        ->and($invitationService->isExpired($user))->toBeFalse();
+    expect($invitationService->expiresAt($user)?->toDateString())
+        ->toBe(
+            Date::now()
+                ->addDays(7)
+                ->toDateString(),
+        )
+        ->and($invitationService->isExpired($user))
+        ->toBeFalse();
 
     Date::setTestNow(Date::now()->addDays(8));
 
-    expect($invitationService->isExpired($user))->toBeTrue()
-        ->and($user->hasUnacceptedInvitation())->toBeTrue();
+    expect($invitationService->isExpired($user))
+        ->toBeTrue()
+        ->and($user->hasUnacceptedInvitation())
+        ->toBeTrue();
 });
 
 test('SMS invitations from one address are limited', function () {
@@ -382,7 +415,7 @@ test('an invitation can\'t be accepted once its account has two-factor on', func
 
     $user->forceFill([
         'two_factor_secret' => Crypt::encryptString('TESTSECRET234567'),
-        'two_factor_confirmed_at' => now(),
+        'two_factor_confirmed_at' => Date::now(),
     ])->save();
 
     App::make(InvitationService::class)->accept($user->fresh(), 'a-new-password-123', false, $link);

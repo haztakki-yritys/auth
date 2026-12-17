@@ -56,7 +56,10 @@ beforeEach(function () {
  */
 function newSession(array $cookies): void
 {
-    App::make('session')->driver()->flush();
+    App::make('session')
+        ->driver()
+        ->flush();
+
     Auth::forgetGuards();
 
     test()->flushHeaders();
@@ -88,15 +91,25 @@ test('a sign-in is remembered for the chosen time', function () {
     ])
         ->assertSee('SignedIn');
 
-    expect(minutesUntilExpiry($response->getCookie(Auth::guard()->getRecallerName(), false)))->toBe(60 * 24 * 7)
-        ->and(minutesUntilExpiry($response->getCookie('remember_choice', false)))->toBe(60 * 24 * 7);
+    expect(minutesUntilExpiry($response->getCookie(Auth::guard()->getRecallerName(), false)))
+        ->toBe(60 * 24 * 7)
+        ->and(minutesUntilExpiry($response->getCookie('remember_choice', false)))
+        ->toBe(60 * 24 * 7);
 
     $device = DeviceSession::query()->sole();
 
-    expect($device->remember_choice)->toBe('week')
-        ->and($device->isRemembered())->toBeTrue()
-        ->and($device->isRememberedForever())->toBeFalse()
-        ->and($device->remembered_until?->getTimestamp())->toBe(Date::now()->addWeek()->getTimestamp());
+    expect($device->remember_choice)
+        ->toBe('week')
+        ->and($device->isRemembered())
+        ->toBeTrue()
+        ->and($device->isRememberedForever())
+        ->toBeFalse()
+        ->and($device->remembered_until?->getTimestamp())
+        ->toBe(
+            Date::now()
+                ->addWeek()
+                ->getTimestamp(),
+        );
 });
 
 test('true remembers with the default choice', function () {
@@ -105,8 +118,14 @@ test('true remembers with the default choice', function () {
         'remember' => true,
     ]);
 
-    expect(minutesUntilExpiry($response->getCookie(Auth::guard()->getRecallerName(), false)))->toBe(UserCookie::BROWSER_COOKIE_LIMIT_IN_MINUTES)
-        ->and(DeviceSession::query()->sole()->isRememberedForever())->toBeTrue();
+    expect(minutesUntilExpiry($response->getCookie(Auth::guard()->getRecallerName(), false)))
+        ->toBe(UserCookie::BROWSER_COOKIE_LIMIT_IN_MINUTES)
+        ->and(
+            DeviceSession::query()
+                ->sole()
+                ->isRememberedForever(),
+        )
+        ->toBeTrue();
 });
 
 test('false does not remember', function () {
@@ -115,9 +134,16 @@ test('false does not remember', function () {
         'remember' => false,
     ]);
 
-    expect($response->getCookie(Auth::guard()->getRecallerName(), false))->toBeNull()
-        ->and($response->getCookie('remember_choice', false))->toBeNull()
-        ->and(DeviceSession::query()->sole()->isRemembered())->toBeFalse();
+    expect($response->getCookie(Auth::guard()->getRecallerName(), false))
+        ->toBeNull()
+        ->and($response->getCookie('remember_choice', false))
+        ->toBeNull()
+        ->and(
+            DeviceSession::query()
+                ->sole()
+                ->isRemembered(),
+        )
+        ->toBeFalse();
 });
 
 test('a choice that is not configured is refused', function () {
@@ -138,7 +164,11 @@ test('a remembered browser is signed back in until its choice ends', function ()
 
     $this->get('/who')->assertSee((string) $this->user->getKey());
 
-    expect(DeviceSession::query()->latest('id')->first()?->remember_choice)->toBe('week');
+    expect(
+        DeviceSession::query()
+            ->latest('id')
+            ->first()?->remember_choice,
+    )->toBe('week');
 
     Date::setTestNow('2026-12-08 09:01');
     newSession($cookies);
@@ -214,8 +244,10 @@ test('forever is renewed each time it signs the browser back in', function () {
 
     $response = $this->get('/who')->assertSee((string) $this->user->getKey());
 
-    expect(minutesUntilExpiry($response->getCookie(Auth::guard()->getRecallerName(), false)))->toBe(UserCookie::BROWSER_COOKIE_LIMIT_IN_MINUTES)
-        ->and(minutesUntilExpiry($response->getCookie('remember_choice', false)))->toBe(UserCookie::BROWSER_COOKIE_LIMIT_IN_MINUTES);
+    expect(minutesUntilExpiry($response->getCookie(Auth::guard()->getRecallerName(), false)))
+        ->toBe(UserCookie::BROWSER_COOKIE_LIMIT_IN_MINUTES)
+        ->and(minutesUntilExpiry($response->getCookie('remember_choice', false)))
+        ->toBe(UserCookie::BROWSER_COOKIE_LIMIT_IN_MINUTES);
 });
 
 test('the choice is kept through the two-factor challenge', function () {
@@ -263,10 +295,14 @@ test('a sign-in the package did not make gets the default choice', function () {
 
     $response = $this->post('/other-sign-in');
 
-    expect(minutesUntilExpiry($response->getCookie(Auth::guard()->getRecallerName(), false)))->toBe(60 * 24)
-        ->and(Session::get('haztakki-auth.remember'))->toBe([
+    expect(minutesUntilExpiry($response->getCookie(Auth::guard()->getRecallerName(), false)))
+        ->toBe(60 * 24)
+        ->and(Session::get('haztakki-auth.remember'))
+        ->toBe([
             'choice' => 'day',
-            'until' => Date::now()->addDay()->getTimestamp(),
+            'until' => Date::now()
+                ->addDay()
+                ->getTimestamp(),
         ]);
 });
 
@@ -319,33 +355,53 @@ test('a refused remember cookie logs neither a sign-in nor a sign-out', function
 
     $this->get('/who')->assertSee('guest');
 
-    expect($this->user->securityEvents()->where('type', 'signed_in')->count())->toBe(1)
-        ->and($this->user->securityEvents()->where('type', 'signed_out')->exists())->toBeFalse();
+    expect(
+        $this->user->securityEvents()
+            ->where('type', 'signed_in')
+            ->count(),
+    )
+        ->toBe(1)
+        ->and(
+            $this->user->securityEvents()
+                ->where('type', 'signed_out')
+                ->exists(),
+        )
+        ->toBeFalse();
 });
 
 test('signing in after a refused remember cookie in the same request still signs in', function () {
     $this->user->setRememberToken('stale-token');
     $this->user->save();
 
-    app('request')->setLaravelSession(App::make('session')->driver());
-    app('request')->cookies->set(Auth::guard()->getRecallerName(), $this->user->getKey() . '|stale-token|' . $this->user->getAuthPassword());
+    App::make('request')->setLaravelSession(App::make('session')->driver());
+    App::make('request')->cookies->set(Auth::guard()->getRecallerName(), $this->user->getKey().'|stale-token|'.$this->user->getAuthPassword());
     Auth::forgetGuards();
 
     expect(Auth::check())->toBeFalse();
 
-    App::make(SignInService::class)->attemptPassword($this->user->email, 'password', 'week', app('request'));
+    App::make(SignInService::class)->attemptPassword($this->user->email, 'password', 'week', App::make('request'));
 
-    expect(Session::has(Auth::guard()->getName()))->toBeTrue()
-        ->and($this->user->securityEvents()->where('type', 'signed_in')->count())->toBe(1);
+    expect(Session::has(Auth::guard()->getName()))
+        ->toBeTrue()
+        ->and(
+            $this->user->securityEvents()
+                ->where('type', 'signed_in')
+                ->count(),
+        )
+        ->toBe(1);
 
-    expect($this->user->securityEvents()->where('type', 'signed_in')->sole()->details)->not->toHaveKey('by_remember_cookie');
+    expect(
+        $this->user->securityEvents()
+            ->where('type', 'signed_in')
+            ->sole()->details,
+    )->not->toHaveKey('by_remember_cookie');
 });
 
 test('the remember choice survives Octane serving the request from a copy of the app', function () {
     $user = User::factory()->create();
     Session::start();
 
-    $sandbox = clone app();
+    $sandbox = clone App::getFacadeRoot();
     $sandbox->instance('app', $sandbox);
     $sandbox->instance(Container::class, $sandbox);
     Container::setInstance($sandbox);

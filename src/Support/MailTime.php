@@ -14,11 +14,15 @@ class MailTime
 {
     public static function format(CarbonInterface $time): string
     {
-        return $time->copy()->setTimezone(AuthConfig::mailTimezone())->format('D j M Y, H:i T');
+        return $time->copy()
+            ->setTimezone(AuthConfig::mailTimezone())
+            ->format('D j M Y, H:i T');
     }
 
     public static function date(CarbonInterface $time): string
     {
-        return $time->copy()->setTimezone(AuthConfig::mailTimezone())->format('j F Y');
+        return $time->copy()
+            ->setTimezone(AuthConfig::mailTimezone())
+            ->format('j F Y');
     }
 }

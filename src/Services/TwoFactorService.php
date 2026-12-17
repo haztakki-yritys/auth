@@ -364,7 +364,7 @@ class TwoFactorService
     {
         $length = AuthConfig::integer('two_factor.recovery_code_length');
 
-        return Str::random($length) . '-' . Str::random($length);
+        return Str::random($length).'-'.Str::random($length);
     }
 
     protected function setupFingerprint(User $user): string
@@ -429,7 +429,7 @@ class TwoFactorService
     protected function limiters(User $user): array
     {
         return [
-            'two_factor' => $user->getKey() . '|' . RequestDetails::throttleAddress(Request::ip()),
+            'two_factor' => $user->getKey().'|'.RequestDetails::throttleAddress(Request::ip()),
             'two_factor_account' => (string) $user->getKey(),
             'two_factor_account_daily' => (string) $user->getKey(),
         ];
@@ -437,7 +437,7 @@ class TwoFactorService
 
     protected function usedCodesKey(User $user): string
     {
-        return AuthConfig::string('two_factor.cache_prefix') . '.used.' . $user->getKey() . '.' . substr($this->setupFingerprint($user), 0, 16);
+        return AuthConfig::string('two_factor.cache_prefix').'.used.'.$user->getKey().'.'.substr($this->setupFingerprint($user), 0, 16);
     }
 
     protected function usedCodesLifetimeInSeconds(): int
@@ -501,7 +501,7 @@ class TwoFactorService
 
     protected function qrCodeColour(string $layer): Rgb
     {
-        [$red, $green, $blue] = array_map(intval(...), AuthConfig::array('two_factor.qr_code.' . $layer));
+        [$red, $green, $blue] = array_map(intval(...), AuthConfig::array('two_factor.qr_code.'.$layer));
 
         return new Rgb($red, $green, $blue);
     }
@@ -522,7 +522,7 @@ class TwoFactorService
 
     protected function claimTimestamp(User $user, int $timestamp): bool
     {
-        if (! Cache::add($this->usedCodesKey($user) . '.' . $timestamp, true, $this->usedCodesLifetimeInSeconds())) {
+        if (! Cache::add($this->usedCodesKey($user).'.'.$timestamp, true, $this->usedCodesLifetimeInSeconds())) {
             return false;
         }
 

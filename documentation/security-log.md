@@ -8,7 +8,7 @@
 
 ## Introduction
 
-Auth records every sign-in, failed attempt and security change, so a person can look back at what happened to their account, and support can answer "did I sign in from Estonia?". The log is data only, and how you show it is up to you.
+Auth records every sign-in, failed attempt, and security change, so a person can look back at what happened to their account, and support can answer "did I sign in from Estonia?". The log is data only, and how you show it is up to you.
 
 Requires the `security_log` [feature](configuration.md#features), which is on by default.
 
@@ -26,19 +26,19 @@ $entries = $request->user()->securityEvents()->limit(50)->get();
 - `created_at`,
 - `impersonator_id`, when an admin did it while [impersonating](impersonation.md) the person. `wasImpersonated()` and the `impersonator` relation tell you who.
 
-To show a readable device name, use `Haztakki\Auth\Support\DeviceName::fromUserAgent($entry->user_agent)`.
+To show a readable device name, use `Haztakki\Auth\Support\DeviceName::fromUserAgent($entry->user_agent)`. An application's entries name the application in `details.app`, as its user agent is only its HTTP library's.
 
 ## What's recorded
 
 **Signing in and confirming identity**
 
-- `signed_in` is any sign-in. `details` has `remembered` when remember me was chosen, and `by_remember_cookie` when the remember cookie signed the device back in.
+- `signed_in` is any sign-in. `details` has `remembered` when remember me was chosen, `by_remember_cookie` when the remember cookie signed the device back in, and `app` with the application's name when an [application](api-clients.md) signed in.
 - `signed_out`
 - `sign_in_failed` is a wrong password for an existing account.
 - `signed_in_from_new_device` is a sign-in from a new device or country.
 - `identity_confirmed` means the person [confirmed who they are](confirming-identity.md), with the `method` used.
 
-**Passwords, email and phone**
+**Passwords, email, and phone**
 
 - `password_changed`, `password_reset`
 - `email_verified`, `email_changed`, `account_reclaimed`
@@ -55,6 +55,9 @@ To show a readable device name, use `Haztakki\Auth\Support\DeviceName::fromUserA
 
 - `passkey_added`, `passkey_removed`, with the passkey's `name`
 - `device_trusted`, `devices_signed_out`
+- `device_token_issued`, with the `device`, `client_name`, `device_name`, and whether the token is `bound` to a DPoP key
+- `device_token_revoked`, with the `device`, `client_name`, `device_name`, and `reason`, when an application signs out or its tokens are revoked. One that just expired isn't logged
+- `device_token_proof_failed`, with the `device`, `client_name`, `device_name`, and `reason`, when a token bound to a DPoP key came without a good proof from that key. The `reason` is `wrong_key` (a proof from another key), `proof_missing`, or the proof's error, such as `invalid_dpop_proof`. It can mean someone has a copy of the token but not the key, or the application's clock is wrong. It's logged at most once an hour per token
 
 **Accounts**
 
@@ -64,6 +67,8 @@ To show a readable device name, use `Haztakki\Auth\Support\DeviceName::fromUserA
 - `impersonation_started`, `impersonation_ended`
 
 Each [security event](events.md#security-events) is recorded under its `type()`.
+
+The log is per account, so a bad token that belongs to no account isn't in it. When one address keeps sending them, Auth fires [`TokenAddressBlocked`](events.md#tokenaddressblocked) and writes a warning to your application's log instead.
 
 ## Recording your own entries
 

@@ -13,6 +13,8 @@ Before something sensitive, such as deleting the account or turning off two-fact
 - a two-factor code or a recovery code,
 - a passkey.
 
+In an [application](api-clients.md), the confirmation is kept on the application's token, so it counts for that application only and never for the person's other devices. `RequireSecondFactor` answers an application with a `423` and `"code": "identity_confirmation_required"`, whatever it asked for.
+
 ## Protecting routes
 
 Use Laravel's own middleware:
@@ -61,7 +63,7 @@ For passkeys, use laravel/passkeys' `/passkeys/confirm` route with its JavaScrip
 
 Each confirmation fires `IdentityConfirmed`, with the `method` used, and is [logged](security-log.md).
 
-If your app proves who the person is some other way, mark the session confirmed yourself:
+If your application proves who the person is some other way, mark the session confirmed yourself:
 
 ```php
 use Haztakki\Auth\Enums\ConfirmationMethod;
@@ -89,8 +91,8 @@ Route::middleware(['auth', RequireSecondFactor::class])->group(function () {
 });
 ```
 
-Someone with two-factor on who hasn't confirmed with a two-factor code, a recovery code or a passkey is sent to your `identity.confirm` route (`routes.identity_confirm`). That page should offer only those, since a password sends them straight back. Someone without two-factor is sent to `password.confirm`. A JSON request gets a 423 instead.
+Someone with two-factor on who hasn't confirmed with a two-factor code, a recovery code, or a passkey is sent to your `identity.confirm` route (`routes.identity_confirm`). That page should offer only those, since a password sends them straight back. Someone without two-factor is sent to `password.confirm`. A JSON request gets a 423 instead.
 
-Auth puts laravel/passkeys' management routes behind `RequireSecondFactor`, unless you've set `management_middleware` in laravel/passkeys' config.
+Auth puts laravel/passkeys' management routes behind `RequireSecondFactor`, unless you've set `management_middleware` in laravel/passkeys' configuration.
 
-`IdentityConfirmationService::isConfirmedWithSecondFactor($user)` tells you the same thing. Only confirmations with a two-factor code, a recovery code or a passkey count. Confirmations made before signing in, or before impersonation started, don't.
+`IdentityConfirmationService::isConfirmedWithSecondFactor($user)` tells you the same thing. Only confirmations with a two-factor code, a recovery code, or a passkey count. Confirmations made before signing in, or before impersonation started, don't.

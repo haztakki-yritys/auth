@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Request;
@@ -35,9 +36,12 @@ test('the right password signs in and remembers the device', function () {
 
     $result = App::make(SignInService::class)->attemptPassword($user->email, 'password', false, Request::instance());
 
-    expect($result)->toBe(SignInResult::SignedIn)
-        ->and(Auth::id())->toBe($user->getKey())
-        ->and($user->recognisedDevices()->count())->toBe(1);
+    expect($result)
+        ->toBe(SignInResult::SignedIn)
+        ->and(Auth::id())
+        ->toBe($user->getKey())
+        ->and($user->recognisedDevices()->count())
+        ->toBe(1);
 
     Notification::assertSentTo($user, UnrecognisedSignIn::class);
 });
@@ -57,9 +61,12 @@ test('two-factor accounts are challenged before signing in', function () {
 
     $signInService = App::make(SignInService::class);
 
-    expect($signInService->attemptPassword($user->email, 'password', true, Request::instance()))->toBe(SignInResult::TwoFactorRequired)
-        ->and(Auth::check())->toBeFalse()
-        ->and($signInService->twoFactorChallengedUser()?->is($user))->toBeTrue();
+    expect($signInService->attemptPassword($user->email, 'password', true, Request::instance()))
+        ->toBe(SignInResult::TwoFactorRequired)
+        ->and(Auth::check())
+        ->toBeFalse()
+        ->and($signInService->twoFactorChallengedUser()?->is($user))
+        ->toBeTrue();
 });
 
 test('switching two-factor off signs a two-factor account straight in', function () {
@@ -69,65 +76,83 @@ test('switching two-factor off signs a two-factor account straight in', function
         ->withTwoFactor()
         ->create();
 
-    expect(App::make(SignInService::class)->attemptPassword($user->email, 'password', false, Request::instance()))->toBe(SignInResult::SignedIn)
-        ->and(Auth::id())->toBe($user->getKey());
+    expect(App::make(SignInService::class)->attemptPassword($user->email, 'password', false, Request::instance()))
+        ->toBe(SignInResult::SignedIn)
+        ->and(Auth::id())
+        ->toBe($user->getKey());
 });
 
 test('a phone code signs in its owner', function () {
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
+
     $user = User::factory()
         ->withPhone()
         ->create();
 
     App::make(SignInService::class)->sendPhoneCode('+358401234567');
 
-    expect(App::make(SignInService::class)->attemptPhoneCode('+358401234567', $sms->lastCode(), false, Request::instance()))->toBe(SignInResult::SignedIn)
-        ->and(Auth::id())->toBe($user->getKey());
+    expect(App::make(SignInService::class)->attemptPhoneCode('+358401234567', $sms->lastCode(), false, Request::instance()))
+        ->toBe(SignInResult::SignedIn)
+        ->and(Auth::id())
+        ->toBe($user->getKey());
 });
 
 test('a wrong phone code is refused', function () {
     App::instance(SmsTransport::class, new FakeSmsTransport);
+
     User::factory()
         ->withPhone()
         ->create();
+
     $signInService = App::make(SignInService::class);
 
     $signInService->sendPhoneCode('+358401234567');
 
-    expect(fn () => $signInService->attemptPhoneCode('+358401234567', '000000', false, Request::instance()))->toThrow(ValidationException::class)
-        ->and(Auth::check())->toBeFalse();
+    expect(fn () => $signInService->attemptPhoneCode('+358401234567', '000000', false, Request::instance()))
+        ->toThrow(ValidationException::class)
+        ->and(Auth::check())
+        ->toBeFalse();
 });
 
 test('a phone code still asks a two-factor account for its second factor', function () {
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
+
     $user = User::factory()
         ->withPhone()
         ->withTwoFactor()
         ->create();
+
     $signInService = App::make(SignInService::class);
 
     App::make(SignInService::class)->sendPhoneCode('+358401234567');
 
-    expect($signInService->attemptPhoneCode('+358401234567', $sms->lastCode(), false, Request::instance()))->toBe(SignInResult::TwoFactorRequired)
-        ->and(Auth::check())->toBeFalse()
-        ->and($signInService->twoFactorChallengedUser()?->is($user))->toBeTrue();
+    expect($signInService->attemptPhoneCode('+358401234567', $sms->lastCode(), false, Request::instance()))
+        ->toBe(SignInResult::TwoFactorRequired)
+        ->and(Auth::check())
+        ->toBeFalse()
+        ->and($signInService->twoFactorChallengedUser()?->is($user))
+        ->toBeTrue();
 });
 
 test('a phone code is refused once its number has left the account', function () {
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
+
     $user = User::factory()
         ->withPhone()
         ->create();
 
     App::make(SignInService::class)->sendPhoneCode('+358401234567');
+
     $user->forceFill([
         'phone' => null,
         'phone_verified_at' => null,
     ])
         ->save();
 
-    expect(fn () => App::make(SignInService::class)->attemptPhoneCode('+358401234567', $sms->lastCode(), false, Request::instance()))->toThrow(ValidationException::class)
-        ->and(Auth::check())->toBeFalse();
+    expect(fn () => App::make(SignInService::class)->attemptPhoneCode('+358401234567', $sms->lastCode(), false, Request::instance()))
+        ->toThrow(ValidationException::class)
+        ->and(Auth::check())
+        ->toBeFalse();
 });
 
 test('asking twice for a sign-in code is refused for unregistered numbers too', function (bool $registered) {
@@ -153,6 +178,7 @@ test('a two-factor challenge expires', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
+
     $signInService = App::make(SignInService::class);
 
     $signInService->attemptPassword($user->email, 'password', false, Request::instance());
@@ -167,8 +193,10 @@ test('an email address signs in whatever its case', function () {
             'email' => 'Aino.Virtanen@Example.fi',
         ]);
 
-    expect($user->email)->toBe('aino.virtanen@example.fi')
-        ->and(App::make(SignInService::class)->attemptPassword('AINO.virtanen@example.FI', 'password', false, Request::instance()))->toBe(SignInResult::SignedIn);
+    expect($user->email)
+        ->toBe('aino.virtanen@example.fi')
+        ->and(App::make(SignInService::class)->attemptPassword('AINO.virtanen@example.FI', 'password', false, Request::instance()))
+        ->toBe(SignInResult::SignedIn);
 });
 
 test('a phone code is only sent to a number in international format', function () {
@@ -185,8 +213,10 @@ test('an unknown address is checked against a dummy hash kept between requests',
 
     expect(fn () => App::make(SignInService::class)->attemptPassword('nobody-else@example.com', 'password', false, Request::instance()))->toThrow(ValidationException::class);
 
-    expect($dummyHash)->toBeString()
-        ->and(Cache::get('sign-in.dummy-hash'))->toBe($dummyHash);
+    expect($dummyHash)
+        ->toBeString()
+        ->and(Cache::get('sign-in.dummy-hash'))
+        ->toBe($dummyHash);
 });
 
 test('a challenge started before the password changed is dropped', function () {
@@ -225,16 +255,19 @@ test('a passkey sign-in is recorded like any other and cancels a two-factor rese
 
     $user = User::factory()
         ->withTwoFactor()
-        ->create(['two_factor_reset_requested_at' => now()]);
+        ->create(['two_factor_reset_requested_at' => Date::now()]);
 
     Auth::login($user);
 
     $request = Illuminate\Http\Request::create('/passkeys/login', 'POST', server: ['HTTP_ACCEPT' => 'application/json']);
     $response = App::make(PasskeyLoginResponse::class)->toResponse($request);
 
-    expect($response)->toBeInstanceOf(JsonResponse::class)
-        ->and($user->recognisedDevices()->count())->toBe(1)
-        ->and($user->fresh()?->two_factor_reset_requested_at)->toBeNull();
+    expect($response)
+        ->toBeInstanceOf(JsonResponse::class)
+        ->and($user->recognisedDevices()->count())
+        ->toBe(1)
+        ->and($user->fresh()?->two_factor_reset_requested_at)
+        ->toBeNull();
 
     Notification::assertSentTo($user, UnrecognisedSignIn::class);
 });
@@ -274,7 +307,11 @@ test('the sign-out controller signs out and goes to the login page', function ()
 test('a verified person is sent home from pages for unverified people', function (bool $verified) {
     Route::middleware(['web', RedirectIfEmailVerified::class])->get('/verify-notice', fn (): string => 'notice');
 
-    $user = $verified ? User::factory()->create() : User::factory()->unverified()->create();
+    $user = $verified
+        ? User::factory()->create()
+        : User::factory()
+            ->unverified()
+            ->create();
 
     $response = $this->actingAs($user)->get('/verify-notice');
 

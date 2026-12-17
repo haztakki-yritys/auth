@@ -3,7 +3,7 @@
 - [Introduction](#introduction)
 - [Setting up](#setting-up)
 - [Checks](#checks)
-- [Writing docs](#writing-docs)
+- [Writing documentation](#writing-documentation)
 - [Environment variables](#environment-variables)
 - [Security](#security)
 
@@ -35,13 +35,13 @@ composer lint
 - `composer types:check` runs PHPStan.
 - `composer lint` fixes code style with Pint.
 
-## Writing docs
+## Writing documentation
 
-The docs live in `documentation/`. Keep each page short and about one thing, link to other pages rather than repeating them, and make sure every example works as written.
+The documentation lives in `documentation/`. Keep each page short and about one thing, link to other pages rather than repeating them, and make sure every example works as written.
 
 ## Environment variables
 
-When adding a setting, only read it from the environment if it's a secret, or usually differs between deployments. Everything else belongs in the config alone.
+When adding a setting, only read it from the environment if it's a secret, or usually differs between deployments. Everything else belongs in the configuration alone.
 
 - Start every variable with `HAZTAKKI_AUTH_`, and SMS ones with `HAZTAKKI_AUTH_SMS_`.
 - Keep settings every SMS provider shares generic, such as `HAZTAKKI_AUTH_SMS_SENDER`.

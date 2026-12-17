@@ -7,7 +7,7 @@
 
 ## Introduction
 
-Sign-ins, codes, links and SMS messages are rate limited inside the package, so your app can't forget one. Going over a limit throws a `ValidationException` saying how many seconds to wait.
+Sign-ins, codes, links, and SMS messages are rate limited inside the package, so your application can't forget one. Going over a limit throws a `ValidationException` saying how many seconds to wait.
 
 ## Limits
 
@@ -31,6 +31,7 @@ Sign-ins, codes, links and SMS messages are rate limited inside the package, so 
 | `identity_confirmations` | [Confirming identity](confirming-identity.md), per account | 5 a minute |
 | `identity_confirmations_daily` | Failed attempts at confirming identity, per account | 50 a day |
 | `email_codes_per_address` | Emailed codes, per address and kind of code | 10 a day |
+| `tokens` | Bad [application tokens](api-clients.md) and DPoP proofs, per IP address. A block fires [`TokenAddressBlocked`](events.md#tokenaddressblocked) | 30 a minute |
 | `two_factor_reset` | [Two-factor reset](two-factor-authentication.md#two-factor-reset) requests, per account | 3 an hour |
 | `invitations` | [Invitations](invitations.md) sent or resent, per invited person | 5 an hour |
 
@@ -39,11 +40,11 @@ IPv6 addresses are counted by their /64 network, since one connection is usually
 Daily limits on codes count each kind separately, such as sign-in codes and new device check codes, so someone asking for sign-in codes for someone else's address can't use up the codes that person needs.
 
 > [!NOTE]
-> Some limits count attempts from anywhere, so a stranger can temporarily lock an account's password or two-factor attempts, or use up its sign-in codes for the day. A correct password clears the `sign_in_account` count. Password resets, passkeys and trusted devices still work.
+> Some limits count attempts from anywhere, so a stranger can temporarily lock an account's password or two-factor attempts, or use up its sign-in codes for the day. A correct password clears the `sign_in_account` count. Password resets, passkeys, and trusted devices still work.
 
 ## Changing limits
 
-Change a limit in the `throttle` config. Each limit is counted over `decay_in_seconds`:
+Change a limit in the `throttle` configuration. Each limit is counted over `decay_in_seconds`:
 
 ```php
 'throttle' => [
@@ -58,7 +59,7 @@ Change a limit in the `throttle` config. Each limit is counted over `decay_in_se
 
 ## Turning off rate limiting
 
-If your app limits these itself, switch all of them off:
+If your application limits these itself, switch all of them off:
 
 ```php
 'throttle' => [

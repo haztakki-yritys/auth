@@ -45,18 +45,20 @@ public function index(Request $request): View
 
 Each device is a `DeviceSession`, with:
 
-- `ip_address`, `user_agent` and `last_activity`,
+- `ip_address`, `user_agent`, and `last_activity`,
 - `remember_choice`, the [remember me](remember-me.md) choice it signed in with, or `null`,
 - `remembered_until`, when that choice ends, or `null` when it isn't remembered or is remembered forever.
 
-`isRemembered()` and `isRememberedForever()` tell those apart. To show a readable name such as "Safari on macOS", use `DeviceName::fromUserAgent($device->user_agent)`.
+`isRemembered()` and `isRememberedForever()` tell those apart. To show a readable name, use `DeviceName::for($device)`. It gives "Safari on macOS" for a browser, or the device and application names the application gave, such as "Pixel 9 · Notes", for an application.
 
-`session_id` and `user_id` are hidden from arrays and JSON. Use `identifier()` to refer to a device.
+An [application](api-clients.md) signed in with a token is a device too. `isToken()` tells it apart from a browser, and it also has `client_name`, `client_platform`, `client_version`, `device_name`, `expires_at`, and `abilities`.
+
+`session_id`, `user_id`, `token_hash`, `token_key_id`, `dpop_jkt`, `confirmed_at`, and `confirmed_method` are hidden from arrays and JSON. Use `identifier()` to refer to a device.
 
 ```blade
 @foreach ($devices as $device)
     <li>
-        {{ \Haztakki\Auth\Support\DeviceName::fromUserAgent($device->user_agent) }}
+        {{ \Haztakki\Auth\Support\DeviceName::for($device) }}
         @if ($current?->is($device)) (this device) @endif
     </li>
 @endforeach
@@ -70,7 +72,7 @@ $user->signOutDevice($device, note: 'Lost phone');
 $user->signOutOtherDevices();
 ```
 
-`signOutOtherDevices()` also ends remember me on every other device, including remembered devices that have been idle so long they're no longer listed.
+Signing out an application revokes its token, and its next request is told why. `signOutOtherDevices()` also ends remember me on every other device, including remembered devices that have been idle so long they're no longer listed.
 
 You can also bind the device in a route by its [identifier](identifiers.md):
 
@@ -120,9 +122,9 @@ It:
 
 - signs out every device,
 - replaces the password with a random one,
-- removes the phone number, two-factor authentication and passkeys,
+- removes the phone number, two-factor authentication, and passkeys,
 - forgets trusted and [recognised devices](emails.md#sign-in-alerts),
-- cancels a pending email or phone change, an unaccepted invitation and a scheduled [account deletion](account-deletion.md),
+- cancels a pending email or phone change, an unaccepted invitation, and a scheduled [account deletion](account-deletion.md),
 - returns what it removed, such as `['phone', 'two_factor']`.
 
 It sends no email, except when it cancels a scheduled deletion, so tell the person yourself and point them to your forgot password page.
@@ -159,7 +161,7 @@ The reload lands the device on your sign-in page. Pages on other devices carry o
 
 ## Without device sessions
 
-With the `device_sessions` feature off, Auth can't end other sessions itself. A password change, reset or reclaim then changes the password and the remember token, and relies on Laravel's `AuthenticateSession` middleware to sign the other devices out on their next request. Add it to the `web` group:
+With the `device_sessions` feature off, Auth can't end other sessions itself. A password change, reset, or reclaim then changes the password and the remember token, and relies on Laravel's `AuthenticateSession` middleware to sign the other devices out on their next request. Add it to the `web` group:
 
 ```php
 use Illuminate\Session\Middleware\AuthenticateSession;
@@ -174,5 +176,6 @@ use Illuminate\Session\Middleware\AuthenticateSession;
 ## Configuration
 
 - `device_sessions.refresh_interval_in_seconds` sets how long before a device's last activity is updated again.
-- `sign_out_notices.expiry_in_minutes` sets how long a signed-out device keeps being told why. It defaults to the session lifetime.
+- `tokens.idle_expiry_in_days` sets how long an application's token lasts unused. See [Applications and API tokens](api-clients.md#configuration).
+- `sign_out_notices.expiry_in_minutes` sets how long a signed-out device keeps being told why. It defaults to the session lifetime for a browser. An application's notice lasts at least `tokens.idle_expiry_in_days`, or 90 days when that's `null`, as an application may not open for weeks.
 - `broadcasting` switches broadcasting off, or renames the channel and the event.

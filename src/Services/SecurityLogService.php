@@ -7,6 +7,7 @@ namespace Haztakki\Auth\Services;
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\CurrentDevice;
 use Haztakki\Auth\Support\RequestDetails;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Request;
@@ -27,7 +28,7 @@ class SecurityLogService
         AuthConfig::securityEventModel()::query()
             ->create([
                 'user_id' => $user->getKey(),
-                'impersonator_id' => $this->impersonationService->impersonator()?->getKey(),
+                'impersonator_id' => CurrentDevice::isToken() ? null : $this->impersonationService->impersonator()?->getKey(),
                 'type' => $type,
                 'ip_address' => RequestDetails::ip(Request::ip()),
                 'user_agent' => RequestDetails::userAgent(Request::userAgent()),

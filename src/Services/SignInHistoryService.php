@@ -12,11 +12,14 @@ use Haztakki\Auth\Events\SignedInFromNewDevice;
 use Haztakki\Auth\Models\RecognisedDevice;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\RequestDetails;
+use Haztakki\Auth\Support\TokenKeys;
+use Haztakki\Auth\Support\TokenString;
 use Haztakki\Auth\Support\UserCookie;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
+use SensitiveParameter;
 
 class SignInHistoryService
 {
@@ -46,6 +49,55 @@ class SignInHistoryService
         }
     }
 
+    /**
+     * @internal
+     *
+     * Records an application's sign-in by the device key it keeps in place of a cookie, and returns the
+     * key it should keep: the one it sent if valid, or a new one. Only an HMAC of the key is stored.
+     */
+    public function recordClient(User $user, Request $request, #[SensitiveParameter] ?string $deviceKey, bool $alert = true): ?string
+    {
+        if (! $this->recordsDevices()) {
+            return $deviceKey !== null && TokenString::isWellFormed($deviceKey, 'd') ? $deviceKey : null;
+        }
+
+        $device = $this->recognisedClient($user, $deviceKey);
+
+        if (! TokenString::isWellFormed($deviceKey, 'd')) {
+            $deviceKey = TokenString::generate('d');
+        }
+
+        $reason = $this->alertReason($device, $request);
+
+        if ($device instanceof RecognisedDevice) {
+            // Stored again under the current key, in case it was found under a previous one.
+            $device->forceFill([
+                ...$this->sighting($request, $device->country),
+                'device_id' => TokenKeys::hash($deviceKey, TokenKeys::DEVICE_KEYS),
+            ])->save();
+        } else {
+            $this->saveSighting($user, null, TokenKeys::hash($deviceKey, TokenKeys::DEVICE_KEYS), $request);
+        }
+
+        if ($alert && $reason !== null) {
+            SignedInFromNewDevice::dispatch($user, $reason);
+
+            if (Feature::SignInAlerts->isEnabled()) {
+                $this->sendAlert($user, $request, $reason);
+            }
+        }
+
+        return $deviceKey;
+    }
+
+    /**
+     * @internal
+     */
+    public function isRecognisedClient(User $user, #[SensitiveParameter] ?string $deviceKey): bool
+    {
+        return $this->recordsDevices() && $this->recognisedClient($user, $deviceKey) instanceof RecognisedDevice;
+    }
+
     public function isRecognised(User $user, Request $request): bool
     {
         $deviceId = $this->cookieDeviceId($request);
@@ -63,6 +115,23 @@ class SignInHistoryService
         return AuthConfig::recognisedDeviceModel()::query()
             ->where('last_seen_at', '<', Date::now()->subDays(AuthConfig::integer('recognised_devices.retention_in_days')))
             ->delete();
+    }
+
+    protected function recognisedClient(User $user, #[SensitiveParameter] ?string $deviceKey): ?RecognisedDevice
+    {
+        if (! TokenString::isWellFormed($deviceKey, 'd')) {
+            return null;
+        }
+
+        foreach (TokenKeys::all() as $key) {
+            $device = $this->recognisedDevice($user, TokenKeys::hash($deviceKey, TokenKeys::DEVICE_KEYS, $key));
+
+            if ($device instanceof RecognisedDevice) {
+                return $device;
+            }
+        }
+
+        return null;
     }
 
     protected function cookieName(): string
@@ -152,14 +221,17 @@ class SignInHistoryService
 
     protected function sendAlert(User $user, Request $request, UnrecognisedSignInReason $reason): void
     {
-        $user->notify(AuthConfig::notification(
+        $notification = AuthConfig::notification(
             'unrecognised_sign_in',
             $reason,
             Date::now(),
             RequestDetails::ip($request->ip()),
             RequestDetails::userAgent($request->userAgent()),
             $this->country($request),
-        ));
+        );
+
+        // Sent once the sign-in is saved, so one that fails part-way sends no email.
+        $user->getConnection()->afterCommit(fn () => $user->notify($notification));
     }
 
     protected function cookieDeviceId(Request $request): ?string

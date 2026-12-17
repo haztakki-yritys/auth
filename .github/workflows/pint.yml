@@ -1,0 +1,45 @@
+name: Check the PHP style
+
+on:
+  workflow_call:
+    inputs:
+      php-version:
+        description: The PHP version to run Pint on.
+        type: string
+        default: '8.5'
+
+      php-extensions:
+        description: The PHP extensions the code needs.
+        type: string
+        default: bcmath, intl, mbstring
+
+    secrets:
+      COMPOSER_AUTH:
+        description: Composer's credentials for private packages, such as Flux Pro.
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
+
+jobs:
+  pint:
+    name: Pint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ inputs.php-version }}
+          extensions: ${{ inputs.php-extensions }}
+          coverage: none
+
+      - uses: ramsey/composer-install@v4
+
+      - name: Check the style
+        run: vendor/bin/pint --test
