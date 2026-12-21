@@ -24,7 +24,7 @@ function badTokenLogToken(): string
     return 'hzt_'.str_repeat('b', 49);
 }
 
-test('an address is logged once, when its block starts', function () {
+it('logs an address once, when its block starts', function () {
     Event::fake([TokenAddressBlocked::class]);
     Log::spy();
 
@@ -50,7 +50,7 @@ test('an address is logged once, when its block starts', function () {
             && ! str_contains($message.json_encode($context), badTokenLogToken()));
 });
 
-test('an address is logged again once its block has ended', function () {
+it('logs an address again once its block has ended', function () {
     Event::fake([TokenAddressBlocked::class]);
 
     foreach (range(1, 3) as $attempt) {
@@ -66,7 +66,7 @@ test('an address is logged again once its block has ended', function () {
     Event::assertDispatchedTimes(TokenAddressBlocked::class, 2);
 });
 
-test('good tokens never count towards a block', function () {
+it('never counts good tokens towards a block', function () {
     Event::fake([TokenAddressBlocked::class]);
 
     $key = new DpopKey;
@@ -79,7 +79,7 @@ test('good tokens never count towards a block', function () {
     Event::assertNotDispatched(TokenAddressBlocked::class);
 });
 
-test('a bound token used without its key is logged for its owner, once an hour', function () {
+it('logs a bound token used without its key for its owner, once an hour', function () {
     Config::set('haztakki-auth.throttle.limiters.tokens.max_attempts', 100);
 
     $user = User::factory()->create();
@@ -122,7 +122,7 @@ test('a bound token used without its key is logged for its owner, once an hour',
     expect($count)->toBe(2);
 });
 
-test('an unbound token or a token that does not exist logs nothing for anyone', function () {
+it('logs nothing for anyone for an unbound token or a token that does not exist', function () {
     Config::set('haztakki-auth.tokens.dpop', 'optional');
 
     $user = User::factory()->create();
@@ -134,7 +134,7 @@ test('an unbound token or a token that does not exist logs nothing for anyone', 
     $this->assertSecurityNotLogged($user, 'device_token_proof_failed');
 });
 
-test('an expired token used without its key tells its owner nothing', function () {
+it('tells the owner nothing of an expired token used without its key', function () {
     Config::set('haztakki-auth.throttle.limiters.tokens.max_attempts', 100);
 
     $user = User::factory()->create();

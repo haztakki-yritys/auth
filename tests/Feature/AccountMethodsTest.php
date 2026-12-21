@@ -19,7 +19,7 @@ beforeEach(function (): void {
     Notification::fake();
 });
 
-test('a user changes their own password', function () {
+it('lets a user change their own password', function () {
     $user = User::factory()
         ->create();
 
@@ -30,7 +30,7 @@ test('a user changes their own password', function () {
     Notification::assertSentTo($user, PasswordChanged::class);
 });
 
-test('a user turns two-factor on and off', function () {
+it('lets a user turn two-factor on and off', function () {
     $user = User::factory()
         ->create();
 
@@ -59,7 +59,7 @@ test('a user turns two-factor on and off', function () {
     Notification::assertSentToTimes($user, TwoFactorChanged::class, 2);
 });
 
-test('a user updates their profile and confirms a new phone number', function () {
+it('lets a user update their profile and confirm a new phone number', function () {
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
 
     $user = User::factory()
@@ -80,7 +80,7 @@ test('a user updates their profile and confirms a new phone number', function ()
         ->phone->toBe('+358401234567');
 });
 
-test('a user signs out their other devices but never this one', function () {
+it('lets a user sign out their other devices but never this one', function () {
     $user = User::factory()
         ->create();
 

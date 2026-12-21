@@ -8,9 +8,9 @@ use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Http\Controllers\Concerns\FindsUserByIdentifier;
 use Haztakki\Auth\Http\Controllers\Concerns\RequiresValidSignature;
 use Haztakki\Auth\Services\ProfileService;
+use Haztakki\Auth\Support\CurrentGuard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Redirect;
 
 class ConfirmEmailChangeController
@@ -24,11 +24,11 @@ class ConfirmEmailChangeController
 
         $account = $this->findUser($user);
 
-        if (! Auth::check()) {
+        if (CurrentGuard::user() === null) {
             return Redirect::guest(AuthConfig::route('login'));
         }
 
-        $changed = $account->is(Auth::user()) && $profileService->confirmEmailChange($account, $request->string('email')->toString());
+        $changed = $account->is(CurrentGuard::user()) && $profileService->confirmEmailChange($account, $request->string('email')->toString());
 
         return Redirect::to(AuthConfig::route('profile', [
             $changed ? 'email_changed' : 'email_change_failed' => 1,

@@ -8,7 +8,7 @@ use Haztakki\Auth\Tests\Fixtures\User;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
 
-test('prune removes what the package no longer needs', function () {
+it('prunes what the package no longer needs', function () {
     $user = User::factory()
         ->create();
 
@@ -48,7 +48,7 @@ test('prune removes what the package no longer needs', function () {
     )->toBeTrue();
 });
 
-test('delete-accounts says when the feature is off and deletes nothing', function () {
+it('says when the feature is off and deletes nothing in delete-accounts', function () {
     Config::set('haztakki-auth.features.account_deletion', false);
 
     $user = User::factory()->create(['deletion_scheduled_at' => Date::now()->subDay()]);

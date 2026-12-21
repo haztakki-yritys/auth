@@ -12,7 +12,9 @@ use Haztakki\Auth\Events\DeviceSessionEnded;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\CurrentDevice;
+use Haztakki\Auth\Support\CurrentGuard;
 use Haztakki\Auth\Support\RequestDetails;
+use Haztakki\Auth\Support\StoredSession;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
@@ -22,6 +24,8 @@ use Illuminate\Support\Facades\Session;
 
 class DeviceSessionService
 {
+    protected const string SESSION_KEY = 'haztakki-auth.device_session';
+
     public function __construct(
         protected ImpersonationService $impersonationService,
         protected RememberService $rememberService,
@@ -38,7 +42,9 @@ class DeviceSessionService
             return;
         }
 
-        $this->query()
+        $this->rekey($user, $sessionId);
+
+        $deviceSession = $this->query()
             ->updateOrCreate([
                 'session_id' => $sessionId,
             ], [
@@ -49,6 +55,10 @@ class DeviceSessionService
                 ...$this->remembered(),
             ]);
 
+        if (CurrentGuard::sharesSession()) {
+            Session::put(static::SESSION_KEY, $deviceSession->getKey());
+        }
+
         $this->pruneExpired($user);
     }
 
@@ -57,14 +67,25 @@ class DeviceSessionService
      */
     public function start(User $user, Request $request): void
     {
-        if (! Feature::DeviceSessions->isEnabled() || ! $request->hasSession() || CurrentDevice::isToken($request)) {
-            return;
-        }
-
-        $owner = $this->ownerFor($user);
+        $owner = $this->tracks($request) ? $this->ownerFor($user) : null;
 
         if ($owner instanceof User) {
             $this->touch($owner, $request->session()->getId(), $request->ip(), $request->userAgent());
+        }
+    }
+
+    /**
+     * @internal
+     *
+     * Moves this device's row to the session's new ID after the application regenerates
+     * it, such as when a player signs in, so signing the device out still reaches it.
+     */
+    public function follow(User $user, Request $request): void
+    {
+        $owner = $this->tracks($request) ? $this->ownerFor($user) : null;
+
+        if ($owner instanceof User) {
+            $this->rekey($owner, $request->session()->getId());
         }
     }
 
@@ -97,7 +118,7 @@ class DeviceSessionService
     {
         Feature::DeviceSessions->ensureEnabled();
 
-        Session::getHandler()->destroy($sessionId);
+        StoredSession::end($sessionId);
 
         $this->end($this->query()->where('session_id', $sessionId), DeviceSessionEndReason::SignedOutRemotely);
     }
@@ -138,7 +159,7 @@ class DeviceSessionService
     {
         foreach ($sessions as $deviceSession) {
             if ($deviceSession->session_id !== null) {
-                Session::getHandler()->destroy($deviceSession->session_id);
+                StoredSession::end($deviceSession->session_id);
             }
         }
 
@@ -292,6 +313,37 @@ class DeviceSessionService
             'remember_choice' => $remembered['choice'] ?? null,
             'remembered_until' => isset($remembered['until']) ? Date::createFromTimestamp($remembered['until'], date_default_timezone_get()) : null,
         ];
+    }
+
+    protected function tracks(Request $request): bool
+    {
+        return Feature::DeviceSessions->isEnabled() && $request->hasSession() && ! CurrentDevice::isToken($request);
+    }
+
+    /**
+     * Gives the row this session last touched its new ID, unless a row already has it.
+     */
+    protected function rekey(User $user, string $sessionId): void
+    {
+        $key = Session::get(static::SESSION_KEY);
+
+        if (! CurrentGuard::sharesSession() || $key === null || $sessionId === '') {
+            return;
+        }
+
+        $taken = $this->query()
+            ->where('session_id', $sessionId)
+            ->exists();
+
+        if ($taken) {
+            return;
+        }
+
+        $this->query()
+            ->whereKey($key)
+            ->where('user_id', $user->getKey())
+            ->whereNotNull('session_id')
+            ->update(['session_id' => $sessionId]);
     }
 
     protected function isRecentlyTouched(User $user, string $sessionId): bool

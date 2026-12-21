@@ -2,6 +2,7 @@
 
 - [Introduction](#introduction)
 - [Features](#features)
+- [Guard](#guard)
 - [Models and tables](#models-and-tables)
 - [Home page](#home-page)
 - [Environment variables](#environment-variables)
@@ -62,9 +63,27 @@ if (Feature::Passkeys->isEnabled()) {
 > [!WARNING]
 > Switching `two_factor` off signs people in without a code, even if they had set it up.
 
+## Guard
+
+People sign in on your application's default guard unless you set `guard`. Set it when the default guard is for someone else, such as a game whose default `player` guard is for its players, while its staff sign in on `web`:
+
+```php
+'guard' => 'web',
+
+'password_broker' => 'users',
+```
+
+The guard must be a session guard. Signing in and out, device sessions, identity confirmation, sign-in alerts, the security log, and laravel/passkeys' routes all use it. A request whose route chose a token guard, such as `auth:token`, still uses the token. Routes for someone signed in on another guard pass through Auth's middleware untouched.
+
+When `guard` isn't the default guard, both guards share one session, so signing out never empties it. Signing out on this device forgets only Auth's part of the session and gives it a new ID and CSRF token, so a player stays signed in. Signing out another device, or deleting the account, takes Auth's part out of that device's stored session and keeps the rest. A device signed out from elsewhere is sent to the login page only from routes that authenticate on `guard`, such as with `auth:web` or a middleware group holding it, and a player's request carries on. A device's sign-out notice lasts at least the session lifetime, however short `sign_out_notices.expiry_in_minutes` is, as it's what signs the device out when its session gets a new ID during the sign-out. When `guard` is the default guard, or is null, signing out empties the session and signing out another device deletes its session.
+
+laravel/passkeys always signs people in on `guard` when it's set, and when it's null, on the default guard, or on a `passkeys.guard` you set yourself.
+
+`password_broker` is the broker that sends and checks reset links. When it's null and `guard` is set, Auth uses a broker whose provider is the guard's, preferring the default broker, and throws a `LogicException` if `config/auth.php` has none. With neither set, it uses the default broker.
+
 ## Models and tables
 
-The user model is taken from the `users` auth provider unless you set `models.user`. It must extend `Haztakki\Auth\Models\User`.
+The user model is taken from the configured [guard](#guard)'s auth provider, or else from the `users` provider, unless you set `models.user`. It must extend `Haztakki\Auth\Models\User`.
 
 Every other model can be swapped for a subclass, and every table can be renamed:
 
@@ -97,6 +116,9 @@ Only secrets and per-deployment values come from the environment. Set everything
 | `HAZTAKKI_AUTH_SMS_46ELKS_API_PASSWORD` | Your 46elks API password. | None |
 | `HAZTAKKI_AUTH_TOKEN_KEY` | The key for [application tokens](api-clients.md#the-token-key), made with `haztakki:auth:token-key`. Required for applications to sign in. Never the same as `APP_KEY`. | None |
 | `HAZTAKKI_AUTH_PREVIOUS_TOKEN_KEYS` | Token keys being [replaced](api-clients.md#the-token-key), comma-separated. | None |
+| `HAZTAKKI_AUTH_PASSKEY_ANDROID_FINGERPRINTS` | Your Android application's signing certificate fingerprints, comma-separated, as `assetlinks.json` lists them, so its [passkeys](api-clients.md#android) are accepted. | None |
+| `HAZTAKKI_AUTH_GUARD` | The [guard](#guard) people sign in on. | `auth.defaults.guard` |
+| `HAZTAKKI_AUTH_PASSWORD_BROKER` | The password broker for reset links. | One for the guard's provider, or `auth.defaults.passwords` |
 | `HAZTAKKI_AUTH_COUNTRY_LOOKUP_URL` | The service that finds the country of an IP address, for [sign-in alerts](emails.md#sign-in-alerts). | `https://countries.dev` |
 
 ## All options

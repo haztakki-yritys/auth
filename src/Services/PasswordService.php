@@ -48,7 +48,7 @@ class PasswordService
     {
         $this->throttleService->hit('password_reset_links', RequestDetails::throttleAddress($request->ip()), 'email');
 
-        App::make(Timebox::class)->call(fn (): string => Password::sendResetLink([
+        App::make(Timebox::class)->call(fn (): string => Password::broker(AuthConfig::passwordBroker())->sendResetLink([
             'email' => AuthConfig::userModel()::normaliseEmail($email),
         ]), AuthConfig::integer('sign_in.timebox_in_microseconds'));
     }
@@ -101,7 +101,7 @@ class PasswordService
 
         $this->throttleService->hit('password_resets', RequestDetails::throttleAddress($request->ip()), 'email');
 
-        $status = Password::reset($credentials, function (User $user, string $password) use ($signIn): void {
+        $status = Password::broker(AuthConfig::passwordBroker())->reset($credentials, function (User $user, string $password) use ($signIn): void {
             $this->completeReset($user, $password);
 
             // Every other device is signed out before signing in, so nothing that fails while signing in can leave them signed in.

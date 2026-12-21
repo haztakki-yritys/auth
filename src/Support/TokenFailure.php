@@ -64,9 +64,7 @@ readonly class TokenFailure
 
     public static function throttled(int $seconds): self
     {
-        return new self(429, 'too_many_attempts', Lang::get('Too many attempts. Please try again in :seconds seconds.', [
-            'seconds' => $seconds,
-        ]), [
+        return new self(429, 'too_many_attempts', Lang::choice('Too many attempts. Please try again in :count second.|Too many attempts. Please try again in :count seconds.', $seconds), [
             'Retry-After' => (string) $seconds,
         ]);
     }

@@ -7,6 +7,7 @@ namespace Haztakki\Auth\Services;
 use Carbon\CarbonInterface;
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\SignOutReason;
+use Haztakki\Auth\Support\CurrentGuard;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
@@ -21,7 +22,7 @@ class SignOutNoticeService
         Cache::put($this->sessionKey($sessionId), [
             'reason' => $reason->value,
             'note' => $this->cleanNote($note),
-        ], $this->expiresAt());
+        ], $this->sessionExpiresAt());
     }
 
     /**
@@ -143,6 +144,19 @@ class SignOutNoticeService
     protected function expiresAt(): CarbonInterface
     {
         return Date::now()->addMinutes(AuthConfig::nullableInteger('sign_out_notices.expiry_in_minutes') ?? AuthConfig::sessionLifetimeInMinutes());
+    }
+
+    /**
+     * A shared session's notice is what signs a device out when its session moved to a
+     * new ID during the sign-out, so it lasts at least as long as the session does.
+     */
+    protected function sessionExpiresAt(): CarbonInterface
+    {
+        if (! CurrentGuard::sharesSession()) {
+            return $this->expiresAt();
+        }
+
+        return $this->expiresAt()->max(Date::now()->addMinutes(AuthConfig::sessionLifetimeInMinutes()));
     }
 
     /**

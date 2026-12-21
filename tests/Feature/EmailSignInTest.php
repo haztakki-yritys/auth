@@ -20,7 +20,7 @@ beforeEach(function () {
     Notification::fake();
 });
 
-test('an emailed code signs its owner in', function () {
+it('signs its owner in with an emailed code', function () {
     $user = User::factory()
         ->create();
 
@@ -35,7 +35,7 @@ test('an emailed code signs its owner in', function () {
         ->toBe($user->getKey());
 });
 
-test('no code is sent to an address nobody has verified', function () {
+it('sends no code to an address nobody has verified', function () {
     $user = User::factory()
         ->unverified()
         ->create();
@@ -45,13 +45,13 @@ test('no code is sent to an address nobody has verified', function () {
     Notification::assertNothingSent();
 });
 
-test('asking for a code for an unknown address sends nothing and says nothing', function () {
+it('sends nothing and says nothing when a code is asked for an unknown address', function () {
     App::make(SignInService::class)->sendEmailCode('nobody@example.com');
 
     Notification::assertNothingSent();
 });
 
-test('a wrong code is refused', function () {
+it('refuses a wrong code', function () {
     $user = User::factory()
         ->create();
 
@@ -60,7 +60,7 @@ test('a wrong code is refused', function () {
 })
     ->throws(ValidationException::class);
 
-test('a code works only once', function () {
+it('accepts a code only once', function () {
     $user = User::factory()
         ->create();
 
@@ -74,7 +74,7 @@ test('a code works only once', function () {
 })
     ->throws(ValidationException::class);
 
-test('a two-factor account is still challenged', function () {
+it('still challenges a two-factor account', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -85,7 +85,7 @@ test('a two-factor account is still challenged', function () {
     expect($signInService->attemptEmailCode($user->email, $this->emailedCode($user), false, Request::instance()))->toBe(SignInResult::TwoFactorRequired);
 });
 
-test('a second code can\'t be asked for straight away', function () {
+it('refuses a second code straight away', function () {
     $user = User::factory()
         ->create();
 
@@ -94,18 +94,18 @@ test('a second code can\'t be asked for straight away', function () {
 })
     ->throws(ValidationException::class);
 
-test('signing in by email can be switched off', function () {
+it('lets signing in by email be switched off', function () {
     Config::set('haztakki-auth.features.email_sign_in', false);
 
     App::make(SignInService::class)->sendEmailCode('ada@example.com');
 })
     ->throws(FeatureDisabledException::class);
 
-test('security emails are encrypted on the queue', function () {
+it('encrypts security emails on the queue', function () {
     expect(new SignInCode(OneTimeCodePurpose::EmailSignIn, '123456'))->toBeInstanceOf(ShouldBeEncrypted::class);
 });
 
-test('spelling the address another way doesn\'t get round the wait for a second code', function () {
+it('keeps the wait for a second code when the address is spelt another way', function () {
     $user = User::factory()
         ->create(['email' => 'ada@example.com']);
 
@@ -115,7 +115,7 @@ test('spelling the address another way doesn\'t get round the wait for a second 
 })
     ->throws(ValidationException::class);
 
-test('a code is refused once its address has left the account or stopped being verified', function (array $change) {
+it('refuses a code once its address has left the account or stopped being verified', function (array $change) {
     $user = User::factory()
         ->create(['email' => 'ada@example.com']);
 

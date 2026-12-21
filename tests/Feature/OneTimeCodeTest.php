@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Queue;
 
-test('a code sent for one user cannot be used or worn out by another', function () {
+it('never lets a code sent for one user be used or worn out by another', function () {
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
 
     $owner = User::factory()
@@ -35,7 +35,7 @@ test('a code sent for one user cannot be used or worn out by another', function 
         ->toBeInstanceOf(OneTimeCode::class);
 });
 
-test('a code is refused after the allowed number of tries, even the right one', function () {
+it('refuses a code after the allowed number of tries, even the right one', function () {
     Config::set('haztakki-auth.one_time_codes.max_attempts', 2);
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
 
@@ -54,7 +54,7 @@ test('a code is refused after the allowed number of tries, even the right one', 
         ->toBe(2);
 });
 
-test('a code works only once', function () {
+it('accepts a code only once', function () {
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
 
     $user = User::factory()
@@ -70,7 +70,7 @@ test('a code works only once', function () {
         ->toBeNull();
 });
 
-test('sign-in codes are sent by SMS from the queue, encrypted', function () {
+it('sends sign-in codes by SMS from the queue, encrypted', function () {
     Queue::fake();
 
     User::factory()

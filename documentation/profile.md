@@ -33,6 +33,12 @@ public function update(Request $request): RedirectResponse
 
 The name is saved straight away. A new email address or phone number waits until it's confirmed, and sits in `pending_email` or `pending_phone` until then. Leave `phone` out when the `phone` [feature](configuration.md#features) is off.
 
+`ProfileService` saves each change onto the user you pass it, so there's no need to refresh it. `update()`, `requestPhoneRemoval()`, and `verifyPhone()` return it, so an API can answer with it straight away:
+
+```php
+return new UserResource($profileService->update($request->user(), $input));
+```
+
 ## Email changes
 
 Changing the email address needs a recent [identity confirmation](confirming-identity.md), so put the profile page behind Laravel's `password.confirm` middleware. Without one, `updateProfile()` throws a `ValidationException` on `email`.

@@ -223,6 +223,33 @@ class AccountSecurityService
 
         $this->signOutNoticeService->record((string) $device->session_id, $reason, $note);
         $this->deviceSessionService->forget((string) $device->session_id);
+
+        $this->endMovedSession($device, $reason, $note);
+    }
+
+    /**
+     * Signs out the session a row moved to while it was being signed out, as
+     * a player signing in gives the shared session, and its row, a new ID.
+     */
+    protected function endMovedSession(DeviceSession $device, SignOutReason $reason, ?string $note): void
+    {
+        if (! CurrentGuard::sharesSession()) {
+            return;
+        }
+
+        $movedSessionId = $device->newQuery()
+            ->useWritePdo()
+            ->whereKey($device->getKey())
+            ->whereNot('session_id', $device->session_id)
+            ->value('session_id');
+
+        if (! is_string($movedSessionId)) {
+            return;
+        }
+
+        $this->signOutNoticeService->record($movedSessionId, $reason, $note);
+
+        $this->deviceSessionService->forget($movedSessionId);
     }
 
     protected function endOtherDeviceTokens(User $user): void

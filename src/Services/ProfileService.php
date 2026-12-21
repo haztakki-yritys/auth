@@ -22,6 +22,11 @@ use Haztakki\Auth\Support\Strings;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Notification;
 
+/**
+ * Changes a person's name, email, and phone. Each method saves onto the User
+ * it's given, so it never needs refreshing, and update(), verifyPhone(),
+ * and requestPhoneRemoval() return it, ready to answer with.
+ */
 class ProfileService
 {
     public function __construct(
@@ -33,9 +38,15 @@ class ProfileService
     ) {}
 
     /**
+     * Returns the person, changed in place, so it can be answered with as it is.
+     *
+     * @template TUser of User
+     *
+     * @param  TUser  $user
      * @param  array{name: string, email: string, phone?: string|null}  $input
+     * @return TUser
      */
-    public function update(User $user, array $input): void
+    public function update(User $user, array $input): User
     {
         $user->getConnection()->transaction(function () use ($user, $input): void {
             $this->lockAndRefresh($user);
@@ -76,9 +87,17 @@ class ProfileService
             $this->saveChanges($user);
             $this->sendConfirmations($user, $newEmail, $phoneToVerify, $phoneToRemove);
         });
+
+        return $user;
     }
 
-    public function requestPhoneRemoval(User $user): void
+    /**
+     * @template TUser of User
+     *
+     * @param  TUser  $user
+     * @return TUser
+     */
+    public function requestPhoneRemoval(User $user): User
     {
         Feature::Phone->ensureEnabled();
 
@@ -86,14 +105,20 @@ class ProfileService
             throw Errors::on('phone', 'There is no phone number to remove.');
         }
 
-        $this->update($user, [
+        return $this->update($user, [
             'name' => $user->name,
             'email' => $user->email,
             'phone' => null,
         ]);
     }
 
-    public function verifyPhone(User $user, string $code): void
+    /**
+     * @template TUser of User
+     *
+     * @param  TUser  $user
+     * @return TUser
+     */
+    public function verifyPhone(User $user, string $code): User
     {
         Feature::Phone->ensureEnabled();
 
@@ -129,6 +154,8 @@ class ProfileService
         $user->notify(AuthConfig::notification('phone_changed', $change, $phone));
 
         PhoneChanged::dispatch($user, $change);
+
+        return $user;
     }
 
     public function resendPhoneVerification(User $user): void

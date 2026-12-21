@@ -48,7 +48,7 @@ function usualClaims(array $overrides = []): array
     ];
 }
 
-test('the example proof from RFC 9449 has a good signature and the RFC\'s thumbprint', function () {
+it('accepts the example proof from RFC 9449, with the RFC\'s thumbprint', function () {
     [$header, $claims, $signature] = explode('.', RFC_PROOF);
     $dpop = new ReflectionClass(Dpop::class);
 
@@ -62,7 +62,7 @@ test('the example proof from RFC 9449 has a good signature and the RFC\'s thumbp
     expect(fn () => $dpop->getMethod('checkSignature')->invoke(null, $tampered, Dpop::base64UrlDecode($signature), $jwk))->toThrow(DpopException::class);
 });
 
-test('the RFC\'s proof, made without a nonce, is asked to use one', function () {
+it('asks for a nonce when given the RFC\'s proof, made without one', function () {
     Date::setTestNow(Date::createFromTimestamp(1562262616));
 
     try {
@@ -76,13 +76,13 @@ test('the RFC\'s proof, made without a nonce, is asked to use one', function () 
     }
 });
 
-test('a good proof gives its key\'s thumbprint', function () {
+it('gives a good proof\'s key thumbprint', function () {
     $key = new DpopKey;
 
     expect(Dpop::verify(proofRequest($key->proof('GET', 'https://example.test/api/me'))))->toBe($key->thumbprint());
 });
 
-test('the URL is compared without its query, fragment or default port, and ignoring case in the host', function (string $htu) {
+it('compares the URL without its query, fragment, or default port, and ignoring case in the host', function (string $htu) {
     $key = new DpopKey;
     $request = Request::create('https://example.test/api/me?page=2', 'GET');
     $request->headers->set('DPoP', craftedProof($key, ['typ' => 'dpop+jwt', 'alg' => 'ES256', 'jwk' => $key->jwk()], usualClaims(['htu' => $htu])));
@@ -97,7 +97,7 @@ test('the URL is compared without its query, fragment or default port, and ignor
         'https://example.test/api/me#part',
     ]);
 
-test('a proof for another path, scheme, host or port is refused', function (string $htu) {
+it('refuses a proof for another path, scheme, host, or port', function (string $htu) {
     $key = new DpopKey;
 
     Dpop::verify(proofRequest(craftedProof($key, ['typ' => 'dpop+jwt', 'alg' => 'ES256', 'jwk' => $key->jwk()], usualClaims(['htu' => $htu]))));
@@ -113,7 +113,7 @@ test('a proof for another path, scheme, host or port is refused', function (stri
         '/api/me',
     ]);
 
-test('a header of any other shape is refused', function (Closure $header) {
+it('refuses a header of any other shape', function (Closure $header) {
     $key = new DpopKey;
 
     Dpop::verify(proofRequest(craftedProof($key, $header($key), usualClaims())));
@@ -137,14 +137,14 @@ test('a header of any other shape is refused', function (Closure $header) {
         'a list' => fn (DpopKey $key) => ['dpop+jwt', 'ES256'],
     ]);
 
-test('a proof signed by a key other than the one in its header is refused', function () {
+it('refuses a proof signed by a key other than the one in its header', function () {
     $key = new DpopKey;
 
     Dpop::verify(proofRequest(craftedProof(new DpopKey, ['typ' => 'dpop+jwt', 'alg' => 'ES256', 'jwk' => $key->jwk()], usualClaims())));
 })
     ->throws(DpopException::class, 'not valid');
 
-test('a signature that is the wrong length, all zeros, or has r or s of zero is refused', function (Closure $signature) {
+it('refuses a signature that is the wrong length, all zeros, or has r or s of zero', function (Closure $signature) {
     $key = new DpopKey;
     $signed = encodedPart(['typ' => 'dpop+jwt', 'alg' => 'ES256', 'jwk' => $key->jwk()]).'.'.encodedPart(usualClaims());
     $good = $key->sign($signed);
@@ -163,7 +163,7 @@ test('a signature that is the wrong length, all zeros, or has r or s of zero is 
         'DER instead of raw' => fn (string $good) => "\x30\x44\x02\x20".substr($good, 0, 32)."\x02\x20".substr($good, 32),
     ]);
 
-test('claims that are missing or of the wrong kind are refused', function (array $claims) {
+it('refuses claims that are missing or of the wrong kind', function (array $claims) {
     $key = new DpopKey;
 
     Dpop::verify(proofRequest(craftedProof($key, ['typ' => 'dpop+jwt', 'alg' => 'ES256', 'jwk' => $key->jwk()], usualClaims($claims))));
@@ -181,7 +181,7 @@ test('claims that are missing or of the wrong kind are refused', function (array
         'no nonce' => [['nonce' => null]],
     ]);
 
-test('the proof must be one compact JWS, of a sane size', function (Closure $request) {
+it('only accepts a proof that is one compact JWS, of a sane size', function (Closure $request) {
     Dpop::verify($request());
 })
     ->throws(DpopException::class)
@@ -196,7 +196,7 @@ test('the proof must be one compact JWS, of a sane size', function (Closure $req
         'empty' => fn () => proofRequest(''),
     ]);
 
-test('the nonce changes with time and the last one stays good', function () {
+it('changes the nonce with time and keeps the last one good', function () {
     Date::setTestNow(Date::createFromTimestamp(1_800_000_000));
     $nonce = Dpop::nonce();
 
@@ -207,7 +207,7 @@ test('the nonce changes with time and the last one stays good', function () {
     expect(Dpop::nonce())->not->toBe($nonce);
 });
 
-test('the nonce is keyed by the token key, so it can\'t be made without it', function () {
+it('keys the nonce by the token key, so it can\'t be made without it', function () {
     $nonce = Dpop::nonce();
 
     Config::set(['haztakki-auth.tokens.key' => 'base64:'.base64_encode(random_bytes(32))]);

@@ -20,6 +20,25 @@ abstract class TestCase extends BaseTestCase
     use RefreshDatabase;
 
     /**
+     * Settings a test needs before the providers boot, applied by bootWith().
+     *
+     * @var array<string, mixed>
+     */
+    protected array $bootSettings = [];
+
+    /**
+     * Boots the application again with these settings, for what's only read while booting.
+     *
+     * @param  array<string, mixed>  $settings
+     */
+    public function bootWith(array $settings): void
+    {
+        $this->bootSettings = $settings;
+
+        $this->refreshApplication();
+    }
+
+    /**
      * @return list<class-string>
      */
     protected function getPackageProviders($app): array
@@ -44,6 +63,8 @@ abstract class TestCase extends BaseTestCase
             'app.url' => 'https://example.test',
             'haztakki-auth.tokens.key' => 'base64:'.base64_encode(str_repeat("\x07", 32)),
         ]);
+
+        $app->make(Repository::class)->set($this->bootSettings);
     }
 
     protected function defineDatabaseMigrations(): void

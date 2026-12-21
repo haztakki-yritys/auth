@@ -22,6 +22,7 @@ use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\Client;
 use Haztakki\Auth\Support\ClientSignIn;
 use Haztakki\Auth\Support\Errors;
+use Haztakki\Auth\Support\PasskeyOptions;
 use Haztakki\Auth\Support\PasswordFingerprint;
 use Haztakki\Auth\Support\RequestDetails;
 use Haztakki\Auth\Support\TokenKeys;
@@ -29,6 +30,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Validation\ValidationException;
+use Laravel\Passkeys\Actions\GenerateVerificationOptions;
+use Laravel\Passkeys\Exceptions\InvalidPasskeyException;
+use Laravel\Passkeys\Passkeys;
 use SensitiveParameter;
 
 /**
@@ -55,6 +59,7 @@ class ClientSignInService
         protected ChallengeStore $challengeStore,
         protected InvitationService $invitationService,
         protected SecurityLogService $securityLogService,
+        protected PasskeyService $passkeyService,
         protected ?array $abilities = null,
     ) {}
 
@@ -105,6 +110,49 @@ class ClientSignInService
         $user = $this->signInService->emailCodeOwnerOrFail($email, $code);
 
         return $this->beginSignIn($user, $remember, $request, FirstFactor::EmailCode);
+    }
+
+    /**
+     * The first step of a passkey sign-in: options for Credential Manager, and a challenge to send back with its response.
+     */
+    public function passkeyOptions(): PasskeyOptions
+    {
+        $this->ensureCanSignIn();
+        Feature::Passkeys->ensureEnabled();
+
+        return $this->passkeyService->startCeremony(ChallengeType::Passkey, App::make(GenerateVerificationOptions::class)(), [
+            'dpop_jkt' => $this->client->dpopJkt,
+            'abilities' => $this->abilities === null ? null : json_encode($this->abilities),
+        ]);
+    }
+
+    /**
+     * The second step. A passkey is a second factor in itself, so this signs the application in, as a browser's passkey sign-in does.
+     *
+     * @param  array<array-key, mixed>  $credential
+     */
+    public function attemptPasskey(#[SensitiveParameter] string $challenge, array $credential, bool|string|null $remember, Request $request): ClientSignIn
+    {
+        $this->ensureCanSignIn($request);
+        Feature::Passkeys->ensureEnabled();
+
+        $remember = $this->rememberService->resolve($remember);
+        [$options, $data] = $this->passkeyService->takeCeremony($challenge, ChallengeType::Passkey, fn (array $data) => $this->ensureSameKey($data['dpop_jkt'] ?? null));
+
+        $passkey = $this->passkeyService->verify($options, $credential);
+        $user = $passkey->user;
+
+        if (! $user instanceof User || ! Passkeys::allowsLogin($request, $passkey)) {
+            throw InvalidPasskeyException::make('Unable to sign in with this account.');
+        }
+
+        $this->abilities = $this->storedAbilities($data);
+
+        $signIn = $this->finish($user, $remember, $request);
+
+        $this->twoFactorService->secondFactorProven($user);
+
+        return $signIn;
     }
 
     /**
@@ -176,6 +224,23 @@ class ClientSignInService
         [$user] = $this->pendingOrFail($challenge, ChallengeType::Device);
 
         $this->oneTimeCodeService->sendNewDeviceCode($user);
+    }
+
+    /**
+     * @internal
+     *
+     * The person a two-factor challenge is for, and how they began, without using it up.
+     *
+     * @return array{0: User, 1: FirstFactor|null}
+     */
+    public function twoFactorChallengeOrFail(#[SensitiveParameter] string $challenge): array
+    {
+        $this->ensureCanSignIn();
+
+        [$user, $data] = $this->pendingOrFail($challenge, ChallengeType::TwoFactor);
+        $firstFactor = $data['first_factor'] ?? null;
+
+        return [$user, is_string($firstFactor) ? FirstFactor::tryFrom($firstFactor) : null];
     }
 
     /**
@@ -258,7 +323,10 @@ class ClientSignInService
     {
         $data = $this->challengeStore->find($challenge);
 
-        if ($data === null || ($type !== null && ($data['challenge'] ?? null) !== $type->value)) {
+        $found = is_string($data['challenge'] ?? null) ? ChallengeType::tryFrom($data['challenge']) : null;
+
+        // Passkey ceremonies share the store but name no one, so they are never a pending sign-in.
+        if ($found === null || ($type !== null ? $found !== $type : ! $found->awaitsCode())) {
             return null;
         }
 
@@ -292,14 +360,30 @@ class ClientSignInService
     {
         $pending = $this->pending($challenge, $type) ?? throw $this->challengeExpired();
 
-        // Every step of one sign-in is signed by the same key, so a stolen challenge is no use elsewhere.
-        $startedWith = $pending[1]['dpop_jkt'] ?? null;
+        $this->ensureSameKey($pending[1]['dpop_jkt'] ?? null);
 
+        return $pending;
+    }
+
+    /**
+     * Every step of one sign-in is signed by the same key, so a stolen challenge is no use elsewhere.
+     */
+    protected function ensureSameKey(mixed $startedWith): void
+    {
         if (! is_string($startedWith) ? $this->client->dpopJkt !== null : ($this->client->dpopJkt === null || ! hash_equals($startedWith, $this->client->dpopJkt))) {
             throw DpopException::keyChanged();
         }
+    }
 
-        return $pending;
+    /**
+     * @param  array<string, scalar|null>  $data
+     * @return list<string>|null
+     */
+    protected function storedAbilities(array $data): ?array
+    {
+        $abilities = is_string($data['abilities'] ?? null) ? json_decode($data['abilities'], true) : null;
+
+        return is_array($abilities) ? array_values(array_filter($abilities, is_string(...))) : null;
     }
 
     protected function countFailure(#[SensitiveParameter] string $challenge): void
@@ -323,8 +407,7 @@ class ClientSignInService
         $remember = $data['remember'] ?? null;
 
         // The token gets the abilities chosen when the sign-in started, whichever endpoint finishes it.
-        $abilities = is_string($data['abilities'] ?? null) ? json_decode($data['abilities'], true) : null;
-        $this->abilities = is_array($abilities) ? array_values(array_filter($abilities, is_string(...))) : null;
+        $this->abilities = $this->storedAbilities($data);
 
         return $this->finish($user, is_string($remember) && RememberService::isChoice($remember) ? $remember : null, $request);
     }

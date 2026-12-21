@@ -46,12 +46,12 @@ function createPasskey(): Passkey
     ]);
 }
 
-test('ULIDs are the default identifier', function () {
+it('uses ULIDs as the default identifier', function () {
     expect((require dirname(__DIR__, 2).'/config/haztakki-auth.php')['identifier'])
         ->toBe(UlidIdentifier::class);
 });
 
-test('a column identifier fills its own column as the model is created', function (string $identifier, string $column, Closure $isValid, string $kind) {
+it('fills a column identifier\'s own column as the model is created', function (string $identifier, string $column, Closure $isValid, string $kind) {
     Config::set('haztakki-auth.identifier', $identifier);
 
     $first = createModel($kind);
@@ -71,7 +71,7 @@ test('a column identifier fills its own column as the model is created', functio
     ])
     ->with('models');
 
-test('the key and sqid identifiers store nothing', function (string $identifier, string $kind) {
+it('stores nothing for the key and sqid identifiers', function (string $identifier, string $kind) {
     Config::set('haztakki-auth.identifier', $identifier);
 
     $model = createModel($kind);
@@ -84,7 +84,7 @@ test('the key and sqid identifiers store nothing', function (string $identifier,
     ->with([KeyIdentifier::class, SqidIdentifier::class])
     ->with('models');
 
-test('a column identifier keeps the value a model is given', function () {
+it('keeps the column identifier value a model is given', function () {
     $ulid = (string) Str::ulid();
 
     $user = User::factory()
@@ -93,7 +93,7 @@ test('a column identifier keeps the value a model is given', function () {
     expect($user->identifier())->toBe($ulid);
 });
 
-test('a model is found by its ULID, and by nothing else', function (string $kind) {
+it('finds a model by its ULID, and by nothing else', function (string $kind) {
     $model = createModel($kind);
     $class = $model::class;
 
@@ -114,7 +114,7 @@ test('a model is found by its ULID, and by nothing else', function (string $kind
 })
     ->with('models');
 
-test('a custom column identifier finds its model, and nothing else', function (string $kind) {
+it('finds a model by a custom column identifier, and by nothing else', function (string $kind) {
     Config::set('haztakki-auth.identifier', PublicIdIdentifier::class);
 
     $model = createModel($kind);
@@ -129,7 +129,7 @@ test('a custom column identifier finds its model, and nothing else', function (s
 })
     ->with('models');
 
-test('models are bound in routes by their ULID', function () {
+it('binds models in routes by their ULID', function () {
     Route::middleware(SubstituteBindings::class)
         ->get('/people/{user}/devices/{deviceSession}', fn (User $user, DeviceSession $deviceSession): string => (string) $deviceSession->getKey())
         ->scopeBindings()
@@ -160,7 +160,7 @@ test('models are bound in routes by their ULID', function () {
         ->assertNotFound();
 });
 
-test('the sign-out broadcast goes to a channel named by the user\'s ULID', function () {
+it('sends the sign-out broadcast to a channel named by the user\'s ULID', function () {
     $user = User::factory()
         ->create();
 
@@ -176,7 +176,7 @@ test('the sign-out broadcast goes to a channel named by the user\'s ULID', funct
         ->toBe(['devices' => [$device->ulid]]);
 });
 
-test('a signed email link carries the user\'s ULID, and verifies them', function () {
+it('puts the user\'s ULID in a signed email link, and verifies them', function () {
     $user = User::factory()
         ->unverified()
         ->create();
@@ -200,7 +200,7 @@ test('a signed email link carries the user\'s ULID, and verifies them', function
     expect($user->fresh()?->hasVerifiedEmail())->toBeTrue();
 });
 
-test('an identifier is found whatever its case', function (string $identifier, string $column, Closure $recase, string $kind) {
+it('finds an identifier whatever its case', function (string $identifier, string $column, Closure $recase, string $kind) {
     useIdentifier($identifier);
 
     $model = createModel($kind);
@@ -215,7 +215,7 @@ test('an identifier is found whatever its case', function (string $identifier, s
     ])
     ->with('models');
 
-test('an identifier a model is given is stored in its usual case', function () {
+it('stores an identifier a model is given in its usual case', function () {
     $ulid = (string) Str::ulid();
 
     $user = User::factory()
@@ -224,7 +224,7 @@ test('an identifier a model is given is stored in its usual case', function () {
     expect($user->ulid)->toBe($ulid);
 });
 
-test('a table without the identifier\'s column is named before anything is saved', function () {
+it('names the table that lacks the identifier\'s column before anything is saved', function () {
     useIdentifier('ulid');
 
     $user = new User;

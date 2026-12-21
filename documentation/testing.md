@@ -120,6 +120,18 @@ $this->getJson($url, [
 
 When no token key is set, these helpers set one for the test.
 
+To test passkeys, `FakePasskey` answers the options Auth returns as Credential Manager would, with a real key, so every WebAuthn check runs:
+
+```php
+use Haztakki\Auth\Testing\FakePasskey;
+
+$passkey = new FakePasskey;
+$credential = $passkey->register($options); // after registrationOptions()
+$credential = $passkey->use($options); // after passkeyOptions()
+```
+
+It reports `app.url` as its origin. Pass another, such as `AndroidOrigin::fromFingerprint($fingerprint)`, to test an Android application.
+
 ## Two-factor codes
 
 `twoFactorCode()` returns the user's current two-factor code:

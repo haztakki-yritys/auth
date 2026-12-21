@@ -22,6 +22,7 @@ return new class extends Migration
             }
 
             $table->foreignIdFor(AuthConfig::userModel(), 'user_id')->constrained()->cascadeOnDelete();
+
             $table->string('session_id')->unique();
             $table->string('ip_address', 45)->nullable();
             $table->text('user_agent')->nullable();
@@ -34,10 +35,5 @@ return new class extends Migration
                 'last_activity',
             ]);
         });
-    }
-
-    public function down(): void
-    {
-        Schema::dropIfExists(AuthConfig::table('device_sessions'));
     }
 };

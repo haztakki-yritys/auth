@@ -13,7 +13,9 @@ return new class extends Migration
     {
         Schema::create(AuthConfig::table('one_time_codes'), function (Blueprint $table): void {
             $table->id();
+
             $table->foreignIdFor(AuthConfig::userModel(), 'user_id')->nullable()->constrained()->nullOnDelete();
+
             $table->string('purpose');
             $table->string('phone')->nullable();
             $table->string('email')->nullable();
@@ -21,6 +23,7 @@ return new class extends Migration
             $table->unsignedTinyInteger('attempts')->default(0);
             $table->timestamp('expires_at')->nullable();
             $table->timestamp('consumed_at')->nullable();
+
             $table->timestamps();
 
             $table->index([
@@ -33,10 +36,5 @@ return new class extends Migration
                 'purpose',
             ]);
         });
-    }
-
-    public function down(): void
-    {
-        Schema::dropIfExists(AuthConfig::table('one_time_codes'));
     }
 };

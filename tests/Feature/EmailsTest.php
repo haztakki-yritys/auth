@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
 
-test('a sign-in alert names the device, the country with its flag, and the time zone', function () {
+it('names the device, the country with its flag, and the time zone in a sign-in alert', function () {
     $html = (string) (new UnrecognisedSignIn(
         UnrecognisedSignInReason::Location,
         Date::parse('2026-11-28 09:41', 'UTC'),
@@ -39,7 +39,7 @@ test('a sign-in alert names the device, the country with its flag, and the time 
         ->not->toContain('Mozilla/5.0');
 });
 
-test('a sign-in alert shows the time in the configured mail time zone', function () {
+it('shows the time in the configured mail time zone in a sign-in alert', function () {
     Config::set('haztakki-auth.mail.timezone', 'Europe/London');
 
     $html = (string) (new UnrecognisedSignIn(
@@ -53,7 +53,7 @@ test('a sign-in alert shows the time in the configured mail time zone', function
     expect($html)->toContain('Wed 15 Jul 2026, 13:07 BST');
 });
 
-test('a sign-in alert falls back to the app time zone', function () {
+it('falls back to the application time zone in a sign-in alert', function () {
     Config::set('app.timezone', 'Europe/Helsinki');
 
     $html = (string) (new UnrecognisedSignIn(
@@ -67,7 +67,7 @@ test('a sign-in alert falls back to the app time zone', function () {
     expect($html)->toContain('Wed 2 Dec 2026, 14:07 EET');
 });
 
-test('a phone email shows only the last four digits', function () {
+it('shows only the last four digits in a phone email', function () {
     $html = (string) (new PhoneChanged(PhoneChange::Added, '+358401234567'))->toMail(User::factory()->create())->render();
 
     expect($html)
@@ -75,7 +75,7 @@ test('a phone email shows only the last four digits', function () {
         ->not->toContain('+358401234567');
 });
 
-test('the password email says other devices were signed out only when it is true', function (bool $deviceSessions) {
+it('says other devices were signed out in the password email only when it is true', function (bool $deviceSessions) {
     Config::set('haztakki-auth.features.device_sessions', $deviceSessions);
 
     $html = (string) (new PasswordChanged(SignOutReason::PasswordChanged))->toMail(User::factory()->create())->render();
@@ -87,7 +87,7 @@ test('the password email says other devices were signed out only when it is true
         'without device sessions' => false,
     ]);
 
-test('a user agent reads as a browser and system', function (?string $userAgent, string $name) {
+it('reads a user agent as a browser and system', function (?string $userAgent, string $name) {
     expect(DeviceName::fromUserAgent($userAgent))->toBe($name);
 })
     ->with([
@@ -100,11 +100,11 @@ test('a user agent reads as a browser and system', function (?string $userAgent,
         'no user agent' => [null, 'Unknown device'],
     ]);
 
-test('the reset email is encrypted on the queue', function () {
+it('encrypts the reset email on the queue', function () {
     expect(new QueuedResetPassword('token'))->toBeInstanceOf(ShouldBeEncrypted::class);
 });
 
-test('the reclaim email says how long its link lasts', function (int $minutes, string $text) {
+it('says in the reclaim email how long its link lasts', function (int $minutes, string $text) {
     Config::set('haztakki-auth.email_changes.reclaim_expiry_in_minutes', $minutes);
 
     $html = (string) (new EmailChanged('old@example.com', 'new@example.com', 'https://example.test/reclaim'))->toMail(User::factory()->create())->render();
@@ -117,7 +117,7 @@ test('the reclaim email says how long its link lasts', function (int $minutes, s
         'minutes' => [90, 'expires in 90 minutes'],
     ]);
 
-test('verification links use Auth\'s route even when Laravel\'s email is kept', function () {
+it('points verification links at Auth\'s route even when Laravel\'s email is kept', function () {
     Config::set('haztakki-auth.mail.customise_verify_email', false);
     VerifyEmail::$createUrlCallback = null;
     VerifyEmail::$toMailCallback = null;
@@ -133,7 +133,7 @@ test('verification links use Auth\'s route even when Laravel\'s email is kept', 
         ->toBeNull();
 });
 
-test('the reclaim email says one day, not one days', function () {
+it('says one day, not one days, in the reclaim email', function () {
     Config::set('haztakki-auth.email_changes.reclaim_expiry_in_minutes', 60 * 24);
 
     $html = (string) (new EmailChanged('old@example.com', 'new@example.com', 'https://example.test/reclaim'))->toMail(User::factory()->create())->render();
@@ -141,7 +141,7 @@ test('the reclaim email says one day, not one days', function () {
     expect($html)->toContain('expires in 1 day.');
 });
 
-test('Laravel\'s own reset email is kept when restyling is off', function () {
+it('keeps Laravel\'s own reset email when restyling is off', function () {
     Config::set('haztakki-auth.mail.customise_reset_password', false);
     ResetPassword::$toMailCallback = null;
 
@@ -150,7 +150,7 @@ test('Laravel\'s own reset email is kept when restyling is off', function () {
     expect(ResetPassword::$toMailCallback)->toBeNull();
 });
 
-test('every link email words its expiry the same way', function () {
+it('words the expiry of every link email the same way', function () {
     Config::set('haztakki-auth.email_changes.expiry_in_minutes', 60 * 24);
 
     $user = User::factory()->create(['pending_email' => 'new@example.com']);
@@ -159,7 +159,7 @@ test('every link email words its expiry the same way', function () {
     expect($html)->toContain('expires in 1 day.');
 });
 
-test('every purpose sent by SMS has a message with the code in it', function (OneTimeCodePurpose $purpose) {
+it('gives every purpose sent by SMS a message with the code in it', function (OneTimeCodePurpose $purpose) {
     expect($purpose->message(['code' => '123456']))->toContain('123456');
 })
     ->with([

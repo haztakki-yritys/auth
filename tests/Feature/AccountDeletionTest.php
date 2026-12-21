@@ -24,7 +24,7 @@ beforeEach(function () {
     Notification::fake();
 });
 
-test('an account is deleted only once its grace period ends', function () {
+it('deletes an account only once its grace period ends', function () {
     Event::fake([AccountDeleting::class, AccountDeleted::class]);
 
     $user = User::factory()
@@ -66,7 +66,7 @@ test('an account is deleted only once its grace period ends', function () {
     Event::assertDispatched(AccountDeleted::class, fn (AccountDeleted $event): bool => $event->email === $user->email);
 });
 
-test('a scheduled deletion can be cancelled', function () {
+it('cancels a scheduled deletion', function () {
     $user = User::factory()
         ->create();
 
@@ -87,7 +87,7 @@ test('a scheduled deletion can be cancelled', function () {
     )->toBeTrue();
 });
 
-test('asking twice keeps the first date', function () {
+it('keeps the first date when asked twice', function () {
     $user = User::factory()
         ->create();
 
@@ -101,7 +101,7 @@ test('asking twice keeps the first date', function () {
     Notification::assertSentToTimes($user, AccountDeletionScheduled::class, 1);
 });
 
-test('every due account is deleted, however many there are', function () {
+it('deletes every due account, however many there are', function () {
     Date::setTestNow('2026-01-01');
 
     $rows = array_map(fn (int $i): array => [
@@ -118,7 +118,7 @@ test('every due account is deleted, however many there are', function () {
     $this->artisan('haztakki:auth:delete-accounts')->expectsOutputToContain('Deleted 1100 accounts.');
 });
 
-test('no account is deleted while the feature is off', function () {
+it('deletes no account while the feature is off', function () {
     $user = User::factory()->create(['deletion_scheduled_at' => Date::now()->subDay()]);
 
     Config::set('haztakki-auth.features.account_deletion', false);
@@ -129,7 +129,7 @@ test('no account is deleted while the feature is off', function () {
         ->not->toBeNull();
 });
 
-test('deleting an account ends its device sessions with an event for each', function () {
+it('ends an account\'s device sessions with an event for each when deleting it', function () {
     Event::fake([DeviceSessionEnded::class]);
 
     $user = User::factory()->create(['deletion_scheduled_at' => Date::now()->subDay()]);
@@ -145,7 +145,7 @@ test('deleting an account ends its device sessions with an event for each', func
     Event::assertDispatched(DeviceSessionEnded::class, fn ($event): bool => $event->reason === DeviceSessionEndReason::AccountDeleted);
 });
 
-test('sessions stay when deleting the account fails', function () {
+it('keeps the sessions when deleting the account fails', function () {
     Event::fake([DeviceSessionEnded::class]);
 
     $user = User::factory()->create(['deletion_scheduled_at' => Date::now()->subDay()]);
@@ -167,7 +167,7 @@ test('sessions stay when deleting the account fails', function () {
     Event::assertNotDispatched(DeviceSessionEnded::class);
 });
 
-test('an account whose deletion is cancelled while the command runs is kept', function () {
+it('keeps an account whose deletion is cancelled while the command runs', function () {
     $user = User::factory()->create(['deletion_scheduled_at' => Date::now()->subDay()]);
 
     $cancelled = false;
@@ -192,7 +192,7 @@ test('an account whose deletion is cancelled while the command runs is kept', fu
     Event::assertNotDispatched(AccountDeleting::class);
 });
 
-test('cancelling a deletion says whether there was one', function () {
+it('says whether there was a deletion to cancel', function () {
     Notification::fake();
     $user = User::factory()->create(['deletion_scheduled_at' => Date::now()->addDay()]);
 
@@ -202,7 +202,7 @@ test('cancelling a deletion says whether there was one', function () {
         ->toBeFalse();
 });
 
-test('an account that fails to delete doesn\'t stop the others', function () {
+it('still deletes the others when one account fails to delete', function () {
     $failing = User::factory()->create(['deletion_scheduled_at' => Date::now()->subDay()]);
     $next = User::factory()->create(['deletion_scheduled_at' => Date::now()->subDay()]);
 
@@ -220,7 +220,7 @@ test('an account that fails to delete doesn\'t stop the others', function () {
         ->toBeNull();
 });
 
-test('what listeners change is rolled back when the model refuses to be deleted', function () {
+it('rolls back what listeners change when the model refuses to be deleted', function () {
     $user = User::factory()->create(['deletion_scheduled_at' => Date::now()->subDay(), 'name' => 'Kept']);
 
     Event::listen(AccountDeleting::class, fn (AccountDeleting $event) => $event->user->forceFill(['name' => 'Tidied'])->save());
@@ -232,7 +232,7 @@ test('what listeners change is rolled back when the model refuses to be deleted'
         ->toBe('Kept');
 });
 
-test('an account is counted as deleted even when tidying up after it fails', function () {
+it('counts an account as deleted even when tidying up after it fails', function () {
     $user = User::factory()->create(['deletion_scheduled_at' => Date::now()->subDay()]);
 
     Event::listen(AccountDeleted::class, fn () => throw new RuntimeException('Webhook is down'));

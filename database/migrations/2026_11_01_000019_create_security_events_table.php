@@ -11,25 +11,23 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create(AuthConfig::table('recognised_devices'), function (Blueprint $table): void {
+        Schema::create(AuthConfig::table('security_events'), function (Blueprint $table): void {
             $table->id();
+
             $table->foreignIdFor(AuthConfig::userModel(), 'user_id')->constrained()->cascadeOnDelete();
-            $table->string('device_id');
+            $table->foreignIdFor(AuthConfig::userModel(), 'impersonator_id')->nullable()->constrained()->nullOnDelete();
+
+            $table->string('type');
             $table->string('ip_address', 45)->nullable();
             $table->text('user_agent')->nullable();
-            $table->string('country', 2)->nullable();
-            $table->timestamp('last_seen_at')->nullable();
-            $table->timestamp('created_at')->nullable();
+            $table->json('details')->nullable();
 
-            $table->unique([
+            $table->timestamp('created_at');
+
+            $table->index([
                 'user_id',
-                'device_id',
+                'created_at',
             ]);
         });
-    }
-
-    public function down(): void
-    {
-        Schema::dropIfExists(AuthConfig::table('recognised_devices'));
     }
 };

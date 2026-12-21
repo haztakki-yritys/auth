@@ -17,7 +17,7 @@ beforeEach(function () {
     ]);
 });
 
-test('an SMS comes from the configured sender', function (array $config, string $sender) {
+it('sends an SMS from the configured sender', function (array $config, string $sender) {
     Config::set($config);
 
     (new FortySixElksTransport)->send('+358401234567', 'Your code is 123456');
@@ -31,7 +31,7 @@ test('an SMS comes from the configured sender', function (array $config, string 
         'the app name' => [['haztakki-auth.sms.sender' => null], 'Example'],
     ]);
 
-test('an SMS is not sent without credentials', function () {
+it('never sends an SMS without credentials', function () {
     Config::set('haztakki-auth.sms.46elks.password', null);
 
     (new FortySixElksTransport)->send('+358401234567', 'Your code is 123456');

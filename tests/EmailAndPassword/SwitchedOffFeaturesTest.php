@@ -27,7 +27,7 @@ use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 
-test('a password signs in without a device record or a country lookup', function () {
+it('signs in with a password without a device record or a country lookup', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -43,7 +43,7 @@ test('a password signs in without a device record or a country lookup', function
     Notification::assertNothingSent();
 });
 
-test('signing out and changing the password need no device sessions', function () {
+it('signs out and changes the password without device sessions', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -57,7 +57,7 @@ test('signing out and changing the password need no device sessions', function (
     Notification::assertSentTo($user, PasswordChanged::class);
 });
 
-test('a profile save leaves the phone number alone', function () {
+it('leaves the phone number alone on a profile save', function () {
     $user = User::factory()
         ->withPhone()
         ->create();
@@ -74,7 +74,7 @@ test('a profile save leaves the phone number alone', function () {
         ->pending_phone_removal->toBeFalse();
 });
 
-test('a switched-off feature refuses to run', function (Closure $call) {
+it('refuses to run a switched-off feature', function (Closure $call) {
     $call(User::factory()->create());
 })
     ->with([
@@ -89,15 +89,15 @@ test('a switched-off feature refuses to run', function (Closure $call) {
     ])
     ->throws(FeatureDisabledException::class);
 
-test('passkey routes are not registered', function () {
+it('doesn\'t register passkey routes', function () {
     expect(Route::has('passkey.login'))->toBeFalse();
 });
 
-test('every migration is still published', function () {
+it('still publishes every migration', function () {
     expect(ServiceProvider::pathsToPublish(AuthServiceProvider::class, 'haztakki-auth-migrations'))->toHaveKey(dirname(__DIR__, 2).'/database/migrations');
 });
 
-test('the device middleware lets requests through when device sessions are off', function () {
+it('lets requests through the device middleware when device sessions are off', function () {
     Route::middleware(['web', TrackDeviceSession::class])
         ->get('/tracked', fn (): string => 'ok');
 
@@ -106,7 +106,7 @@ test('the device middleware lets requests through when device sessions are off',
         ->assertOk();
 });
 
-test('registering sends no verification email, and a password reset still verifies the address', function () {
+it('sends no verification email on registering, and still verifies the address on a password reset', function () {
     Notification::fake();
 
     $user = App::make(RegistrationService::class)->register([
@@ -129,7 +129,7 @@ test('registering sends no verification email, and a password reset still verifi
     expect($user->fresh()?->hasVerifiedEmail())->toBeTrue();
 });
 
-test('without app tokens, a token guard finds no user and a bearer header is ignored', function () {
+it('finds no user on a token guard and ignores a bearer header without application tokens', function () {
     Route::get('/api/me', fn (Illuminate\Http\Request $request) => ['id' => $request->user()?->getKey()]);
 
     $this->getJson('/api/me', ['Authorization' => 'Bearer hzt_'.str_repeat('a', 49)])

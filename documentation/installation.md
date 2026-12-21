@@ -47,7 +47,7 @@ class User extends Authenticatable
 Your model can keep its own `#[Fillable]`, `#[Hidden]`, and `casts()`. The package merges its own into them.
 
 > [!NOTE]
-> Auth finds your model through the `users` auth provider in `config/auth.php`. To use another model, set `models.user` in [the configuration](configuration.md).
+> Auth finds your model through the `users` auth provider in `config/auth.php`, or the provider of the [guard](configuration.md#guard) you set. To use another model, set `models.user` in [the configuration](configuration.md).
 
 ## Publishing the configuration and migrations
 
@@ -64,12 +64,12 @@ php artisan vendor:publish --tag=haztakki-auth-migrations
 php artisan migrate
 ```
 
-Auth expects the `users` table from Laravel's default migration, with its `name`, `email`, `email_verified_at`, `password`, and `remember_token` columns. The migrations add Auth's columns to that table. They also create the `device_sessions`, `one_time_codes`, `passkeys`, `reclaimable_emails`, `recognised_devices`, and `security_events` tables, with the identifier's column on `device_sessions` and `passkeys`. Rolling back removes them all again.
+Auth expects the `users` table from Laravel's default migration, with its `name`, `email`, `email_verified_at`, `password`, and `remember_token` columns. The migrations add Auth's columns to that table. They also create the `device_sessions`, `one_time_codes`, `passkeys`, `reclaimable_emails`, `recognised_devices`, and `security_events` tables, with the identifier's column on `device_sessions` and `passkeys`. Each migration makes one change and has no `down()`, as migrations only go forward.
 
 > [!WARNING]
 > Don't publish laravel/passkeys' own migration. Auth's migrations create the passkeys table.
 
-If your application already has some of these columns or tables, such as from Fortify or laravel/passkeys, edit the published migrations to leave them out before you migrate.
+If your application already has some of these columns or tables, such as from Fortify or laravel/passkeys, delete the published migrations that add them before you migrate.
 
 ## Next steps
 

@@ -17,6 +17,7 @@ use Haztakki\Auth\Support\ClientSignIn;
 use Haztakki\Auth\Support\EmailUrl;
 use Haztakki\Auth\Support\Errors;
 use Haztakki\Auth\Support\PhoneNumber;
+use Haztakki\Auth\Support\RecipientLocale;
 use Haztakki\Auth\Support\Strings;
 use Illuminate\Auth\Events\Verified;
 use Illuminate\Http\Request;
@@ -239,12 +240,12 @@ class InvitationService
             SendSms::dispatch($phone, Lang::get('You\'ve been invited to :app. Set up your account at :url', [
                 'app' => Config::string('app.name'),
                 'url' => $this->url($user),
-            ]));
+            ], RecipientLocale::forSomeoneElse($user)));
 
             return;
         }
 
-        $user->notify(AuthConfig::notification('invitation', $this->url($user)));
+        $user->notify(AuthConfig::notification('invitation', $this->url($user))->locale(RecipientLocale::forSomeoneElse($user)));
     }
 
     protected function ensurePhoneUsable(?string $phone, InvitationMethod $via, ?User $user = null): void

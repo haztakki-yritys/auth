@@ -2,6 +2,30 @@
 
 All notable changes to this package are listed here. Versions before 1.0 may include breaking changes.
 
+## 0.5 (2026-12-21)
+
+### Added
+
+- [Passkeys for applications](documentation/api-clients.md#passkeys). `ClientSignInService::passkeyOptions()` and `attemptPasskey()` sign an application in with a passkey for a token. `PasskeyService` adds and removes an application's passkeys, and `IdentityConfirmationService::passkeyOptions()` and `confirmPasskey()` confirm it's them with one.
+- `passkeys.android_certificate_fingerprints` (`HAZTAKKI_AUTH_PASSKEY_ANDROID_FINGERPRINTS`). Each Android signing certificate listed adds its `android:apk-key-hash:` origin to laravel/passkeys' `allowed_origins`, so Credential Manager's passkeys are accepted. `AndroidOrigin::fromFingerprint()` makes the origin.
+- `PasskeyOptions`, the two steps' shared answer, and `PasskeyCredential::rules()` for validating Credential Manager's response.
+- `TwoFactorResetService::requestForClient()`, `sendCompletionLinkForClient()`, and `canRequestForClient()`, so an application at the two-factor step can [start a two-factor reset](documentation/two-factor-authentication.md#from-an-application).
+- `FakePasskey`, a testing helper that answers passkey options with real WebAuthn responses.
+- `guard` (`HAZTAKKI_AUTH_GUARD`) and `password_broker` (`HAZTAKKI_AUTH_PASSWORD_BROKER`), for an application whose default guard is for someone else. People sign in, are read, and are signed out on that guard, and reset their passwords with that broker, which defaults to one for the guard's provider. With no `models.user`, the user model comes from that provider too. Signing out, on this device or another, keeps what the default guard holds in the shared session. See [Guard](documentation/configuration.md#guard).
+
+### Changed
+
+- SMS messages are written in the recipient's language when the user model implements `HasLocalePreference`. An invitation to someone without one, by SMS or email, comes in `app.locale`, never the inviter's language.
+- `ProfileService::update()`, `requestPhoneRemoval()`, and `verifyPhone()` return the user they changed instead of nothing.
+- Counted strings have a singular and a plural form, read with `Lang::choice()` and `:count`, so a count of 1 no longer reads "1 seconds". This changes five translation keys:
+  - `Please wait :count second before asking for another code.|Please wait :count seconds before asking for another code.`
+  - `Too many attempts. Please try again in :count second.|Too many attempts. Please try again in :count seconds.`
+  - `Too many attempts. Please try again in :count second, or reset your password.|Too many attempts. Please try again in :count seconds, or reset your password.`
+  - `Your code is :code. It lasts :count minute.|Your code is :code. It lasts :count minutes.`
+  - `The link lasts :count day.|The link lasts :count days.`
+- The identity confirmation message has a comma before the last item of its list: `Confirm it's you with a code from your authenticator app, a recovery code, or a passkey first.`
+- The migrations make one change each. The two that added several columns, to `users` and to `device_sessions`, are now one migration for each column. The rest lay out their columns in groups, and none has a `down()`.
+
 ## 0.4 (2026-12-17)
 
 ### Added

@@ -23,9 +23,8 @@ class SignInCode extends QueuedMailNotification
             ->notice($this->purpose === OneTimeCodePurpose::NewDevice
                 ? Lang::get('Confirm it\'s you signing in')
                 : Lang::get('Your sign-in code'))
-            ->line(Lang::get('Your code is :code. It lasts :minutes minutes.', [
+            ->line(Lang::choice('Your code is :code. It lasts :count minute.|Your code is :code. It lasts :count minutes.', AuthConfig::integer('one_time_codes.expiry_in_minutes'), [
                 'code' => $this->code,
-                'minutes' => AuthConfig::integer('one_time_codes.expiry_in_minutes'),
             ]));
 
         return $this->purpose === OneTimeCodePurpose::NewDevice

@@ -61,7 +61,7 @@ function reviewResetCredentials(User $user): array
     ];
 }
 
-test('a reset that fails while signing in has still signed out every other device', function () {
+it('signs out every other device even when a reset fails while signing in', function () {
     $user = User::factory()->create();
     $other = issueToken($user, $this->key);
 
@@ -83,7 +83,7 @@ test('a reset that fails while signing in has still signed out every other devic
         ->toBe(0);
 });
 
-test('a reset that asks for two-factor has already signed out every other device', function () {
+it('signs out every other device before a reset asks for two-factor', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -98,7 +98,7 @@ test('a reset that asks for two-factor has already signed out every other device
         ->toBeNull();
 });
 
-test('registering from an app without a token key creates no account', function () {
+it('creates no account when registering from an application without a token key', function () {
     Config::set('haztakki-auth.tokens.key', null);
 
     expect(fn () => App::make(RegistrationService::class)->registerForClient([
@@ -110,7 +110,7 @@ test('registering from an app without a token key creates no account', function 
     expect(User::query()->count())->toBe(0);
 });
 
-test('codes are not sent to an app without a DPoP key', function () {
+it('sends no codes to an application without a DPoP key', function () {
     $user = User::factory()->create();
 
     expect(
@@ -122,7 +122,7 @@ test('codes are not sent to an app without a DPoP key', function () {
     Notification::assertNothingSent();
 });
 
-test('a trust key works only with the DPoP key it was given to', function () {
+it('accepts a trust key only with the DPoP key it was given to', function () {
     Config::set('haztakki-auth.features.trusted_devices', true);
 
     $user = User::factory()
@@ -153,7 +153,7 @@ test('a trust key works only with the DPoP key it was given to', function () {
         ->toBe(SignInResult::TwoFactorRequired);
 });
 
-test('a challenge keeps the abilities chosen when the sign-in started', function () {
+it('keeps the abilities chosen when the sign-in started through a challenge', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -169,11 +169,11 @@ test('a challenge keeps the abilities chosen when the sign-in started', function
     expect($finished->token?->device->abilities)->toBe(['drive:read']);
 });
 
-test('a bad DPoP proof is never reported as an error', function () {
+it('never reports a bad DPoP proof as an error', function () {
     expect(App::make(ExceptionHandler::class)->shouldReport(DpopException::invalid('Bad')))->toBeFalse();
 });
 
-test('a proof checked by two token guards in one request is not taken for a replay', function () {
+it('doesn\'t take a proof checked by two token guards in one request for a replay', function () {
     Config::set('auth.guards.admin-token', ['driver' => 'haztakki-token', 'provider' => 'users']);
 
     Route::get('/api/both', fn () => ['ok' => true])->middleware([RequireAbility::using('sync'), 'auth:token']);
@@ -183,7 +183,7 @@ test('a proof checked by two token guards in one request is not taken for a repl
     callWithToken('GET', '/api/both', $issued->token, $this->key)->assertOk();
 });
 
-test('a token guard whose provider holds another model signs no one in', function () {
+it('signs no one in on a token guard whose provider holds another model', function () {
     Config::set('auth.providers.others', ['driver' => 'eloquent', 'model' => OtherUser::class]);
     Config::set('auth.guards.other-token', ['driver' => 'haztakki-token', 'provider' => 'others']);
 
@@ -194,7 +194,7 @@ test('a token guard whose provider holds another model signs no one in', functio
     callWithToken('GET', '/api/other', $issued->token, $this->key)->assertUnauthorized();
 });
 
-test('a password change with device sessions off still ends every token', function () {
+it('still ends every token on a password change with device sessions off', function () {
     $user = User::factory()->create();
     $issued = issueToken($user, $this->key);
 
@@ -205,7 +205,7 @@ test('a password change with device sessions off still ends every token', functi
     expect($issued->device->fresh())->toBeNull();
 });
 
-test('revoking every token tells each app it was signed out', function () {
+it('tells each application it was signed out when revoking every token', function () {
     Route::get('/api/me-review', fn () => ['ok' => true])->middleware('auth:token');
 
     $user = User::factory()->create();
@@ -218,7 +218,7 @@ test('revoking every token tells each app it was signed out', function () {
         ->assertJson(['code' => 'signed_out']);
 });
 
-test('a token revoked twice says so once', function () {
+it('says so only once when a token is revoked twice', function () {
     Event::fake([DeviceTokenRevoked::class]);
 
     $issued = issueToken(User::factory()->create(), $this->key);
@@ -230,7 +230,7 @@ test('a token revoked twice says so once', function () {
     Event::assertDispatchedTimes(DeviceTokenRevoked::class, 1);
 });
 
-test('tokens never end by going unused when idle expiry is null', function () {
+it('never ends tokens for going unused when idle expiry is null', function () {
     Config::set('haztakki-auth.tokens.idle_expiry_in_days', null);
 
     $issued = issueToken(User::factory()->create(), $this->key);
@@ -240,7 +240,7 @@ test('tokens never end by going unused when idle expiry is null', function () {
     expect(App::make(DeviceSessionService::class)->isExpired($issued->device->fresh()))->toBeFalse();
 });
 
-test('a token\'s security columns are never mass assignable', function () {
+it('never makes a token\'s security columns mass assignable', function () {
     expect((new DeviceSession)->isFillable('token_hash'))
         ->toBeFalse()
         ->and((new DeviceSession)->isFillable('dpop_jkt'))
@@ -249,7 +249,7 @@ test('a token\'s security columns are never mass assignable', function () {
         ->toBeFalse();
 });
 
-test('signing out a browser leaves a token sent with the same request alone', function () {
+it('leaves a token sent with the same request alone when signing out a browser', function () {
     $user = User::factory()->create();
     $issued = issueToken($user, $this->key);
 
@@ -275,7 +275,7 @@ class OtherUser extends Illuminate\Foundation\Auth\User
     protected $table = 'users';
 }
 
-test('a sign-out notice is only shown to whoever holds the token\'s key', function () {
+it('only shows a sign-out notice to whoever holds the token\'s key', function () {
     Route::get('/api/me-notice', fn () => ['ok' => true])->middleware('auth:token');
 
     $user = User::factory()->create();
@@ -293,7 +293,7 @@ test('a sign-out notice is only shown to whoever holds the token\'s key', functi
     callWithToken('GET', '/api/me-notice', $issued->token, $this->key)->assertJson(['code' => 'signed_out', 'note' => 'Lost phone']);
 });
 
-test('only the app with the sign-in\'s key learns whose challenge it is', function () {
+it('only tells the application with the sign-in\'s key whose challenge it is', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -317,7 +317,7 @@ test('only the app with the sign-in\'s key learns whose challenge it is', functi
         ->toBeTrue();
 });
 
-test('registering from an application can choose what its token may do', function () {
+it('lets registering from an application choose what its token may do', function () {
     $signIn = App::make(RegistrationService::class)->registerForClient([
         'name' => 'Ada',
         'email' => 'ada@example.com',
@@ -327,7 +327,7 @@ test('registering from an application can choose what its token may do', functio
     expect($signIn->token?->device->abilities)->toBe(['drive:read']);
 });
 
-test('a token guard that refuses a token doesn\'t switch off the ability check for the guard that let it in', function () {
+it('doesn\'t switch off the ability check for the guard that let a token in when another token guard refuses it', function () {
     Config::set('auth.providers.others', ['driver' => 'eloquent', 'model' => OtherUser::class]);
     Config::set('auth.guards.zz-token', ['driver' => 'haztakki-token', 'provider' => 'others']);
 
@@ -340,7 +340,7 @@ test('a token guard that refuses a token doesn\'t switch off the ability check f
         ->assertJson(['code' => 'missing_ability']);
 });
 
-test('no token is issued over plain HTTP', function () {
+it('issues no token over plain HTTP', function () {
     expect(fn () => App::make(SignInService::class)
         ->forClient(reviewClient($this->key))
         ->attemptPassword(User::factory()->create()->email, 'password', null, Request::create('http://example.test/api/sign-in', 'POST')))
@@ -349,7 +349,7 @@ test('no token is issued over plain HTTP', function () {
     expect(DeviceSession::query()->count())->toBe(0);
 });
 
-test('a trust key given without a proof stops working once proofs are required', function () {
+it('stops accepting a trust key given without a proof once proofs are required', function () {
     Config::set('haztakki-auth.features.trusted_devices', true);
 
     $user = User::factory()
@@ -367,7 +367,7 @@ test('a trust key given without a proof stops working once proofs are required',
     expect(App::make(TrustedDeviceService::class)->isTrustedClient($user, $trustKey, $this->key->thumbprint()))->toBeFalse();
 });
 
-test('a password changed in another request since it was checked issues no token', function () {
+it('issues no token when the password changed in another request since it was checked', function () {
     $user = User::factory()->create();
 
     User::query()
@@ -382,7 +382,7 @@ test('a password changed in another request since it was checked issues no token
     expect(DeviceSession::query()->count())->toBe(0);
 });
 
-test('a reset over plain HTTP changes nothing', function () {
+it('changes nothing on a reset over plain HTTP', function () {
     $user = User::factory()->create();
     $other = issueToken($user, $this->key);
     $credentials = reviewResetCredentials($user);
@@ -398,7 +398,7 @@ test('a reset over plain HTTP changes nothing', function () {
         ->toBeTrue();
 });
 
-test('a good token from a blocked address is told to use a new nonce, not to wait', function () {
+it('tells a good token from a blocked address to use a new nonce, not to wait', function () {
     Config::set('haztakki-auth.throttle.limiters.tokens.max_attempts', 1);
 
     Route::get('/api/me-blocked', fn () => ['ok' => true])->middleware('auth:token');

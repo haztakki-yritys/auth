@@ -66,7 +66,7 @@ class AuthEmailService
 
     protected function resetLinkLifetimeInMinutes(): int
     {
-        $broker = Config::string('auth.defaults.passwords');
+        $broker = AuthConfig::passwordBroker() ?? Config::string('auth.defaults.passwords');
 
         return Config::integer('auth.passwords.'.$broker.'.expire');
     }

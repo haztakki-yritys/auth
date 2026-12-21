@@ -67,12 +67,29 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Guard
+    |--------------------------------------------------------------------------
+    |
+    | The session guard people sign in on, and the password broker that resets
+    | their passwords. Null means the application's defaults. Set a guard
+    | when the default is for someone else, such as a game's players.
+    | The broker then defaults to one for the guard's provider.
+    |
+    */
+
+    'guard' => env('HAZTAKKI_AUTH_GUARD'),
+
+    'password_broker' => env('HAZTAKKI_AUTH_PASSWORD_BROKER'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Models
     |--------------------------------------------------------------------------
     |
-    | The user model must extend Haztakki\Auth\Models\User. When it is null, the
-    | model of the "users" authentication provider is used. Every other model can be
-    | swapped for a subclass, and each table can be given another name.
+    | The user model must extend Haztakki\Auth\Models\User. When it's null, the
+    | model of the configured guard's provider is used, or else the model
+    | of the "users" provider. Every other model can be swapped for a
+    | subclass, and each table can be given another name.
     |
     */
 
@@ -174,6 +191,8 @@ return [
     | a passkey confirms who someone is, and whether adding or removing a
     | passkey sends a security email. Extend the package's responses if
     | you replace them, or sign-ins and confirmations go unlogged.
+    | List your Android application's certificate fingerprints
+    | as assetlinks.json does, so its passkeys are accepted.
     |
     */
 
@@ -181,6 +200,7 @@ return [
         'login_response' => PasskeyLoginResponse::class,
         'confirmation_response' => PasskeyConfirmationResponse::class,
         'notify_changes' => true,
+        'android_certificate_fingerprints' => env('HAZTAKKI_AUTH_PASSKEY_ANDROID_FINGERPRINTS'),
     ],
 
     /*

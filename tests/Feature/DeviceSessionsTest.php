@@ -7,6 +7,7 @@ use Haztakki\Auth\Enums\SignOutReason;
 use Haztakki\Auth\Events\DeviceSessionEnded;
 use Haztakki\Auth\Events\SignOutBroadcast;
 use Haztakki\Auth\Http\Middleware\HandleRemoteSignOut;
+use Haztakki\Auth\Http\Middleware\TrackDeviceSession;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Notifications\PasswordChanged;
 use Haztakki\Auth\Services\AccountSecurityService;
@@ -14,6 +15,7 @@ use Haztakki\Auth\Services\DeviceSessionService;
 use Haztakki\Auth\Services\SignInService;
 use Haztakki\Auth\Services\SignOutNoticeService;
 use Haztakki\Auth\Tests\Fixtures\User;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -25,7 +27,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Session;
 
-test('a password change signs out other devices and leaves a notice for them', function () {
+it('signs out other devices on a password change and leaves a notice for them', function () {
     Notification::fake();
 
     Event::fake([
@@ -64,7 +66,7 @@ test('a password change signs out other devices and leaves a notice for them', f
     Notification::assertSentTo($user, PasswordChanged::class);
 });
 
-test('a device is signed out by its identifier but never the current one', function (string $identifier) {
+it('signs a device out by its identifier but never the current one', function (string $identifier) {
     useIdentifier($identifier);
 
     $user = User::factory()
@@ -101,7 +103,7 @@ test('a device is signed out by its identifier but never the current one', funct
         'sqid',
     ]);
 
-test('signing out another device stops its remember me cookie signing it back in', function () {
+it('stops a signed-out device\'s remember me cookie signing it back in', function () {
     $user = User::factory()
         ->create();
 
@@ -120,7 +122,7 @@ test('signing out another device stops its remember me cookie signing it back in
     expect($user->fresh()?->remember_token)->not->toBe($oldToken);
 });
 
-test('the remember me cookie of the browser doing the sign-out is renewed', function () {
+it('renews the remember me cookie of the browser doing the sign-out', function () {
     $user = User::factory()
         ->create();
 
@@ -142,7 +144,7 @@ test('the remember me cookie of the browser doing the sign-out is renewed', func
     expect(Cookie::queued($recaller)?->getValue())->toStartWith($user->getKey().'|'.$user->fresh()?->remember_token.'|');
 });
 
-test('signing in records the device straight away', function () {
+it('records the device straight away on signing in', function () {
     $user = User::factory()
         ->create();
 
@@ -160,7 +162,7 @@ test('signing in records the device straight away', function () {
     ]);
 });
 
-test('a sign-out notice signs out every request of that session until the session would expire', function () {
+it('signs out every request of a session with a sign-out notice until the session would expire', function () {
     $signOutNoticeService = App::make(SignOutNoticeService::class);
 
     $signOutNoticeService->record('signed-out-session', SignOutReason::SignedOut);
@@ -175,7 +177,7 @@ test('a sign-out notice signs out every request of that session until the sessio
     expect($signOutNoticeService->forSession('signed-out-session'))->toBeNull();
 });
 
-test('the sign-out broadcast names the signed-out devices by identifier, never by session', function () {
+it('names the signed-out devices by identifier in the sign-out broadcast, never by session', function () {
     $announced = [];
 
     App::bind(SignOutBroadcast::class, function ($app, array $parameters) use (&$announced): SignOutBroadcast {
@@ -210,7 +212,7 @@ test('the sign-out broadcast names the signed-out devices by identifier, never b
         ->not->toContain($lost->session_id);
 });
 
-test('a user knows which device they are using now', function () {
+it('knows which device a user is using now', function () {
     $user = User::factory()
         ->create();
 
@@ -227,7 +229,7 @@ test('a user knows which device they are using now', function () {
     expect($user->currentDevice()?->is($current))->toBeTrue();
 });
 
-test('signing out other devices stops remember cookies even when no other device is listed', function () {
+it('stops remember cookies on signing out other devices, even when no other device is listed', function () {
     $user = User::factory()
         ->create();
 
@@ -242,7 +244,7 @@ test('signing out other devices stops remember cookies even when no other device
     expect($user->fresh()?->remember_token)->not->toBe($oldToken);
 });
 
-test('a device signed out from elsewhere leaves the remember token alone', function () {
+it('leaves the remember token alone when a device is signed out from elsewhere', function () {
     $user = User::factory()
         ->create();
 
@@ -258,13 +260,13 @@ test('a device signed out from elsewhere leaves the remember token alone', funct
         ->toBeFalse();
 });
 
-test('a sign-out notice with an unknown reason still signs the session out', function () {
+it('still signs the session out with a sign-out notice of an unknown reason', function () {
     Cache::put('remote-sign-out.session.old-session', ['reason' => 'no_longer_a_reason', 'note' => null], Date::now()->addHour());
 
     expect(App::make(SignOutNoticeService::class)->forSession('old-session')['reason'] ?? null)->toBe(SignOutReason::SignedOut);
 });
 
-test('a device turned into JSON hides its session', function () {
+it('hides a device\'s session when it\'s turned into JSON', function () {
     $device = DeviceSession::factory()
         ->for(User::factory())
         ->create();
@@ -272,7 +274,7 @@ test('a device turned into JSON hides its session', function () {
     expect($device->toArray())->not->toHaveKeys(['session_id', 'user_id']);
 });
 
-test('signing someone out everywhere without device sessions ends their remember cookies', function () {
+it('ends someone\'s remember cookies when signing them out everywhere without device sessions', function () {
     Config::set('haztakki-auth.features.device_sessions', false);
 
     $user = User::factory()->create(['remember_token' => 'old-token']);
@@ -282,7 +284,7 @@ test('signing someone out everywhere without device sessions ends their remember
     expect($user->fresh()?->remember_token)->not->toBe('old-token');
 });
 
-test('signing someone out everywhere ends every session with a notice', function () {
+it('ends every session with a notice when signing someone out everywhere', function () {
     $user = User::factory()->create(['remember_token' => 'old-token']);
 
     $sessions = DeviceSession::factory()
@@ -304,7 +306,7 @@ test('signing someone out everywhere ends every session with a notice', function
         ->toBeTrue();
 });
 
-test('a device signed out from elsewhere is signed out on its next request, with its note', function () {
+it('signs a device signed out from elsewhere out on its next request, with its note', function () {
     Route::middleware(['web', HandleRemoteSignOut::class])->get('/dashboard', fn (): string => (string) Session::getId());
 
     $user = User::factory()
@@ -328,7 +330,7 @@ test('a device signed out from elsewhere is signed out on its next request, with
         ->toBeFalse();
 });
 
-test('a request carries on when there is no sign-out notice', function () {
+it('lets a request carry on when there is no sign-out notice', function () {
     Route::middleware(['web', HandleRemoteSignOut::class])->get('/dashboard', fn (): string => 'dashboard');
 
     $this->actingAs(User::factory()->create())
@@ -337,7 +339,7 @@ test('a request carries on when there is no sign-out notice', function () {
         ->assertSee('dashboard');
 });
 
-test('a device\'s last activity is only written again after the refresh interval', function () {
+it('only writes a device\'s last activity again after the refresh interval', function () {
     Config::set('haztakki-auth.device_sessions.refresh_interval_in_seconds', 60);
     $user = User::factory()->create();
     $deviceSessionService = App::make(DeviceSessionService::class);
@@ -367,7 +369,7 @@ test('a device\'s last activity is only written again after the refresh interval
     )->toBeGreaterThan($first);
 });
 
-test('recording a device ends the person\'s expired devices, and pruning ends the rest, as expired', function () {
+it('ends the person\'s expired devices on recording a device, and the rest on pruning, as expired', function () {
     Event::fake([DeviceSessionEnded::class]);
     Config::set('session.lifetime', '120');
     $user = User::factory()->create();
@@ -403,7 +405,7 @@ test('recording a device ends the person\'s expired devices, and pruning ends th
     Event::assertDispatched(DeviceSessionEnded::class, fn (DeviceSessionEnded $event): bool => $event->reason === DeviceSessionEndReason::Expired);
 });
 
-test('signing out here ends this device as signed out', function () {
+it('ends this device as signed out on signing out here', function () {
     Event::fake([DeviceSessionEnded::class]);
     $user = User::factory()->create();
 
@@ -414,4 +416,33 @@ test('signing out here ends this device as signed out', function () {
     App::make(DeviceSessionService::class)->release($user, 'this-session');
 
     Event::assertDispatched(DeviceSessionEnded::class, fn (DeviceSessionEnded $event): bool => $event->reason === DeviceSessionEndReason::SignedOut);
+});
+
+it('gives a second sign-in in the same session a device of its own when the default guard is the configured one', function (): void {
+    $user = User::factory()->create();
+
+    $request = Illuminate\Http\Request::create('/account');
+
+    $request->setLaravelSession(Session::driver());
+
+    Session::start();
+
+    Auth::login($user);
+
+    $middleware = App::make(TrackDeviceSession::class);
+
+    $middleware->handle($request, fn (): Response => new Response('ok'));
+
+    $middleware->handle($request, function () use ($user): Response {
+        Auth::login($user);
+
+        return new Response('signed in again');
+    });
+
+    $middleware->handle($request, fn (): Response => new Response('ok'));
+
+    expect(DeviceSession::query()->count())
+        ->toBe(2)
+        ->and(Session::has('haztakki-auth.device_session'))
+        ->toBeFalse();
 });

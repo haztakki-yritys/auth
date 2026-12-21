@@ -23,7 +23,7 @@ beforeEach(function () {
     Config::set('haztakki-auth.features.new_device_verification', true);
 });
 
-test('a sign-in from a new device waits for an emailed code', function () {
+it('waits for an emailed code on a sign-in from a new device', function () {
     $user = User::factory()
         ->create();
 
@@ -43,7 +43,7 @@ test('a sign-in from a new device waits for an emailed code', function () {
     expect(Auth::id())->toBe($user->getKey());
 });
 
-test('a wrong device code is refused', function () {
+it('refuses a wrong device code', function () {
     $user = User::factory()
         ->create();
 
@@ -52,7 +52,7 @@ test('a wrong device code is refused', function () {
 })
     ->throws(ValidationException::class);
 
-test('a device that has signed in before isn\'t asked again', function () {
+it('doesn\'t ask again on a device that has signed in before', function () {
     $user = User::factory()
         ->create();
 
@@ -68,7 +68,7 @@ test('a device that has signed in before isn\'t asked again', function () {
     expect($signInService->attemptPassword($user->email, 'password', false, Request::instance()))->toBe(SignInResult::SignedIn);
 });
 
-test('two-factor accounts are left to two-factor', function () {
+it('leaves two-factor accounts to two-factor', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -76,7 +76,7 @@ test('two-factor accounts are left to two-factor', function () {
     expect(App::make(SignInService::class)->attemptPassword($user->email, 'password', false, Request::instance()))->toBe(SignInResult::TwoFactorRequired);
 });
 
-test('submitting the sign-in twice still asks for the code', function () {
+it('still asks for the code when the sign-in is submitted twice', function () {
     $user = User::factory()
         ->create();
 
@@ -87,7 +87,7 @@ test('submitting the sign-in twice still asks for the code', function () {
     expect($signInService->attemptPassword($user->email, 'password', false, Request::instance()))->toBe(SignInResult::DeviceVerificationRequired);
 });
 
-test('the check works with sign-in alerts off', function () {
+it('still checks new devices with sign-in alerts off', function () {
     Config::set('haztakki-auth.features.sign_in_alerts', false);
 
     $user = User::factory()
@@ -106,7 +106,7 @@ test('the check works with sign-in alerts off', function () {
     expect($signInService->attemptPassword($user->email, 'password', false, Request::instance()))->toBe(SignInResult::SignedIn);
 });
 
-test('SignedInFromNewDevice fires with sign-in alert emails off', function () {
+it('fires SignedInFromNewDevice with sign-in alert emails off', function () {
     Config::set('haztakki-auth.features.sign_in_alerts', false);
     Event::fake([SignedInFromNewDevice::class]);
 
@@ -119,7 +119,7 @@ test('SignedInFromNewDevice fires with sign-in alert emails off', function () {
     Notification::assertNotSentTo($user, UnrecognisedSignIn::class);
 });
 
-test('a first factor that proves the mailbox skips the new device check', function () {
+it('skips the new device check for a first factor that proves the mailbox', function () {
     $user = User::factory()
         ->create();
 
@@ -132,7 +132,7 @@ test('a first factor that proves the mailbox skips the new device check', functi
     expect($signInService->beginSignIn($user, false, Request::instance(), FirstFactor::Custom))->toBe(SignInResult::DeviceVerificationRequired);
 });
 
-test('resending a device code after the sign-in expired asks to sign in again', function () {
+it('asks to sign in again when resending a device code after the sign-in expired', function () {
     $user = User::factory()
         ->create();
 
@@ -144,7 +144,7 @@ test('resending a device code after the sign-in expired asks to sign in again', 
     expect(fn () => $signInService->resendDeviceVerification())->toThrow(ValidationException::class, 'This sign-in has expired.');
 });
 
-test('resending a device code sends a new one that works', function () {
+it('sends a new device code that works when resending one', function () {
     $user = User::factory()->create();
     $signInService = App::make(SignInService::class);
 

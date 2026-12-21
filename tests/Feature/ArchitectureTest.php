@@ -7,7 +7,7 @@ arch('no class is final, so applications can extend any of them')
     ->classes()
     ->not->toBeFinal();
 
-test('no source file names a package version', function () {
+it('never names a package version in a source file', function () {
     $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(dirname(__DIR__, 2).'/src', FilesystemIterator::SKIP_DOTS));
 
     foreach ($files as $file) {

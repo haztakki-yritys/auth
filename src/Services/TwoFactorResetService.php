@@ -10,12 +10,18 @@ use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\FirstFactor;
 use Haztakki\Auth\Events\TwoFactorResetCompleted;
 use Haztakki\Auth\Events\TwoFactorResetRequested;
+use Haztakki\Auth\Exceptions\DpopException;
+use Haztakki\Auth\Exceptions\FeatureDisabledException;
+use Haztakki\Auth\Exceptions\ImpersonationException;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\Client;
 use Haztakki\Auth\Support\EmailUrl;
 use Haztakki\Auth\Support\Errors;
 use Haztakki\Auth\Support\MailTime;
 use Haztakki\Auth\Support\TwoFactorResetWindow;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Validation\ValidationException;
+use SensitiveParameter;
 
 class TwoFactorResetService
 {
@@ -31,56 +37,60 @@ class TwoFactorResetService
 
         return Feature::TwoFactorReset->isEnabled()
             && $user instanceof User
-            && $this->refusal($user) === null;
+            && $this->refusal($user, $this->signInService->challengeFirstFactor()) === null;
+    }
+
+    /**
+     * Whether an application at the two-factor step of its sign-in can ask for a reset.
+     */
+    public function canRequestForClient(#[SensitiveParameter] string $challenge, Client $client): bool
+    {
+        if (! Feature::TwoFactorReset->isEnabled()) {
+            return false;
+        }
+
+        try {
+            [$user, $firstFactor] = $this->signInService->forClient($client)->twoFactorChallengeOrFail($challenge);
+        } catch (ValidationException|DpopException|ImpersonationException|FeatureDisabledException) {
+            return false;
+        }
+
+        return $this->refusal($user, $firstFactor) === null;
     }
 
     public function request(): CarbonInterface
     {
         Feature::TwoFactorReset->ensureEnabled();
 
-        $user = $this->passwordChallengedUserOrFail();
+        return $this->requestFor($this->passwordChallengedUserOrFail());
+    }
 
-        if ($this->isPending($user)) {
-            return $this->availableAt($user);
-        }
+    /**
+     * request() for an application, with the challenge its password sign-in returned. The challenge
+     * stays usable, so the application can still finish signing in if they find their device.
+     */
+    public function requestForClient(#[SensitiveParameter] string $challenge, Client $client): CarbonInterface
+    {
+        Feature::TwoFactorReset->ensureEnabled();
 
-        $this->throttleService->hit('two_factor_reset', (string) $user->getKey(), 'code');
-
-        $user->forceFill([
-            'two_factor_reset_requested_at' => Date::now(),
-        ])
-            ->save();
-
-        $availableAt = $this->availableAt($user);
-
-        $user->notify(AuthConfig::notification('two_factor_reset_requested', $availableAt, $this->cancelUrl($user)));
-
-        TwoFactorResetRequested::dispatch($user, $availableAt);
-
-        return $availableAt;
+        return $this->requestFor($this->clientChallengedUserOrFail($challenge, $client));
     }
 
     public function sendCompletionLink(): void
     {
         Feature::TwoFactorReset->ensureEnabled();
 
-        $user = $this->passwordChallengedUserOrFail();
+        $this->sendCompletionLinkTo($this->passwordChallengedUserOrFail());
+    }
 
-        if (! $this->isPending($user)) {
-            throw Errors::on('code', 'Ask to turn off two-factor authentication first.');
-        }
+    /**
+     * sendCompletionLink() for an application, with the challenge from signing in again once the wait is over.
+     */
+    public function sendCompletionLinkForClient(#[SensitiveParameter] string $challenge, Client $client): void
+    {
+        Feature::TwoFactorReset->ensureEnabled();
 
-        $availableAt = $this->availableAt($user);
-
-        if ($availableAt->isFuture()) {
-            throw Errors::on('code', 'You can turn off two-factor authentication after :time.', [
-                'time' => MailTime::format($availableAt),
-            ]);
-        }
-
-        $this->throttleService->hit('two_factor_reset', (string) $user->getKey(), 'code');
-
-        $user->notify(AuthConfig::notification('two_factor_reset_ready', $this->lapsesAt($user), $this->completeUrl($user)));
+        $this->sendCompletionLinkTo($this->clientChallengedUserOrFail($challenge, $client));
     }
 
     /**
@@ -172,10 +182,64 @@ class TwoFactorResetService
         ]);
     }
 
+    protected function requestFor(User $user): CarbonInterface
+    {
+        if ($this->isPending($user)) {
+            return $this->availableAt($user);
+        }
+
+        $this->throttleService->hit('two_factor_reset', (string) $user->getKey(), 'code');
+
+        $user->forceFill([
+            'two_factor_reset_requested_at' => Date::now(),
+        ])
+            ->save();
+
+        $availableAt = $this->availableAt($user);
+
+        $user->notify(AuthConfig::notification('two_factor_reset_requested', $availableAt, $this->cancelUrl($user)));
+
+        TwoFactorResetRequested::dispatch($user, $availableAt);
+
+        return $availableAt;
+    }
+
+    protected function sendCompletionLinkTo(User $user): void
+    {
+        if (! $this->isPending($user)) {
+            throw Errors::on('code', 'Ask to turn off two-factor authentication first.');
+        }
+
+        $availableAt = $this->availableAt($user);
+
+        if ($availableAt->isFuture()) {
+            throw Errors::on('code', 'You can turn off two-factor authentication after :time.', [
+                'time' => MailTime::format($availableAt),
+            ]);
+        }
+
+        $this->throttleService->hit('two_factor_reset', (string) $user->getKey(), 'code');
+
+        $user->notify(AuthConfig::notification('two_factor_reset_ready', $this->lapsesAt($user), $this->completeUrl($user)));
+    }
+
     protected function passwordChallengedUserOrFail(): User
     {
         $user = $this->signInService->twoFactorChallengedUserOrFail();
-        $refusal = $this->refusal($user);
+
+        return $this->unrefused($user, $this->signInService->challengeFirstFactor());
+    }
+
+    protected function clientChallengedUserOrFail(#[SensitiveParameter] string $challenge, Client $client): User
+    {
+        [$user, $firstFactor] = $this->signInService->forClient($client)->twoFactorChallengeOrFail($challenge);
+
+        return $this->unrefused($user, $firstFactor);
+    }
+
+    protected function unrefused(User $user, ?FirstFactor $firstFactor): User
+    {
+        $refusal = $this->refusal($user, $firstFactor);
 
         if ($refusal !== null) {
             throw Errors::on('code', $refusal);
@@ -184,10 +248,10 @@ class TwoFactorResetService
         return $user;
     }
 
-    protected function refusal(User $user): ?string
+    protected function refusal(User $user, ?FirstFactor $firstFactor): ?string
     {
         return match (true) {
-            $this->signInService->challengeFirstFactor() !== FirstFactor::Password => 'Sign in with your password to turn off two-factor authentication.',
+            $firstFactor !== FirstFactor::Password => 'Sign in with your password to turn off two-factor authentication.',
             $user->password_reset_at !== null => 'Your password was reset by email, so two-factor authentication can\'t be turned off by email.',
             default => null,
         };

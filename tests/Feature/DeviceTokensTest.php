@@ -55,7 +55,7 @@ beforeEach(function () {
     });
 });
 
-test('a bound token signs its app in on every request', function () {
+it('signs the application in with a bound token on every request', function () {
     Event::fake([DeviceTokenIssued::class]);
 
     $user = User::factory()->create();
@@ -80,7 +80,7 @@ test('a bound token signs its app in on every request', function () {
     Event::assertDispatched(DeviceTokenIssued::class, fn (DeviceTokenIssued $event): bool => $event->device->is($issued->device));
 });
 
-test('only an HMAC of the token is stored, under the token key, never the APP_KEY', function () {
+it('stores only an HMAC of the token, under the token key, never the APP_KEY', function () {
     $issued = issueToken(User::factory()->create(), new DpopKey);
     $row = DeviceSession::query()->sole();
 
@@ -98,7 +98,7 @@ test('only an HMAC of the token is stored, under the token key, never the APP_KE
         ->not->toHaveKeys(['token_hash', 'token_key_id', 'dpop_jkt', 'session_id']);
 });
 
-test('a bound token is refused without its own key\'s proof', function (Closure $call) {
+it('refuses a bound token without its own key\'s proof', function (Closure $call) {
     $key = new DpopKey;
     $issued = issueToken(User::factory()->create(), $key);
 
@@ -121,7 +121,7 @@ test('a bound token is refused without its own key\'s proof', function (Closure 
             ->getTimestamp()]),
     ]);
 
-test('a proof can be used only once', function () {
+it('accepts a proof only once', function () {
     $key = new DpopKey;
     $issued = issueToken(User::factory()->create(), $key);
     $url = 'https://example.test/api/me';
@@ -135,7 +135,7 @@ test('a proof can be used only once', function () {
         ->assertJson(['code' => 'invalid_dpop_proof']);
 });
 
-test('a proof without the current nonce is answered with one to retry with', function () {
+it('answers a proof without the current nonce with one to retry with', function () {
     $key = new DpopKey;
     $issued = issueToken(User::factory()->create(), $key);
 
@@ -155,7 +155,7 @@ test('a proof without the current nonce is answered with one to retry with', fun
     ])->assertOk();
 });
 
-test('the last nonce is still accepted after it rotates, the one before is not', function () {
+it('still accepts the last nonce after it rotates, but not the one before', function () {
     $key = new DpopKey;
     $issued = issueToken(User::factory()->create(), $key);
 
@@ -169,7 +169,7 @@ test('the last nonce is still accepted after it rotates, the one before is not',
     callWithToken('GET', '/api/me', $issued->token, $key, ['nonce' => $nonce])->assertJson(['code' => 'use_dpop_nonce']);
 });
 
-test('a token that does not exist, is malformed or is mangled gets the same answer', function (string $token) {
+it('gives the same answer to a token that does not exist, is malformed, or is mangled', function (string $token) {
     $response = callWithToken('GET', '/api/me', $token, null);
 
     $response->assertUnauthorized()->assertExactJson(['message' => 'Unauthenticated.', 'code' => 'invalid_token']);
@@ -180,7 +180,7 @@ test('a token that does not exist, is malformed or is mangled gets the same answ
         'empty-ish' => 'x',
     ]);
 
-test('a request with no token at all gets the DPoP challenge', function () {
+it('gives a request with no token at all the DPoP challenge', function () {
     $response = $this->getJson('https://example.test/api/me')
         ->assertUnauthorized()
         ->assertJson(['code' => 'unauthenticated']);
@@ -188,7 +188,7 @@ test('a request with no token at all gets the DPoP challenge', function () {
     expect($response->headers->get('WWW-Authenticate'))->toBe('DPoP algs="ES256"');
 });
 
-test('a token is refused over plain HTTP', function () {
+it('refuses a token over plain HTTP', function () {
     $key = new DpopKey;
     $issued = issueToken(User::factory()->create(), $key);
     $url = 'http://example.test/api/me';
@@ -202,7 +202,7 @@ test('a token is refused over plain HTTP', function () {
         ->assertJson(['code' => 'https_required']);
 });
 
-test('bad tokens are throttled per address, and a good token still gets through', function () {
+it('throttles bad tokens per address, and still lets a good token through', function () {
     Config::set('haztakki-auth.throttle.limiters.tokens.max_attempts', 3);
 
     foreach (range(1, 3) as $attempt) {
@@ -219,7 +219,7 @@ test('bad tokens are throttled per address, and a good token still gets through'
     callWithToken('GET', '/api/me', $issued->token, $key)->assertOk();
 });
 
-test('an unbound token works as a bearer token only while DPoP is optional', function () {
+it('accepts an unbound token as a bearer token only while DPoP is optional', function () {
     Config::set('haztakki-auth.tokens.dpop', 'optional');
 
     $user = User::factory()->create();
@@ -238,7 +238,7 @@ test('an unbound token works as a bearer token only while DPoP is optional', fun
     callWithToken('GET', '/api/me', $issued->token, null)->assertUnauthorized();
 });
 
-test('a bound token still needs its proof when DPoP is switched off', function () {
+it('still needs a bound token\'s proof when DPoP is switched off', function () {
     $key = new DpopKey;
     $issued = issueToken(User::factory()->create(), $key);
 
@@ -248,12 +248,12 @@ test('a bound token still needs its proof when DPoP is switched off', function (
     callWithToken('GET', '/api/me', $issued->token, $key)->assertOk();
 });
 
-test('no token is issued without a key while DPoP is required', function () {
+it('issues no token without a key while DPoP is required', function () {
     issueToken(User::factory()->create());
 })
     ->throws(DpopException::class);
 
-test('a token unused for the idle expiry stops working and is removed', function () {
+it('stops and removes a token unused for the idle expiry', function () {
     Event::fake([DeviceSessionEnded::class, DeviceTokenRevoked::class]);
 
     $key = new DpopKey;
@@ -274,7 +274,7 @@ test('a token unused for the idle expiry stops working and is removed', function
     Event::assertNotDispatched(DeviceTokenRevoked::class);
 });
 
-test('a token touches its last activity at most once per refresh interval', function () {
+it('touches a token\'s last activity at most once per refresh interval', function () {
     $key = new DpopKey;
     $issued = issueToken(User::factory()->create(), $key);
     $first = $issued->device->last_activity;
@@ -288,7 +288,7 @@ test('a token touches its last activity at most once per refresh interval', func
     expect($issued->device->fresh()->last_activity)->toBeGreaterThan($first);
 });
 
-test('a token past its own end stops working', function () {
+it('stops a token working past its own end', function () {
     $key = new DpopKey;
     $user = User::factory()->create();
     $issued = App::make(DeviceTokenService::class)->issue($user, Request::create('https://example.test'), new Client('App', dpopJkt: $key->thumbprint()), expiresAt: Date::now()->addDay());
@@ -300,7 +300,7 @@ test('a token past its own end stops working', function () {
     callWithToken('GET', '/api/me', $issued->token, $key)->assertUnauthorized();
 });
 
-test('the maximum lifetime caps every token', function () {
+it('caps every token at the maximum lifetime', function () {
     Config::set('haztakki-auth.tokens.max_lifetime_in_days', 30);
 
     $issued = issueToken(User::factory()->create(), new DpopKey);
@@ -312,7 +312,7 @@ test('the maximum lifetime caps every token', function () {
     );
 });
 
-test('prune removes idle tokens by their own expiry and sessions by theirs', function () {
+it('prunes idle tokens by their own expiry and sessions by theirs', function () {
     $user = User::factory()->create();
     issueToken($user, new DpopKey);
 
@@ -342,7 +342,7 @@ test('prune removes idle tokens by their own expiry and sessions by theirs', fun
     expect(App::make(DeviceSessionService::class)->prune())->toBe(1);
 });
 
-test('the devices list shows tokens with the sessions', function () {
+it('shows tokens with the sessions in the devices list', function () {
     $user = User::factory()->create();
     issueToken($user, new DpopKey);
 
@@ -360,7 +360,7 @@ test('the devices list shows tokens with the sessions', function () {
         ->toHaveCount(1);
 });
 
-test('abilities limit what a token reaches, and a session has them all', function () {
+it('limits what a token reaches by its abilities, and gives a session them all', function () {
     $user = User::factory()->create();
     $key = new DpopKey;
 
@@ -383,12 +383,12 @@ test('abilities limit what a token reaches, and a session has them all', functio
         ->assertOk();
 });
 
-test('an ability outside the allowed characters is refused', function () {
+it('refuses an ability outside the allowed characters', function () {
     issueToken(User::factory()->create(), new DpopKey, ['Sync Everything']);
 })
     ->throws(InvalidArgumentException::class);
 
-test('signing out from the app ends its token and nothing else', function () {
+it('ends the application\'s token and nothing else when signing out from the application', function () {
     Event::fake([DeviceTokenRevoked::class]);
 
     $user = User::factory()->create();
@@ -407,7 +407,7 @@ test('signing out from the app ends its token and nothing else', function () {
     Event::assertDispatched(DeviceTokenRevoked::class, fn (DeviceTokenRevoked $event): bool => $event->reason === DeviceSessionEndReason::SignedOut);
 });
 
-test('a token signed out from another device is told why', function () {
+it('tells a token signed out from another device why', function () {
     $user = User::factory()->create();
     $key = new DpopKey;
     $issued = issueToken($user, $key);
@@ -424,7 +424,7 @@ test('a token signed out from another device is told why', function () {
         ]);
 });
 
-test('a password change from an app keeps that app and signs out every other session and token', function () {
+it('keeps the application and signs out every other session and token on a password change from that application', function () {
     $user = User::factory()->create();
     $key = new DpopKey;
     $current = issueToken($user, $key);
@@ -452,7 +452,7 @@ test('a password change from an app keeps that app and signs out every other ses
         ->toBeNull();
 });
 
-test('a password change in the browser signs out every token', function () {
+it('signs out every token on a password change in the browser', function () {
     $user = User::factory()->create();
     $key = new DpopKey;
     $issued = issueToken($user, $key);
@@ -470,7 +470,7 @@ test('a password change in the browser signs out every token', function () {
     expect($current->fresh())->not->toBeNull();
 });
 
-test('signing out other devices, everywhere, or securing the account ends every token', function (Closure $action) {
+it('ends every token when signing out other devices, everywhere, or securing the account', function (Closure $action) {
     $user = User::factory()->create();
     $key = new DpopKey;
     $issued = issueToken($user, $key);
@@ -491,7 +491,7 @@ test('signing out other devices, everywhere, or securing the account ends every 
         'secure account' => fn (User $user) => App::make(AccountSecurityService::class)->secureAccount($user),
     ]);
 
-test('deleting the account ends its tokens', function () {
+it('ends the account\'s tokens when deleting it', function () {
     Config::set('haztakki-auth.account_deletion.grace_period_in_days', 0);
 
     $user = User::factory()->create();
@@ -507,7 +507,7 @@ test('deleting the account ends its tokens', function () {
     callWithToken('GET', '/api/me', $issued->token, $key)->assertUnauthorized();
 });
 
-test('revoking all tokens leaves browser sessions alone', function () {
+it('leaves browser sessions alone when revoking all tokens', function () {
     $user = User::factory()->create();
     issueToken($user, new DpopKey);
     issueToken(User::factory()->create(), new DpopKey);
@@ -524,7 +524,7 @@ test('revoking all tokens leaves browser sessions alone', function () {
         ->not->toBeNull();
 });
 
-test('a token stored under a previous key works and is stored again under the current one', function () {
+it('accepts a token stored under a previous key and stores it again under the current one', function () {
     $key = new DpopKey;
     $issued = issueToken(User::factory()->create(), $key);
     $old = Config::get('haztakki-auth.tokens.key');
@@ -546,7 +546,7 @@ test('a token stored under a previous key works and is stored again under the cu
     callWithToken('GET', '/api/me', $issued->token, $key)->assertOk();
 });
 
-test('a token stored under a removed key is refused', function () {
+it('refuses a token stored under a removed key', function () {
     $key = new DpopKey;
     $issued = issueToken(User::factory()->create(), $key);
 
@@ -555,7 +555,7 @@ test('a token stored under a removed key is refused', function () {
     callWithToken('GET', '/api/me', $issued->token, $key)->assertUnauthorized();
 });
 
-test('changing the APP_KEY leaves tokens working', function () {
+it('keeps tokens working when the APP_KEY changes', function () {
     $key = new DpopKey;
     $issued = issueToken(User::factory()->create(), $key);
 
@@ -564,7 +564,7 @@ test('changing the APP_KEY leaves tokens working', function () {
     callWithToken('GET', '/api/me', $issued->token, $key)->assertOk();
 });
 
-test('without a usable token key, tokens are neither issued nor accepted', function (mixed $setting, ?string $previous) {
+it('neither issues nor accepts tokens without a usable token key', function (mixed $setting, ?string $previous) {
     $key = new DpopKey;
     $issued = issueToken(User::factory()->create(), $key);
     $url = 'https://example.test/api/me';
@@ -593,7 +593,7 @@ test('without a usable token key, tokens are neither issued nor accepted', funct
         'a broken previous key' => ['base64:'.base64_encode(random_bytes(32)), 'base64:short'],
     ]);
 
-test('a generated key is 32 random bytes in base64', function () {
+it('generates a key of 32 random bytes in base64', function () {
     $key = TokenKeys::generate();
 
     expect($key)
@@ -604,7 +604,7 @@ test('a generated key is 32 random bytes in base64', function () {
         ->not->toBe($key);
 });
 
-test('tokens are refused with the feature switched off', function () {
+it('refuses tokens with the feature switched off', function () {
     $key = new DpopKey;
     $issued = issueToken(User::factory()->create(), $key);
 
@@ -615,7 +615,7 @@ test('tokens are refused with the feature switched off', function () {
     expect(fn () => issueToken(User::factory()->create(), $key))->toThrow(FeatureDisabledException::class);
 });
 
-test('a token never reaches an exception report', function () {
+it('never lets a token reach an exception report', function () {
     $key = new DpopKey;
     $issued = issueToken(User::factory()->create(), $key);
 

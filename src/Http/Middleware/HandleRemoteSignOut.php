@@ -10,8 +10,13 @@ use Haztakki\Auth\Enums\SignOutReason;
 use Haztakki\Auth\Services\ImpersonationService;
 use Haztakki\Auth\Services\SignInService;
 use Haztakki\Auth\Services\SignOutNoticeService;
+use Haztakki\Auth\Support\CurrentGuard;
+use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Route as RoutingRoute;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Redirect;
+use Illuminate\Support\Facades\Route;
 use Symfony\Component\HttpFoundation\Response;
 
 class HandleRemoteSignOut
@@ -42,7 +47,45 @@ class HandleRemoteSignOut
 
         $this->signInService->signOutThisDevice();
 
+        // A player sharing the session carries on, and only the configured guard's pages redirect.
+        if (CurrentGuard::sharesSession() && ! $this->usesConfiguredGuard($request)) {
+            return $next($request);
+        }
+
         return Redirect::to(AuthConfig::route('login', $this->loginParameters($signOut)));
+    }
+
+    /**
+     * Whether the route authenticates on the configured guard. Auth's middleware
+     * may have chosen it already. If not, the route's middleware is read with
+     * groups and aliases resolved, and Authenticate trying it first counts.
+     */
+    protected function usesConfiguredGuard(Request $request): bool
+    {
+        if (Auth::getDefaultDriver() === AuthConfig::guard()) {
+            return true;
+        }
+
+        $route = $request->route();
+
+        if (! $route instanceof RoutingRoute) {
+            return false;
+        }
+
+        foreach (Route::gatherRouteMiddleware($route) as $middleware) {
+            if (! is_string($middleware) || ! str_contains($middleware, ':')) {
+                continue;
+            }
+
+            [$class, $guards] = explode(':', $middleware, 2);
+
+            // A route open to "auth:player,web" signs a player in first, so it isn't the configured guard's.
+            if (is_a($class, Authenticate::class, true) && explode(',', $guards)[0] === AuthConfig::guard()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

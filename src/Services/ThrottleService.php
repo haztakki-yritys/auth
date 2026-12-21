@@ -50,9 +50,7 @@ class ThrottleService
 
         // Counted before comparing, so requests sent at once can't all slip under the limit.
         if (RateLimiter::hit($cacheKey, $this->decayInSeconds($limiter)) > $this->maxAttempts($limiter)) {
-            throw Errors::on($field, $message ?? 'Too many attempts. Please try again in :seconds seconds.', [
-                'seconds' => RateLimiter::availableIn($cacheKey),
-            ]);
+            throw Errors::onCount($field, $message ?? 'Too many attempts. Please try again in :count second.|Too many attempts. Please try again in :count seconds.', RateLimiter::availableIn($cacheKey));
         }
     }
 

@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\ExpectationFailedException;
 
-test('fakeSms keeps SMS messages and reads the code', function () {
+it('keeps SMS messages with fakeSms and reads the code', function () {
     $sms = $this->fakeSms();
 
     $user = User::factory()
@@ -38,7 +38,7 @@ test('fakeSms keeps SMS messages and reads the code', function () {
         ->toBeTrue();
 });
 
-test('actingAsWithDevice records the device for the requests that follow', function () {
+it('records the device for the requests that follow with actingAsWithDevice', function () {
     $user = User::factory()
         ->create();
 
@@ -64,7 +64,7 @@ test('actingAsWithDevice records the device for the requests that follow', funct
     $this->get('/current')->assertSee($device?->identifier() ?? 'missing');
 });
 
-test('security emails can be asserted by name or class', function () {
+it('asserts security emails by name or class', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -77,7 +77,7 @@ test('security emails can be asserted by name or class', function () {
     $this->assertSecurityEmailNotSent($user, 'two_factor_changed');
 });
 
-test('emailedCode reads the last code sent by email', function () {
+it('reads the last code sent by email with emailedCode', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -88,7 +88,7 @@ test('emailedCode reads the last code sent by email', function () {
     expect($this->emailedCode($user))->toHaveLength(6);
 });
 
-test('lastCode finds the code among other numbers in the message', function () {
+it('finds the code among other numbers in the message with lastCode', function () {
     $sms = $this->fakeSms();
 
     $sms->send('+358401234567', 'Code 123456, valid for 10 minutes, from Web3 Inc');
@@ -96,7 +96,7 @@ test('lastCode finds the code among other numbers in the message', function () {
     expect($sms->lastCode())->toBe('123456');
 });
 
-test('lastCode fails clearly when a message has no single code', function () {
+it('fails clearly in lastCode when a message has no single code', function () {
     $sms = $this->fakeSms();
 
     $sms->send('+358401234567', 'Set up your account at https://example.com/invitation/1?expires=1767225600');
@@ -105,7 +105,7 @@ test('lastCode fails clearly when a message has no single code', function () {
 })
     ->throws(ExpectationFailedException::class, 'no single 6-digit code');
 
-test('twoFactorCode gives the current code from the authenticator app', function () {
+it('gives the current code from the authenticator app with twoFactorCode', function () {
     $user = User::factory()->create();
 
     $this->confirmIdentity($user, ConfirmationMethod::Password);
@@ -118,7 +118,7 @@ test('twoFactorCode gives the current code from the authenticator app', function
     $this->assertSecurityNotLogged($user, 'two_factor_disabled');
 });
 
-test('emailedCode reads codes sent with the app\'s own notification class', function () {
+it('reads codes sent with the application\'s own notification class with emailedCode', function () {
     Notification::fake();
 
     $class = (new class(OneTimeCodePurpose::EmailSignIn, '') extends SignInCode {})::class;
@@ -134,12 +134,12 @@ test('emailedCode reads codes sent with the app\'s own notification class', func
     expect($this->emailedCode($user))->toHaveLength(6);
 });
 
-test('asserting the log with a class that isn\'t a security event fails', function () {
+it('fails when asserting the log with a class that isn\'t a security event', function () {
     $this->assertSecurityNotLogged(User::factory()->create(), PasswordChanged::class);
 })
     ->throws(AssertionFailedError::class, "isn't a security event");
 
-test('actingAsDevice makes each request as that app, with its abilities, until its token is revoked', function () {
+it('makes each request as that application with actingAsDevice, with its abilities, until its token is revoked', function () {
     Route::middleware('auth:token')->group(function (): void {
         Route::get('/api/me', fn (Request $request) => ['id' => $request->user()?->getKey(), 'device' => CurrentDevice::token()?->identifier()]);
         Route::get('/api/sync', fn () => ['ok' => true])->middleware(RequireAbility::using('sync'));
@@ -162,7 +162,7 @@ test('actingAsDevice makes each request as that app, with its abilities, until i
     $this->getJson('/api/me')->assertUnauthorized();
 });
 
-test('signInWithClient gives what an app is sent, and assertTokenRevoked fails while it lasts', function () {
+it('gives what an application is sent with signInWithClient, and fails assertTokenRevoked while it lasts', function () {
     $user = User::factory()->create();
     $signIn = $this->signInWithClient($user, $this->fakeClient('Notes'));
 
@@ -174,7 +174,7 @@ test('signInWithClient gives what an app is sent, and assertTokenRevoked fails w
     expect(fn () => $this->assertTokenRevoked($signIn->token))->toThrow(ExpectationFailedException::class);
 });
 
-test('actingAsDevice a second time acts as the newer device only', function () {
+it('acts as the newer device only when actingAsDevice is called a second time', function () {
     $user = User::factory()->create();
 
     Route::middleware('auth:token')->get('/api/device', fn () => ['device' => CurrentDevice::token()?->getKey()]);
@@ -189,7 +189,7 @@ test('actingAsDevice a second time acts as the newer device only', function () {
     expect($first->getKey())->not->toBe($second->getKey());
 });
 
-test('actingAsDevice sends the token with a real DPoP proof, which can\'t be used twice', function () {
+it('sends the token from actingAsDevice with a real DPoP proof, which can\'t be used twice', function () {
     $seen = [];
 
     Route::middleware('auth:token')->get('/api/me', function (Request $request) use (&$seen) {
@@ -235,7 +235,7 @@ test('actingAsDevice sends the token with a real DPoP proof, which can\'t be use
     expect($seen['HTTP_DPOP'])->not->toBe($first);
 });
 
-test('actingAsDevice sends its requests over HTTPS, as an application does', function () {
+it('sends actingAsDevice\'s requests over HTTPS, as an application does', function () {
     Route::middleware('auth:token')->post('/api/notes', fn (Request $request) => ['secure' => $request->isSecure()]);
 
     $this->actingAsDevice(User::factory()->create());
@@ -245,7 +245,7 @@ test('actingAsDevice sends its requests over HTTPS, as an application does', fun
         ->assertJson(['secure' => true]);
 });
 
-test('actingAsDevice uses a bearer token when DPoP is off, and a proof when it\'s required', function (string $mode, string $scheme) {
+it('uses a bearer token in actingAsDevice when DPoP is off, and a proof when it\'s required', function (string $mode, string $scheme) {
     Config::set('haztakki-auth.tokens.dpop', $mode);
 
     Route::middleware('auth:token')->get('/api/scheme', fn (Request $request) => ['scheme' => strtok((string) $request->header('Authorization'), ' '), 'proof' => $request->hasHeader('DPoP')]);
@@ -264,7 +264,7 @@ test('actingAsDevice uses a bearer token when DPoP is off, and a proof when it\'
         'required' => ['required', 'DPoP'],
     ]);
 
-test('actingAsDevice leaves a request that sets its own Authorization header alone', function () {
+it('leaves a request that sets its own Authorization header alone in actingAsDevice', function () {
     Route::middleware('auth:token')->get('/api/me', fn (Request $request) => ['id' => $request->user()?->getKey()]);
 
     $this->actingAsDevice(User::factory()->create());
@@ -274,7 +274,7 @@ test('actingAsDevice leaves a request that sets its own Authorization header alo
         ->assertUnauthorized();
 });
 
-test('actingAsDevice refuses a guard that doesn\'t take tokens', function () {
+it('refuses a guard that doesn\'t take tokens in actingAsDevice', function () {
     $this->actingAsDevice(User::factory()->create(), guard: 'web');
 })
     ->throws(AssertionFailedError::class, "doesn't use the [haztakki-token] driver");

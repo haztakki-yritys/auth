@@ -62,7 +62,7 @@ function raceTwoFactorChangingPassword(): void
     });
 }
 
-test('an application sign-in that fails part-way sends no alert and tells no listener', function () {
+it('sends no alert and tells no listener when an application sign-in fails part-way', function () {
     $user = User::factory()->create();
     $heard = [];
 
@@ -86,7 +86,7 @@ test('an application sign-in that fails part-way sends no alert and tells no lis
     Notification::assertNotSentTo($user, UnrecognisedSignIn::class);
 });
 
-test('an application sign-in that is saved tells its listeners and sends its alert', function () {
+it('tells its listeners and sends its alert when an application sign-in is saved', function () {
     $user = User::factory()->create();
     $heard = [];
 
@@ -106,7 +106,7 @@ test('an application sign-in that is saved tells its listeners and sends its ale
     Notification::assertSentToTimes($user, UnrecognisedSignIn::class, 1);
 });
 
-test('a browser two-factor challenge whose password changed on the way signs no one in', function () {
+it('signs no one in when the password changes on the way through a browser two-factor challenge', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -127,7 +127,7 @@ test('a browser two-factor challenge whose password changed on the way signs no 
     Notification::assertNotSentTo($user, UnrecognisedSignIn::class);
 });
 
-test('a browser sign-in whose password changed since it was checked signs no one in', function () {
+it('signs no one in when the password changed since a browser sign-in checked it', function () {
     $user = User::factory()->create();
 
     User::query()
@@ -140,7 +140,7 @@ test('a browser sign-in whose password changed since it was checked signs no one
     expect(Auth::check())->toBeFalse();
 });
 
-test('a browser two-factor challenge still signs in', function () {
+it('still signs in after a browser two-factor challenge', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -152,7 +152,7 @@ test('a browser two-factor challenge still signs in', function () {
     expect(Auth::user()?->is($user))->toBeTrue();
 });
 
-test('a browser sign-in that fails part-way leaves no one signed in and sets no cookie', function () {
+it('leaves no one signed in and sets no cookie when a browser sign-in fails part-way', function () {
     $user = User::factory()->create();
 
     RecognisedDevice::saving(function (): void {
@@ -170,7 +170,7 @@ test('a browser sign-in that fails part-way leaves no one signed in and sets no 
         ->toBe(0);
 });
 
-test('a password sign-in that loses the race says so under the email', function () {
+it('says so under the email when a password sign-in loses the race', function () {
     $user = User::factory()->create();
 
     User::query()

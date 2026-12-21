@@ -7,7 +7,7 @@ namespace Haztakki\Auth\Services;
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Contracts\RedirectAfterSignIn;
 use Haztakki\Auth\Models\User;
-use Illuminate\Support\Facades\Auth;
+use Haztakki\Auth\Support\CurrentGuard;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
@@ -18,7 +18,7 @@ class SignInRedirectService
 
     public function home(): string
     {
-        $user = Auth::user();
+        $user = CurrentGuard::user();
 
         if (! $user instanceof User) {
             return AuthConfig::route('login');

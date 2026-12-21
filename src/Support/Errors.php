@@ -37,6 +37,16 @@ class Errors
         ]);
     }
 
+    /**
+     * A message with a singular and a plural form, as "one|many", chosen by :count.
+     */
+    public static function onCount(string $field, string $message, int $count): ValidationException
+    {
+        return ValidationException::withMessages([
+            $field => Lang::choice($message, $count),
+        ]);
+    }
+
     public static function emailInUse(): ValidationException
     {
         return static::on('email', 'That email address already has an account.');

@@ -11,9 +11,9 @@ use Haztakki\Auth\Http\Controllers\Concerns\RequiresValidSignature;
 use Haztakki\Auth\Services\ProfileService;
 use Haztakki\Auth\Services\SignInRedirectService;
 use Haztakki\Auth\Services\SignInService;
+use Haztakki\Auth\Support\CurrentGuard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Redirect;
 
 class ReclaimAccountController
@@ -38,7 +38,7 @@ class ReclaimAccountController
             ]));
         }
 
-        if ($account->is(Auth::user())) {
+        if ($account->is(CurrentGuard::user())) {
             $signInService->signOut();
         }
 

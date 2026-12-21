@@ -25,9 +25,11 @@ use Haztakki\Auth\Listeners\RevokeInvitation;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Services\AuthEmailService;
 use Haztakki\Auth\Services\TokenAuthenticator;
+use Haztakki\Auth\Support\AndroidOrigin;
 use Haztakki\Auth\Support\AppGuard;
 use Haztakki\Auth\Support\CacheChallengeStore;
 use Haztakki\Auth\Support\Dpop;
+use Haztakki\Auth\Support\RecipientLocale;
 use Haztakki\Auth\Support\RedirectToRoute;
 use Haztakki\Auth\Support\TokenFailure;
 use Haztakki\Auth\Support\TokenGuards;
@@ -56,6 +58,7 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
+use InvalidArgumentException;
 use Laravel\Passkeys\Contracts\PasskeyConfirmationResponse as PasskeyConfirmationResponseContract;
 use Laravel\Passkeys\Contracts\PasskeyLoginResponse;
 use Laravel\Passkeys\Contracts\PasskeyUser;
@@ -82,6 +85,8 @@ class AuthServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        RecipientLocale::rememberApplicationLocale(Config::string('app.locale'));
+
         $this->configurePublishing();
         $this->configureViews();
         $this->configureMorphMap();
@@ -165,6 +170,15 @@ class AuthServiceProvider extends ServiceProvider
             if (Config::get('passkeys.management_middleware', ['password.confirm']) === ['password.confirm']) {
                 Config::set('passkeys.management_middleware', [RequireSecondFactor::class]);
             }
+
+            // laravel/passkeys signs in on its own guard setting, which its routes read as they load.
+            // Left at its "web" default, it follows the package's guard, or else the application's
+            // default guard, read from config because the AppGuard isn't made until boot ends.
+            $configured = AuthConfig::configuredGuard();
+
+            if ($configured !== null || Config::get('passkeys.guard', 'web') === 'web') {
+                Config::set('passkeys.guard', $configured ?? Config::string('auth.defaults.guard'));
+            }
         });
     }
 
@@ -231,12 +245,40 @@ class AuthServiceProvider extends ServiceProvider
             return;
         }
 
+        $this->allowAndroidOrigins();
+
         $this->app->singleton(PasskeyLoginResponse::class, AuthConfig::subclass('passkeys.login_response', PasskeyLoginResponse::class));
         $this->app->singleton(PasskeyConfirmationResponseContract::class, AuthConfig::subclass('passkeys.confirmation_response', PasskeyConfirmationResponseContract::class));
 
         if (AuthConfig::boolean('passkeys.notify_changes')) {
             Event::listen([PasskeyRegistered::class, PasskeyDeleted::class], NotifyPasskeyChanged::class);
         }
+    }
+
+    /**
+     * Credential Manager reports an Android application's signing certificate as its origin,
+     * so each one listed is allowed beside laravel/passkeys' own origins. A mistyped one
+     * is logged and skipped, so only passkeys from that one application stop working.
+     */
+    protected function allowAndroidOrigins(): void
+    {
+        $fingerprints = AuthConfig::value('passkeys.android_certificate_fingerprints');
+        $fingerprints = is_string($fingerprints) ? explode(',', $fingerprints) : (is_array($fingerprints) ? $fingerprints : []);
+        $origins = [];
+
+        foreach ($fingerprints as $fingerprint) {
+            try {
+                $origins = [...$origins, ...AndroidOrigin::fromFingerprints([$fingerprint])];
+            } catch (InvalidArgumentException $exception) {
+                Log::warning('[haztakki-auth.passkeys.android_certificate_fingerprints]: '.$exception->getMessage());
+            }
+        }
+
+        if ($origins === []) {
+            return;
+        }
+
+        Config::set('passkeys.allowed_origins', array_values(array_unique([...Config::array('passkeys.allowed_origins', []), ...$origins])));
     }
 
     protected function configureSignInListeners(): void

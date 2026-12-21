@@ -11,6 +11,7 @@ use Haztakki\Auth\Models\Passkey;
 use Haztakki\Auth\Models\RecognisedDevice;
 use Haztakki\Auth\Models\SecurityEvent;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\AppGuard;
 use Haztakki\Auth\Support\Strings;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\App;
@@ -34,9 +35,55 @@ class AuthConfig
      */
     public static function configuredUserModel(): ?string
     {
-        $model = Config::get('haztakki-auth.models.user') ?? Config::get('auth.providers.users.model');
+        $provider = static::configuredGuardProvider();
+
+        $model = Config::get('haztakki-auth.models.user')
+            ?? ($provider !== null ? Config::get('auth.providers.'.$provider.'.model') : null)
+            ?? Config::get('auth.providers.users.model');
 
         return Strings::filled($model);
+    }
+
+    /**
+     * The session guard people sign in on: the configured one, or else the application's default
+     * as it was at boot, before an authentication middleware switched it for a request.
+     */
+    public static function guard(): string
+    {
+        return static::configuredGuard() ?? App::make(AppGuard::class)->name;
+    }
+
+    /**
+     * The guard set in the package's config, or null to follow the application's default.
+     */
+    public static function configuredGuard(): ?string
+    {
+        return Strings::filled(Config::get('haztakki-auth.guard'));
+    }
+
+    /**
+     * The password broker that resets their passwords: the configured one, or else, with a guard
+     * configured, a broker for that guard's provider, or else the application's default.
+     */
+    public static function passwordBroker(): ?string
+    {
+        $broker = Strings::filled(Config::get('haztakki-auth.password_broker'));
+        $provider = static::configuredGuardProvider();
+
+        if ($broker !== null || $provider === null) {
+            return $broker;
+        }
+
+        $brokers = array_filter(Config::array('auth.passwords', []), fn (mixed $settings): bool => is_array($settings) && ($settings['provider'] ?? null) === $provider);
+        $default = Config::get('auth.defaults.passwords');
+
+        if (is_string($default) && array_key_exists($default, $brokers)) {
+            return $default;
+        }
+
+        $first = array_key_first($brokers);
+
+        return is_string($first) ? $first : throw new LogicException(sprintf('No password broker in config/auth.php uses the [%s] provider of the [%s] guard. Add one, or set [haztakki-auth.password_broker].', $provider, static::guard()));
     }
 
     /**
@@ -252,6 +299,20 @@ class AuthConfig
         $value = Config::get('haztakki-auth.'.$key);
 
         return is_numeric($value) ? (int) $value : null;
+    }
+
+    /**
+     * The provider of the guard set in haztakki-auth.guard, or null when none is set.
+     */
+    protected static function configuredGuardProvider(): ?string
+    {
+        if (static::configuredGuard() === null) {
+            return null;
+        }
+
+        $provider = Config::get('auth.guards.'.static::guard().'.provider');
+
+        return is_string($provider) ? $provider : null;
     }
 
     /**

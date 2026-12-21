@@ -164,6 +164,27 @@ The emailed links open your `two-factor.reset.cancel` and `two-factor.reset.comp
 - Cancelling sends the person to your forgot password page with `?two_factor_reset_cancelled=1`, or `?two_factor_reset_cancel_failed=1` when there was nothing to cancel.
 - Finishing sends them to your sign-in page with `?two_factor_reset_completed=1`, or `?two_factor_reset_complete_failed=1` when nothing changed.
 
+### From an application
+
+An [application](api-clients.md) has no session, so it passes the challenge its password sign-in returned, and its `Client`:
+
+```php
+use Haztakki\Auth\Services\TwoFactorResetService;
+use Haztakki\Auth\Support\Client;
+use Illuminate\Http\Request;
+
+Route::post('/api/two-factor-resets', function (Request $request, TwoFactorResetService $twoFactorResetService) {
+    $request->validate([...Client::rules(), 'challenge' => ['required', 'string']]);
+
+    return ['available_at' => $twoFactorResetService->requestForClient($request->input('challenge'), Client::fromRequest($request))];
+});
+```
+
+- `requestForClient($challenge, $client)` and `sendCompletionLinkForClient($challenge, $client)` do what `request()` and `sendCompletionLink()` do. `canRequestForClient($challenge, $client)` tells you whether to offer it.
+- The challenge must be one waiting for a two-factor code, from a sign-in that started with the password, and the request must be signed by the same DPoP key. A challenge that has ended throws a `ValidationException` on `code`, and another key a `DpopException`.
+- Asking doesn't use the challenge up, so the application can still finish signing in with a code, which cancels the request.
+- After the wait, the person signs in with their password again, and the new challenge sends the completion link. The emailed links open the same routes, which an Android application can claim as [App Links](https://developer.android.com/training/app-links).
+
 ## Configuration
 
 The `two_factor` configuration sets:

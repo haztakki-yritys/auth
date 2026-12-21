@@ -177,5 +177,5 @@ use Illuminate\Session\Middleware\AuthenticateSession;
 
 - `device_sessions.refresh_interval_in_seconds` sets how long before a device's last activity is updated again.
 - `tokens.idle_expiry_in_days` sets how long an application's token lasts unused. See [Applications and API tokens](api-clients.md#configuration).
-- `sign_out_notices.expiry_in_minutes` sets how long a signed-out device keeps being told why. It defaults to the session lifetime for a browser. An application's notice lasts at least `tokens.idle_expiry_in_days`, or 90 days when that's `null`, as an application may not open for weeks.
+- `sign_out_notices.expiry_in_minutes` sets how long a signed-out device keeps being told why. It defaults to the session lifetime for a browser, and lasts at least that long when [`guard`](configuration.md#guard) shares the session with the default guard. An application's notice lasts at least `tokens.idle_expiry_in_days`, or 90 days when that's `null`, as an application may not open for weeks.
 - `broadcasting` switches broadcasting off, or renames the channel and the event.

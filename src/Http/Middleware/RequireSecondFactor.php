@@ -9,6 +9,7 @@ use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Services\IdentityConfirmationService;
 use Haztakki\Auth\Support\CurrentDevice;
+use Haztakki\Auth\Support\CurrentGuard;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Redirect;
@@ -21,7 +22,7 @@ class RequireSecondFactor
 
     public function handle(Request $request, Closure $next): Response
     {
-        $user = $request->user();
+        $user = CurrentGuard::user();
 
         if (! $user instanceof User) {
             return $next($request);

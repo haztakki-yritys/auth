@@ -20,9 +20,7 @@ class Invitation extends QueuedMailNotification
             ->notice(Lang::get('You\'ve been invited to :app', [
                 'app' => Config::string('app.name'),
             ]))
-            ->line(Lang::get('The link lasts :days days.', [
-                'days' => AuthConfig::integer('invitations.expiry_in_days'),
-            ]))
+            ->line(Lang::choice('The link lasts :count day.|The link lasts :count days.', AuthConfig::integer('invitations.expiry_in_days')))
             ->action(Lang::get('Set up your account'), $this->url);
     }
 }

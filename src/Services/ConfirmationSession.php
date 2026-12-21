@@ -10,8 +10,8 @@ use Haztakki\Auth\Events\IdentityConfirmed;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\CurrentDevice;
+use Haztakki\Auth\Support\CurrentGuard;
 use Haztakki\Auth\Support\Errors;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Session;
@@ -47,7 +47,7 @@ class ConfirmationSession
 
         $confirmed = Session::get(static::CONFIRMATION_KEY);
 
-        return is_array($confirmed) ? ($confirmed['user'] ?? null) === (string) $user->getKey() : $user->is(Auth::user());
+        return is_array($confirmed) ? ($confirmed['user'] ?? null) === (string) $user->getKey() : $user->is(CurrentGuard::user());
     }
 
     public function isConfirmedWithSecondFactor(User $user): bool
@@ -65,7 +65,7 @@ class ConfirmationSession
     public function ensureConfirmedWithSecondFactor(User $user): void
     {
         if (! $this->isConfirmedWithSecondFactor($user)) {
-            throw Errors::on('code', 'Confirm it\'s you with a code from your authenticator app, a recovery code or a passkey first.');
+            throw Errors::on('code', 'Confirm it\'s you with a code from your authenticator app, a recovery code, or a passkey first.');
         }
     }
 

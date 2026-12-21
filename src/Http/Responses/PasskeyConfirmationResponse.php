@@ -8,9 +8,9 @@ use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Services\IdentityConfirmationService;
 use Haztakki\Auth\Services\TwoFactorService;
+use Haztakki\Auth\Support\CurrentGuard;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
-use Illuminate\Support\Facades\Auth;
 use Laravel\Passkeys\Http\Responses\PasskeyConfirmationResponse as BasePasskeyConfirmationResponse;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -21,7 +21,7 @@ class PasskeyConfirmationResponse extends BasePasskeyConfirmationResponse
      */
     public function toResponse($request): Response
     {
-        $user = Auth::user();
+        $user = CurrentGuard::user();
 
         if ($user instanceof User) {
             App::make(TwoFactorService::class)->secondFactorProven($user);

@@ -7,8 +7,8 @@ namespace Haztakki\Auth\Rules;
 use Closure;
 use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\CurrentGuard;
 use Illuminate\Contracts\Validation\ValidationRule;
-use Illuminate\Support\Facades\Auth;
 
 readonly class NotTakenByAnotherUser implements ValidationRule
 {
@@ -70,6 +70,6 @@ readonly class NotTakenByAnotherUser implements ValidationRule
             return $this->ignore->getKey();
         }
 
-        return $this->ignoreSignedInUser ? Auth::id() : null;
+        return $this->ignoreSignedInUser ? CurrentGuard::user()?->getKey() : null;
     }
 }

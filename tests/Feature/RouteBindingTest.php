@@ -19,7 +19,7 @@ dataset('identifiers', [
     'sqid' => ['sqid', 'ulid'],
 ]);
 
-test('a user is bound in a route by the configured identifier', function (string $identifier, string $other) {
+it('binds a user in a route by the configured identifier', function (string $identifier, string $other) {
     useIdentifier($identifier);
 
     Route::middleware(SubstituteBindings::class)
@@ -37,7 +37,7 @@ test('a user is bound in a route by the configured identifier', function (string
 })
     ->with('identifiers');
 
-test('a device session is bound in a route by the configured identifier', function (string $identifier, string $other) {
+it('binds a device session in a route by the configured identifier', function (string $identifier, string $other) {
     useIdentifier($identifier);
 
     Route::middleware(SubstituteBindings::class)
@@ -55,7 +55,7 @@ test('a device session is bound in a route by the configured identifier', functi
 })
     ->with('identifiers');
 
-test('a passkey is bound in a route by the configured identifier', function (string $identifier, string $other) {
+it('binds a passkey in a route by the configured identifier', function (string $identifier, string $other) {
     useIdentifier($identifier);
 
     Route::middleware(SubstituteBindings::class)
@@ -86,7 +86,7 @@ test('a passkey is bound in a route by the configured identifier', function (str
 })
     ->with('identifiers');
 
-test('a route that names the configured identifier as its key still binds', function (string $identifier) {
+it('still binds a route that names the configured identifier as its key', function (string $identifier) {
     useIdentifier($identifier);
 
     Route::middleware(SubstituteBindings::class)
@@ -106,7 +106,7 @@ test('a route that names the configured identifier as its key still binds', func
         'sqid',
     ]);
 
-test('a device is bound as a scoped child of its user', function (string $identifier) {
+it('binds a device as a scoped child of its user', function (string $identifier) {
     useIdentifier($identifier);
 
     Route::middleware(SubstituteBindings::class)

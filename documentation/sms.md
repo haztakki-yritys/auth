@@ -73,3 +73,4 @@ Then set it in the configuration:
 - `one_time_codes` sets how many digits a code has, how many minutes it lasts, how many guesses it allows, and how many seconds before it can be sent again.
 - Each code works once, even when two requests use it at the same moment.
 - SMS messages to each number are [rate limited](rate-limiting.md) per day.
+- A message is written in the recipient's language when your user model implements Laravel's `HasLocalePreference`, as emails are. Otherwise a code comes in the language of the request that asked for it, and an [invitation](invitations.md#inviting-by-sms) in your application's `app.locale`, never the inviter's.

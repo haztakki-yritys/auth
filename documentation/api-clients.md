@@ -3,6 +3,7 @@
 - [Introduction](#introduction)
 - [Setting up](#setting-up)
 - [Signing an application in](#signing-an-application-in)
+- [Passkeys](#passkeys)
 - [Values the application keeps](#values-the-application-keeps)
 - [Calling the API](#calling-the-api)
 - [When a token stops working](#when-a-token-stops-working)
@@ -148,11 +149,93 @@ The other ways to sign in have client versions too:
 | `PasswordService::reset()` | `resetForClient($credentials, $client, $remember, $request, $abilities)` |
 | `InvitationService::accept()` | `acceptForClient($user, $password, $client, $remember, $request, $abilities)` |
 
-A reset from an application still signs every other device out. Passkeys can't sign an application in yet.
+A reset from an application still signs every other device out. To sign in with a passkey, see [Passkeys](#passkeys). To let someone who lost their authenticator app start a [two-factor reset](two-factor-authentication.md#from-an-application), pass it the challenge.
 
 ### Remember me
 
 The remember choice sets how long the token lasts. With no choice, or a choice that lasts forever, the token lasts until it goes unused for `tokens.idle_expiry_in_days`. See [Remember me](remember-me.md).
+
+## Passkeys
+
+An application signs in with a passkey, adds one, and confirms it's them with one, through Android's Credential Manager or any other WebAuthn client. Each takes two requests: the first returns `options` for Credential Manager and a `challenge`, and the second sends the `challenge` back with Credential Manager's response as `credential`. Requires the `passkeys` [feature](configuration.md#features).
+
+### Signing in with a passkey
+
+```php
+use Haztakki\Auth\Support\PasskeyCredential;
+
+Route::post('/api/sign-in/passkey/options', function (Request $request, SignInService $signInService) {
+    $request->validate(Client::rules());
+
+    return $signInService->forClient(Client::fromRequest($request))->passkeyOptions()->toArray();
+});
+
+Route::post('/api/sign-in/passkey', function (Request $request, SignInService $signInService) {
+    $request->validate([...Client::rules(), ...PasskeyCredential::rules(), 'challenge' => ['required', 'string'], 'remember' => ['nullable', 'string']]);
+
+    return $signInService->forClient(Client::fromRequest($request))
+        ->attemptPasskey($request->input('challenge'), $request->array('credential'), $request->input('remember'), $request)
+        ->toArray();
+});
+```
+
+```json
+{ "challenge": "hztc_...", "options": { "challenge": "...", "rpId": "example.com", "userVerification": "required", "timeout": 60000 } }
+```
+
+Pass `options` to Credential Manager as the request JSON of a `GetPublicKeyCredentialOption`. A passkey proves a second factor in itself, so a good one returns `signed_in` with a token, as a password and code would, never `two_factor_required`. It skips the [new device check](signing-in.md#new-device-checks), as a browser's passkey sign-in does, and cancels a pending [two-factor reset](two-factor-authentication.md#two-factor-reset). The token gets the abilities chosen when the options were made.
+
+The challenge:
+
+- is used once, whether or not the passkey checks out, as a WebAuthn challenge is good for one try,
+- must be finished by the same DPoP key that asked for the options,
+- ends after `sign_in.challenge_expiry_in_minutes`, though Credential Manager gives up after laravel/passkeys' `timeout`.
+
+A refused passkey throws a `ValidationException` on `credential`. These steps aren't rate limited for you, so add `throttle` middleware, as laravel/passkeys' own routes have.
+
+### Adding and removing passkeys
+
+`PasskeyService` adds a passkey for the person the token belongs to:
+
+```php
+use Haztakki\Auth\Http\Middleware\RequireSecondFactor;
+use Haztakki\Auth\Models\Passkey;
+use Haztakki\Auth\Services\PasskeyService;
+use Haztakki\Auth\Support\PasskeyCredential;
+use Illuminate\Http\Request;
+
+Route::middleware(['auth:token', RequireSecondFactor::class])->group(function () {
+    Route::post('/api/passkeys/options', fn (Request $request, PasskeyService $passkeyService) => $passkeyService->registrationOptions($request->user())->toArray());
+
+    Route::post('/api/passkeys', function (Request $request, PasskeyService $passkeyService) {
+        $request->validate([...PasskeyCredential::rules(), 'challenge' => ['required', 'string'], 'name' => ['required', 'string', 'max:255']]);
+
+        return $passkeyService->register($request->user(), $request->input('challenge'), $request->input('name'), $request->array('credential'));
+    });
+
+    Route::delete('/api/passkeys/{passkey}', function (Request $request, Passkey $passkey, PasskeyService $passkeyService) {
+        $passkeyService->delete($request->user(), $passkey);
+
+        return response()->noContent();
+    });
+});
+```
+
+Pass `options` to Credential Manager as the request JSON of a `CreatePublicKeyCredentialRequest`. Only the device that asked for the options can finish, for the same person. `RequireSecondFactor` asks the application to [confirm it's them](confirming-identity.md) first, as the browser's routes do. Adding or removing a passkey emails the person and is [logged](security-log.md), as from a browser. `delete()` refuses someone else's passkey with a `ValidationException`.
+
+### Confirming it's them with a passkey
+
+`IdentityConfirmationService::passkeyOptions($user)` and `confirmPasskey($user, $challenge, $credential)` work in the same two steps, and accept only the person's own passkeys. The confirmation counts as a second factor, for that application only.
+
+### Android
+
+Credential Manager reports an application's origin as `android:apk-key-hash:` and the SHA-256 of its signing certificate, not your web address. List each signing certificate's fingerprint, as `assetlinks.json` does:
+
+```dotenv
+HAZTAKKI_AUTH_PASSKEY_ANDROID_FINGERPRINTS=FA:C6:17:45:DC:09:03:78:...,14:6D:E9:83:...
+```
+
+Auth adds their origins to laravel/passkeys' `allowed_origins` as the application boots, beside your web origin, so passkeys made on the web work in the application and the other way round. The relying party ID stays your web domain, which must serve the [Digital Asset Links](https://developer.android.com/identity/sign-in/credential-manager#add-support-dal) file that names the application. A fingerprint that isn't 64 hexadecimal digits, colons allowed, is skipped with a warning in your log, so only passkeys from that application are refused.
 
 ## Values the application keeps
 
@@ -212,7 +295,7 @@ Every refusal is JSON with a `code`:
 
 Without the token's key, every token the server won't take gets the same answer, so the response never says whether a token once existed. A real token sent with a proof from another key, or with none, is recorded as `device_token_proof_failed` in its owner's [security log](security-log.md).
 
-A route that asks for confirmation uses the `RequireSecondFactor` middleware, as Laravel's `password.confirm` needs a session. The application confirms on a token-guarded route with `IdentityConfirmationService::confirmPassword()` or `confirmTwoFactorCode()`, and the confirmation counts for that token only.
+A route that asks for confirmation uses the `RequireSecondFactor` middleware, as Laravel's `password.confirm` needs a session. The application confirms on a token-guarded route with `IdentityConfirmationService::confirmPassword()`, `confirmTwoFactorCode()` or [`confirmPasskey()`](#confirming-its-them-with-a-passkey), and the confirmation counts for that token only.
 
 Bad tokens are counted per address (`tokens` in the [rate limits](rate-limiting.md)). A good token is still let in from an address that's blocked, so junk sent from a shared address, such as a mobile network's, can't lock out everyone behind it.
 

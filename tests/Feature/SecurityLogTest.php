@@ -25,7 +25,7 @@ beforeEach(function () {
     Notification::fake();
 });
 
-test('changing the password fires an event and is logged', function () {
+it('fires an event and logs it when the password changes', function () {
     Event::fake([PasswordChanged::class]);
 
     $user = User::factory()
@@ -36,7 +36,7 @@ test('changing the password fires an event and is logged', function () {
     Event::assertDispatched(PasswordChanged::class, fn (PasswordChanged $event): bool => $event->user->is($user));
 });
 
-test('every security event shares a base class to listen for', function () {
+it('gives every security event a base class to listen for', function () {
     $heard = [];
 
     Event::listen(SecurityActivity::class, function (SecurityActivity $event) use (&$heard): void {
@@ -63,7 +63,7 @@ test('every security event shares a base class to listen for', function () {
     ]);
 });
 
-test('sign-ins, failed attempts and changes are logged', function () {
+it('logs sign-ins, failed attempts, and changes', function () {
     $user = User::factory()
         ->create();
 
@@ -91,7 +91,7 @@ test('sign-ins, failed attempts and changes are logged', function () {
     $this->assertSecurityLogged($user, 'sign_in_failed');
 });
 
-test('an entry records where it came from and any details', function () {
+it('records where an entry came from and any details', function () {
     $user = User::factory()
         ->create();
 
@@ -109,7 +109,7 @@ test('an entry records where it came from and any details', function () {
         ->toBeFalse();
 });
 
-test('nothing is logged with the feature off', function () {
+it('logs nothing with the feature off', function () {
     Config::set('haztakki-auth.features.security_log', false);
 
     $user = User::factory()
@@ -120,7 +120,7 @@ test('nothing is logged with the feature off', function () {
     expect(SecurityEvent::query()->count())->toBe(0);
 });
 
-test('old entries are pruned', function () {
+it('prunes old entries', function () {
     $user = User::factory()
         ->create();
 
@@ -139,14 +139,14 @@ test('old entries are pruned', function () {
     )->toBe(['recent']);
 });
 
-test('the two-factor event carries no secrets', function () {
+it('carries no secrets in the two-factor event', function () {
     $user = User::factory()
         ->create();
 
     expect((new TwoFactorEnabled($user))->details())->toBe([]);
 });
 
-test('signing out of another guard isn\'t logged, even once the app switches to it', function () {
+it('doesn\'t log signing out of another guard, even once the application switches to it', function () {
     Config::set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
 
     $user = User::factory()
@@ -162,7 +162,7 @@ test('signing out of another guard isn\'t logged, even once the app switches to 
     $this->assertSecurityLogged($user, 'signed_out');
 });
 
-test('signing in with another guard isn\'t logged', function () {
+it('doesn\'t log signing in with another guard', function () {
     Config::set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
 
     $user = User::factory()
@@ -173,7 +173,7 @@ test('signing in with another guard isn\'t logged', function () {
     $this->assertSecurityNotLogged($user, 'signed_in');
 });
 
-test('a failed sign-in with another guard isn\'t logged', function () {
+it('doesn\'t log a failed sign-in with another guard', function () {
     Config::set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
 
     $user = User::factory()

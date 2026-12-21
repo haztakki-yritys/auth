@@ -35,7 +35,7 @@ function resetCredentials(User $user): array
     ];
 }
 
-test('a reset signs in an account without two-factor', function () {
+it('signs in an account without two-factor after a reset', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -51,7 +51,7 @@ test('a reset signs in an account without two-factor', function () {
         ->toBeTrue();
 });
 
-test('a reset asks a two-factor account for its second factor before signing in', function () {
+it('asks a two-factor account for its second factor before signing in after a reset', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -74,7 +74,7 @@ test('a reset asks a two-factor account for its second factor before signing in'
         ->toBeTrue();
 });
 
-test('the reset email is queued', function () {
+it('queues the reset email', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -85,7 +85,7 @@ test('the reset email is queued', function () {
     Notification::assertSentTo($user, QueuedResetPassword::class, fn (QueuedResetPassword $notification): bool => $notification instanceof ShouldQueue);
 });
 
-test('resetting with an unknown address answers like a wrong token', function () {
+it('answers a reset with an unknown address like a wrong token', function () {
     try {
         App::make(PasswordService::class)->reset([
             'email' => 'nobody@example.com',
@@ -102,7 +102,7 @@ test('resetting with an unknown address answers like a wrong token', function ()
     $this->fail('No exception was thrown.');
 });
 
-test('a reset with a remember choice that isn\'t configured changes nothing', function () {
+it('changes nothing on a reset with a remember choice that isn\'t configured', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -113,7 +113,7 @@ test('a reset with a remember choice that isn\'t configured changes nothing', fu
     expect(Hash::check('password', (string) $user->fresh()?->password))->toBeTrue();
 });
 
-test('the reset email can be the app\'s own class', function () {
+it('lets the reset email be the application\'s own class', function () {
     Notification::fake();
     $class = (new class('') extends QueuedResetPassword {})::class;
     Config::set('haztakki-auth.notifications.reset_password', $class);
@@ -126,7 +126,7 @@ test('the reset email can be the app\'s own class', function () {
     Notification::assertSentTo($user, $class);
 });
 
-test('resetting the password of an address nobody had verified removes what was added to the account, and verifies it', function () {
+it('removes what was added to the account and verifies the address when resetting the password of an address nobody had verified', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -160,7 +160,7 @@ test('resetting the password of an address nobody had verified removes what was 
         ->toBeFalse();
 });
 
-test('resetting the password of a verified address keeps the phone and two-factor', function () {
+it('keeps the phone and two-factor when resetting the password of a verified address', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -175,7 +175,7 @@ test('resetting the password of a verified address keeps the phone and two-facto
         ->two_factor_secret->not->toBeNull();
 });
 
-test('the reset link is built from the app URL, whatever host the request came in on', function () {
+it('builds the reset link from the application URL, whatever host the request came in on', function () {
     Config::set('app.url', 'https://app.example.com');
     $user = User::factory()->create();
 
@@ -189,7 +189,7 @@ test('the reset link is built from the app URL, whatever host the request came i
         ->toStartWith('https://app.example.com/');
 });
 
-test('the reset link uses the app URL even after the request has already built other links', function () {
+it('uses the application URL for the reset link even after the request has already built other links', function () {
     Config::set('app.url', 'https://app.example.com');
     $user = User::factory()->create();
 
@@ -204,7 +204,7 @@ test('the reset link uses the app URL even after the request has already built o
         ->toStartWith('http://evil.test/');
 });
 
-test('an app URL without a scheme is treated as https, never as the request host', function () {
+it('treats an application URL without a scheme as https, never as the request host', function () {
     Config::set('app.url', 'app.example.com');
     $user = User::factory()->create();
 

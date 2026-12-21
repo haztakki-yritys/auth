@@ -266,9 +266,9 @@ class SignInService
 
         $this->impersonationService->stop();
 
-        Auth::logout();
-        Session::invalidate();
-        Session::regenerateToken();
+        CurrentGuard::signOut();
+
+        CurrentGuard::endSession();
     }
 
     public function signOutThisDevice(): void
@@ -394,7 +394,7 @@ class SignInService
         // Forgotten quietly, as firing a sign-out would log one for a sign-in that was never saved.
         CurrentGuard::session()?->forgetUser();
 
-        Session::invalidate();
+        CurrentGuard::clearSession();
     }
 
     protected function logIn(User $user, bool|string|null $remember): void
@@ -403,7 +403,7 @@ class SignInService
 
         $this->rememberService->choose($remember);
 
-        Auth::login($user, $remember !== null);
+        CurrentGuard::signIn($user, $remember !== null);
         Session::regenerate();
     }
 
@@ -458,7 +458,7 @@ class SignInService
 
     protected function accountLockedMessage(): string
     {
-        return 'Too many attempts. Please try again in :seconds seconds, or reset your password.';
+        return 'Too many attempts. Please try again in :count second, or reset your password.|Too many attempts. Please try again in :count seconds, or reset your password.';
     }
 
     protected function throttleKey(Request $request, string $email): string
@@ -484,7 +484,7 @@ class SignInService
 
     protected function hasPassword(User $user, string $password): bool
     {
-        return Auth::getProvider()->validateCredentials($user, [
+        return CurrentGuard::provider()->validateCredentials($user, [
             'password' => $password,
         ]);
     }

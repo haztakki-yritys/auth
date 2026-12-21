@@ -42,7 +42,7 @@ beforeEach(function () {
     App::make(SignInService::class)->attemptPassword($this->user->email, 'password', false, Request::instance());
 });
 
-test('two-factor can be turned off from an emailed link after the wait', function () {
+it('turns two-factor off from an emailed link after the wait', function () {
     $twoFactorResetService = App::make(TwoFactorResetService::class);
 
     $availableAt = $twoFactorResetService->request();
@@ -82,7 +82,7 @@ test('two-factor can be turned off from an emailed link after the wait', functio
     $this->assertSecurityLogged($this->user, 'two_factor_reset_completed');
 });
 
-test('the password alone can\'t finish a reset', function () {
+it('never finishes a reset with the password alone', function () {
     $twoFactorResetService = App::make(TwoFactorResetService::class);
     $twoFactorResetService->request();
 
@@ -94,7 +94,7 @@ test('the password alone can\'t finish a reset', function () {
     expect($this->user->fresh()?->hasTwoFactorEnabled())->toBeTrue();
 });
 
-test('the completion link isn\'t sent before the wait is over', function () {
+it('never sends the completion link before the wait is over', function () {
     App::make(TwoFactorResetService::class)->request();
 
     Date::setTestNow(Date::now()->addHours(71));
@@ -105,12 +105,12 @@ test('the completion link isn\'t sent before the wait is over', function () {
     Notification::assertNotSentTo($this->user, TwoFactorResetReady::class);
 });
 
-test('the completion link needs a pending request', function () {
+it('needs a pending request to send the completion link', function () {
     App::make(TwoFactorResetService::class)->sendCompletionLink();
 })
     ->throws(ValidationException::class, 'Ask to turn off two-factor authentication first.');
 
-test('a completion link made before the wait is over does nothing', function () {
+it('ignores a completion link made before the wait is over', function () {
     App::make(TwoFactorResetService::class)->request();
     $url = App::make(TwoFactorResetService::class)->completeUrl($this->user->fresh());
 
@@ -119,7 +119,7 @@ test('a completion link made before the wait is over does nothing', function () 
     expect($this->user->fresh()?->hasTwoFactorEnabled())->toBeTrue();
 });
 
-test('a completion link stops working once the request is cancelled', function () {
+it('stops a completion link working once the request is cancelled', function () {
     App::make(TwoFactorResetService::class)->request();
 
     Date::setTestNow(Date::now()->addHours(73));
@@ -132,7 +132,7 @@ test('a completion link stops working once the request is cancelled', function (
     expect($this->user->fresh()?->hasTwoFactorEnabled())->toBeTrue();
 });
 
-test('a completion link from an older request does nothing', function () {
+it('ignores a completion link from an older request', function () {
     App::make(TwoFactorResetService::class)->request();
     Date::setTestNow(Date::now()->addHours(73));
     $oldUrl = App::make(TwoFactorResetService::class)->completeUrl($this->user->fresh());
@@ -147,7 +147,7 @@ test('a completion link from an older request does nothing', function () {
     expect($this->user->fresh()?->hasTwoFactorEnabled())->toBeTrue();
 });
 
-test('a tampered completion link is refused', function () {
+it('refuses a tampered completion link', function () {
     App::make(TwoFactorResetService::class)->request();
     Date::setTestNow(Date::now()->addHours(73));
     $url = App::make(TwoFactorResetService::class)->completeUrl($this->user->fresh());
@@ -157,7 +157,7 @@ test('a tampered completion link is refused', function () {
     expect($this->user->fresh()?->hasTwoFactorEnabled())->toBeTrue();
 });
 
-test('sending the completion link is limited', function () {
+it('limits sending the completion link', function () {
     Config::set('haztakki-auth.throttle.limiters.two_factor_reset.max_attempts', 1);
 
     App::make(TwoFactorResetService::class)->request();
@@ -169,7 +169,7 @@ test('sending the completion link is limited', function () {
     expect(fn () => App::make(TwoFactorResetService::class)->sendCompletionLink())->toThrow(ValidationException::class, 'Too many attempts');
 });
 
-test('using a two-factor code cancels it', function () {
+it('cancels a request when a two-factor code is used', function () {
     App::make(TwoFactorResetService::class)->request();
 
     App::make(SignInService::class)->completeTwoFactorChallenge((new Google2FA)->getCurrentOtp('TESTSECRET234567'), Request::instance());
@@ -177,7 +177,7 @@ test('using a two-factor code cancels it', function () {
     expect($this->user->fresh()?->two_factor_reset_requested_at)->toBeNull();
 });
 
-test('the link in the email cancels it', function () {
+it('cancels a request from the link in the email', function () {
     App::make(TwoFactorResetService::class)->request();
 
     $url = App::make(TwoFactorResetService::class)->cancelUrl($this->user->fresh());
@@ -187,14 +187,14 @@ test('the link in the email cancels it', function () {
     expect($this->user->fresh()?->two_factor_reset_requested_at)->toBeNull();
 });
 
-test('it needs a sign-in waiting for its code', function () {
+it('needs a sign-in waiting for its code to take a request', function () {
     App::make(SignInService::class)->clearChallenge();
 
     App::make(TwoFactorResetService::class)->request();
 })
     ->throws(ValidationException::class, 'sign');
 
-test('a reset needs the password as the first factor', function () {
+it('needs the password as the first factor for a reset', function () {
     App::make(SignInService::class)->clearChallenge();
     App::make(SignInService::class)->beginSignIn($this->user, false, Request::instance(), firstFactor: FirstFactor::EmailCode);
 
@@ -202,7 +202,7 @@ test('a reset needs the password as the first factor', function () {
 })
     ->throws(ValidationException::class, 'Sign in with your password to turn off two-factor authentication.');
 
-test('an unfinished request lapses after its window', function () {
+it('lets an unfinished request lapse after its window', function () {
     App::make(TwoFactorResetService::class)->request();
 
     Date::setTestNow(Date::now()->addHours(73));
@@ -218,7 +218,7 @@ test('an unfinished request lapses after its window', function () {
     expect($this->user->fresh()?->hasTwoFactorEnabled())->toBeTrue();
 });
 
-test('turning two-factor off cancels a pending request', function () {
+it('cancels a pending request when two-factor is turned off', function () {
     App::make(TwoFactorResetService::class)->request();
 
     $this->confirmIdentity($this->user->fresh());
@@ -227,7 +227,7 @@ test('turning two-factor off cancels a pending request', function () {
     expect($this->user->fresh()?->two_factor_reset_requested_at)->toBeNull();
 });
 
-test('changing the password cancels a pending request', function () {
+it('cancels a pending request when the password changes', function () {
     App::make(TwoFactorResetService::class)->request();
 
     App::make(PasswordService::class)->change($this->user->fresh(), 'a-new-password-123');
@@ -235,7 +235,7 @@ test('changing the password cancels a pending request', function () {
     expect($this->user->fresh()?->two_factor_reset_requested_at)->toBeNull();
 });
 
-test('a cancel link from an older request cancels nothing', function () {
+it('cancels nothing with a cancel link from an older request', function () {
     App::make(TwoFactorResetService::class)->request();
     $oldUrl = App::make(TwoFactorResetService::class)->cancelUrl($this->user->fresh());
 
@@ -249,7 +249,7 @@ test('a cancel link from an older request cancels nothing', function () {
     expect($this->user->fresh()?->two_factor_reset_requested_at)->not->toBeNull();
 });
 
-test('a password reset after the link was sent stops the link working', function () {
+it('stops the link working when the password is reset after the link was sent', function () {
     App::make(TwoFactorResetService::class)->request();
     Date::setTestNow(Date::now()->addHours(73));
     $url = App::make(TwoFactorResetService::class)->completeUrl($this->user->fresh());
@@ -266,7 +266,7 @@ test('a password reset after the link was sent stops the link working', function
     expect($this->user->fresh()?->hasTwoFactorEnabled())->toBeTrue();
 });
 
-test('the link is refused while a password reset by email blocks two-factor reset', function () {
+it('refuses the link while a password reset by email blocks two-factor reset', function () {
     App::make(TwoFactorResetService::class)->request();
     Date::setTestNow(Date::now()->addHours(73));
     $url = App::make(TwoFactorResetService::class)->completeUrl($this->user->fresh());
@@ -280,7 +280,7 @@ test('the link is refused while a password reset by email blocks two-factor rese
     expect($this->user->fresh()?->hasTwoFactorEnabled())->toBeTrue();
 });
 
-test('a code checked through verify cancels a pending reset', function () {
+it('cancels a pending reset when a code is checked through verify', function () {
     App::make(TwoFactorResetService::class)->request();
 
     App::make(TwoFactorService::class)->verify($this->user->fresh(), (new Google2FA)->getCurrentOtp('TESTSECRET234567'));
@@ -288,11 +288,11 @@ test('a code checked through verify cancels a pending reset', function () {
     expect($this->user->fresh()?->two_factor_reset_requested_at)->toBeNull();
 });
 
-test('cancelling says whether there was a request to cancel', function () {
+it('says whether there was a request to cancel when cancelling', function () {
     expect(App::make(TwoFactorResetService::class)->cancel($this->user->fresh()))->toBeFalse();
 });
 
-test('a cancel link with nothing left to cancel says so', function () {
+it('says so when a cancel link has nothing left to cancel', function () {
     App::make(TwoFactorResetService::class)->request();
     $url = App::make(TwoFactorResetService::class)->cancelUrl($this->user->fresh());
 
@@ -300,7 +300,7 @@ test('a cancel link with nothing left to cancel says so', function () {
     $this->post($url)->assertRedirect('/forgot-password?two_factor_reset_cancel_failed=1');
 });
 
-test('a password reset by email blocks a two-factor reset until a second factor is used', function () {
+it('blocks a two-factor reset after a password reset by email until a second factor is used', function () {
     App::make(PasswordService::class)->reset([
         'email' => $this->user->email,
         'password' => 'a-new-password-123',
@@ -323,11 +323,11 @@ test('a password reset by email blocks a two-factor reset until a second factor 
     expect(App::make(TwoFactorResetService::class)->request())->toBeInstanceOf(CarbonInterface::class);
 });
 
-test('two-factor reset is off by default', function () {
+it('keeps two-factor reset off by default', function () {
     expect(require dirname(__DIR__, 2).'/config/haztakki-auth.php')->features->two_factor_reset->toBeFalse();
 });
 
-test('canRequest says whether a reset can be asked for', function () {
+it('says through canRequest whether a reset can be asked for', function () {
     expect(App::make(TwoFactorResetService::class)->canRequest())->toBeTrue();
 
     $this->user->forceFill(['password_reset_at' => Date::now()])->save();
@@ -335,7 +335,7 @@ test('canRequest says whether a reset can be asked for', function () {
     expect(App::make(TwoFactorResetService::class)->canRequest())->toBeFalse();
 });
 
-test('a right two-factor code cancels a pending reset and says so, but not one that has lapsed', function () {
+it('cancels a pending reset on a right two-factor code and says so, but not one that has lapsed', function () {
     Event::fake([TwoFactorResetCancelled::class]);
 
     App::make(TwoFactorResetService::class)->request();

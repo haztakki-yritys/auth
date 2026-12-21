@@ -74,7 +74,7 @@ function currentOtp(): string
     return (new Google2FA)->getCurrentOtp('TESTSECRET234567');
 }
 
-test('a password sign-in gives an app a token, a device key and no session', function () {
+it('gives an application a token, a device key, and no session on a password sign-in', function () {
     $user = User::factory()->create();
 
     $signIn = appSignIn()->attemptPassword($user->email, 'password', null, signInRequest());
@@ -101,14 +101,14 @@ test('a password sign-in gives an app a token, a device key and no session', fun
         ->toBe('signed_in');
 });
 
-test('a wrong password is refused like in the browser', function () {
+it('refuses a wrong password as in the browser', function () {
     $user = User::factory()->create();
 
     appSignIn()->attemptPassword($user->email, 'wrong', null, signInRequest());
 })
     ->throws(ValidationException::class);
 
-test('a sign-in by emailed code or SMS code gives a token', function () {
+it('gives a token for a sign-in by emailed code or SMS code', function () {
     $user = User::factory()
         ->withPhone()
         ->create();
@@ -132,7 +132,7 @@ test('a sign-in by emailed code or SMS code gives a token', function () {
         ->toBe(2);
 });
 
-test('two-factor accounts get a challenge, and the code finishes it with a token', function () {
+it('challenges two-factor accounts and gives a token once the code finishes the challenge', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -162,7 +162,7 @@ test('two-factor accounts get a challenge, and the code finishes it with a token
         ->not->toBeNull();
 });
 
-test('a challenge is used only once', function () {
+it('accepts a challenge only once', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -175,7 +175,7 @@ test('a challenge is used only once', function () {
         ->toThrow(ValidationException::class, 'This sign-in has expired');
 });
 
-test('a challenge is ended after too many wrong codes', function () {
+it('ends a challenge after too many wrong codes', function () {
     Config::set('haztakki-auth.throttle.enabled', false);
 
     $user = User::factory()
@@ -192,7 +192,7 @@ test('a challenge is ended after too many wrong codes', function () {
         ->toThrow(ValidationException::class, 'This sign-in has expired');
 });
 
-test('a challenge expires', function () {
+it('lets a challenge expire', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -205,7 +205,7 @@ test('a challenge expires', function () {
 })
     ->throws(ValidationException::class, 'This sign-in has expired');
 
-test('a password change part-way through cancels the sign-in', function () {
+it('cancels the sign-in when the password changes part-way through', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -218,7 +218,7 @@ test('a password change part-way through cancels the sign-in', function () {
 })
     ->throws(ValidationException::class, 'This sign-in has expired');
 
-test('a made-up or browser-shaped challenge is refused', function (string $challenge) {
+it('refuses a made-up or browser-shaped challenge', function (string $challenge) {
     appSignIn()->completeTwoFactorChallenge($challenge, currentOtp(), signInRequest());
 })
     ->throws(ValidationException::class, 'This sign-in has expired')
@@ -228,7 +228,7 @@ test('a made-up or browser-shaped challenge is refused', function (string $chall
         'a token' => 'hzt_'.str_repeat('a', 49),
     ]);
 
-test('a challenge started with one key can\'t be finished with another', function () {
+it('refuses to finish a challenge with a key other than the one it was started with', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -239,7 +239,7 @@ test('a challenge started with one key can\'t be finished with another', functio
 })
     ->throws(DpopException::class);
 
-test('a device challenge waits for the emailed code, and the device key skips it next time', function () {
+it('waits for the emailed code at a device challenge, and skips it with the device key next time', function () {
     Config::set('haztakki-auth.features.new_device_verification', true);
     Event::fake([SignedInFromNewDevice::class]);
 
@@ -267,7 +267,7 @@ test('a device challenge waits for the emailed code, and the device key skips it
     Event::assertDispatchedTimes(SignedInFromNewDevice::class, 1);
 });
 
-test('a made-up device key, or another user\'s, gets the new device check', function () {
+it('gives a made-up device key, or another user\'s, the new device check', function () {
     Config::set('haztakki-auth.features.new_device_verification', true);
 
     $other = User::factory()->create();
@@ -281,7 +281,7 @@ test('a made-up device key, or another user\'s, gets the new device check', func
     }
 });
 
-test('a new app sign-in sends the sign-in alert', function () {
+it('sends the sign-in alert for a new application sign-in', function () {
     $user = User::factory()->create();
 
     $first = appSignIn()->attemptPassword($user->email, 'password', null, signInRequest());
@@ -291,7 +291,7 @@ test('a new app sign-in sends the sign-in alert', function () {
     Notification::assertSentToTimes($user, UnrecognisedSignIn::class, 1);
 });
 
-test('a trust key skips two-factor until it ends', function () {
+it('skips two-factor with a trust key until it ends', function () {
     Config::set('haztakki-auth.features.trusted_devices', true);
 
     $user = User::factory()
@@ -319,7 +319,7 @@ test('a trust key skips two-factor until it ends', function () {
     expect(appSignIn($trusted)->attemptPassword($user->email, 'password', null, signInRequest())->result)->toBe(SignInResult::TwoFactorRequired);
 });
 
-test('forgetting other devices ends every trust key', function () {
+it('ends every trust key when other devices are forgotten', function () {
     Config::set('haztakki-auth.features.trusted_devices', true);
 
     $user = User::factory()
@@ -333,7 +333,7 @@ test('forgetting other devices ends every trust key', function () {
     expect(appSignIn(appClient(trustKey: $trustKey))->attemptPassword($user->email, 'password', null, signInRequest())->result)->toBe(SignInResult::TwoFactorRequired);
 });
 
-test('a made-up trust key, another user\'s, or one opened with the APP_KEY is refused', function () {
+it('refuses a made-up trust key, another user\'s, or one opened with the APP_KEY', function () {
     Config::set('haztakki-auth.features.trusted_devices', true);
 
     $user = User::factory()
@@ -355,7 +355,7 @@ test('a made-up trust key, another user\'s, or one opened with the APP_KEY is re
     }
 });
 
-test('the remember choice sets when the token ends', function () {
+it('sets when the token ends from the remember choice', function () {
     $this->freezeSecond();
 
     $user = User::factory()->create();
@@ -374,7 +374,9 @@ test('the remember choice sets when the token ends', function () {
         ->toBeNull();
 });
 
-test('the remember choice survives the two-factor challenge', function () {
+it('keeps the remember choice through the two-factor challenge', function () {
+    Date::setTestNow(Date::now()->startOfSecond());
+
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -386,7 +388,7 @@ test('the remember choice survives the two-factor challenge', function () {
     expect($finished->token?->device->expires_at?->timestamp)->toBe(Date::now()->addWeek()->timestamp);
 });
 
-test('an app without a DPoP key is refused before its password is checked', function () {
+it('refuses an application without a DPoP key before checking its password', function () {
     $user = User::factory()->create();
 
     expect(fn () => appSignIn(new Client('App'))->attemptPassword($user->email, 'password', null, signInRequest()))->toThrow(DpopException::class);
@@ -400,7 +402,7 @@ test('an app without a DPoP key is refused before its password is checked', func
     )->toBe('Bearer');
 });
 
-test('an app can\'t sign in while impersonating, or with tokens switched off', function () {
+it('refuses to sign an application in while impersonating, or with tokens switched off', function () {
     Config::set('haztakki-auth.features.impersonation', true);
 
     $admin = User::factory()->create();
@@ -414,7 +416,7 @@ test('an app can\'t sign in while impersonating, or with tokens switched off', f
     expect(fn () => appSignIn())->toThrow(FeatureDisabledException::class);
 });
 
-test('registering from an app signs it in without an alert', function () {
+it('signs an application in without an alert when it registers', function () {
     $signIn = App::make(RegistrationService::class)->registerForClient([
         'name' => 'Ada',
         'email' => 'ada@example.com',
@@ -429,7 +431,7 @@ test('registering from an app signs it in without an alert', function () {
     Notification::assertNotSentTo(User::query()->sole(), UnrecognisedSignIn::class);
 });
 
-test('registering from an app without a key creates no account', function () {
+it('creates no account when registering from an application without a key', function () {
     expect(fn () => App::make(RegistrationService::class)->registerForClient([
         'name' => 'Ada',
         'email' => 'ada@example.com',
@@ -439,7 +441,7 @@ test('registering from an app without a key creates no account', function () {
     expect(User::query()->count())->toBe(0);
 });
 
-test('a password reset from an app signs it in and signs out every other device', function () {
+it('signs an application in after a password reset from it, and signs out every other device', function () {
     $user = User::factory()->create();
     $other = appSignIn()->signInWithoutChallenge($user, null, signInRequest());
 
@@ -468,7 +470,7 @@ test('a password reset from an app signs it in and signs out every other device'
         ->toBeNull();
 });
 
-test('a password reset from an app with two-factor still asks for the code', function () {
+it('still asks for the code after a password reset from an application with two-factor', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -486,7 +488,7 @@ test('a password reset from an app with two-factor still asks for the code', fun
         ->toBe(0);
 });
 
-test('accepting an invitation in an app signs it in', function () {
+it('signs an application in when it accepts an invitation', function () {
     Route::get('/invitation/{user}', fn (): string => 'accept')->name('invitation.accept');
 
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
@@ -499,7 +501,7 @@ test('accepting an invitation in an app signs it in', function () {
         ->toBeFalse();
 });
 
-test('an app proves its key at every sign-in step over HTTP', function () {
+it('makes an application prove its key at every sign-in step over HTTP', function () {
     Route::post('/api/sign-in', function (Request $request) {
         $signIn = App::make(SignInService::class)
             ->forClient(Client::fromRequest($request))
@@ -559,7 +561,7 @@ test('an app proves its key at every sign-in step over HTTP', function () {
         ->toStartWith('hzt_');
 });
 
-test('the sign-in result never shows its secrets when dumped', function () {
+it('never shows the sign-in result\'s secrets when dumped', function () {
     $user = User::factory()->create();
     $signIn = appSignIn()->attemptPassword($user->email, 'password', null, signInRequest());
 
@@ -570,7 +572,7 @@ test('the sign-in result never shows its secrets when dumped', function () {
         ->toBeInstanceOf(ClientSignIn::class);
 });
 
-test('an app sign-in ends a waiting invitation and is logged, as a browser sign-in is', function () {
+it('ends a waiting invitation on an application sign-in and logs it, as for a browser sign-in', function () {
     Config::set('haztakki-auth.features.security_log', true);
 
     $user = User::factory()->create(['invited_at' => Date::now()]);
@@ -583,7 +585,7 @@ test('an app sign-in ends a waiting invitation and is logged, as a browser sign-
     $this->assertSecurityLogged($user, 'signed_in');
 });
 
-test('the server chooses what an app\'s token may do', function () {
+it('lets the server choose what an application\'s token may do', function () {
     $user = User::factory()->create();
 
     $signIn = App::make(SignInService::class)
@@ -593,7 +595,7 @@ test('the server chooses what an app\'s token may do', function () {
     expect($signIn->token?->device->abilities)->toBe(['drive:read']);
 });
 
-test('with DPoP off, a proof sent at sign-in binds nothing', function () {
+it('binds nothing from a proof sent at sign-in with DPoP off', function () {
     Config::set('haztakki-auth.tokens.dpop', 'off');
 
     $request = signInRequest();

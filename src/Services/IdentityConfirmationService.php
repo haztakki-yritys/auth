@@ -6,8 +6,9 @@ namespace Haztakki\Auth\Services;
 
 use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\CurrentGuard;
 use Haztakki\Auth\Support\Errors;
-use Illuminate\Support\Facades\Auth;
+use Haztakki\Auth\Support\PasskeyOptions;
 use SensitiveParameter;
 
 class IdentityConfirmationService
@@ -16,13 +17,14 @@ class IdentityConfirmationService
         protected ThrottleService $throttleService,
         protected TwoFactorService $twoFactorService,
         protected ConfirmationSession $confirmationSession,
+        protected PasskeyService $passkeyService,
     ) {}
 
     public function confirmPassword(User $user, #[SensitiveParameter] string $password): void
     {
         $this->throttleService->hitAll($this->confirmationSession->limiters($user), 'password');
 
-        if (! Auth::getProvider()->validateCredentials($user, ['password' => $password])) {
+        if (! CurrentGuard::provider()->validateCredentials($user, ['password' => $password])) {
             throw Errors::on('password', 'The password is incorrect.');
         }
 
@@ -38,6 +40,29 @@ class IdentityConfirmationService
         }
 
         $this->confirmationSession->markConfirmed($user, ConfirmationMethod::TwoFactor);
+    }
+
+    /**
+     * The first step of confirming with a passkey, for an application. Browsers use laravel/passkeys' confirm route.
+     */
+    public function passkeyOptions(User $user): PasskeyOptions
+    {
+        return $this->passkeyService->confirmationOptions($user);
+    }
+
+    /**
+     * The second step, with the challenge from passkeyOptions(). A passkey counts as a second factor.
+     *
+     * @param  array<array-key, mixed>  $credential
+     */
+    public function confirmPasskey(User $user, #[SensitiveParameter] string $challenge, array $credential): void
+    {
+        $this->throttleService->hitAll($this->confirmationSession->limiters($user), 'credential');
+
+        $this->passkeyService->confirm($user, $challenge, $credential);
+
+        $this->twoFactorService->secondFactorProven($user);
+        $this->confirmationSession->markConfirmed($user, ConfirmationMethod::Passkey);
     }
 
     public function isConfirmed(User $user): bool

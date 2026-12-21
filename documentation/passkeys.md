@@ -16,6 +16,8 @@ Auth uses [laravel/passkeys](https://github.com/laravel/passkeys) for passkeys. 
 
 Auth's migrations create the passkeys table, so [don't publish laravel/passkeys' own](installation.md#publishing-the-configuration-and-migrations).
 
+Phone and desktop applications sign in with passkeys, add and remove them, and confirm with them, through `ClientSignInService`, `PasskeyService`, and `IdentityConfirmationService`. To accept passkeys from an Android application, list its signing certificates in `passkeys.android_certificate_fingerprints`. See [Passkeys](api-clients.md#passkeys) in Applications and API tokens.
+
 ## Customising responses
 
 To change what happens after a passkey sign-in, extend `Haztakki\Auth\Http\Responses\PasskeyLoginResponse` and set it as `passkeys.login_response`. Extend it rather than replacing it, because the package's response records the device, sends sign-in alerts, logs the sign-in, and cancels a pending [two-factor reset](two-factor-authentication.md#two-factor-reset).

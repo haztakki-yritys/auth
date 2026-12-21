@@ -61,7 +61,7 @@ function isTrustedApp(User $user, ?string $trustKey, DpopKey $key): bool
     return App::make(TrustedDeviceService::class)->isTrustedClient($user->fresh(), $trustKey, $key->thumbprint());
 }
 
-test('an application that changes its own password keeps its trust, until the same date', function () {
+it('keeps an application\'s trust when it changes its own password, until the same date', function () {
     $renewed = postKeepingTrust('/api/password', $this->token, $this->key, $this->trustKey)
         ->assertOk()
         ->json('trust_key');
@@ -83,7 +83,7 @@ test('an application that changes its own password keeps its trust, until the sa
     expect(isTrustedApp($this->user, $renewed, $this->key))->toBeFalse();
 });
 
-test('an application that signs the other devices out keeps its trust, and theirs ends', function () {
+it('keeps an application\'s trust when it signs the other devices out, and ends theirs', function () {
     $otherKey = new DpopKey;
     $othersTrust = App::make(TrustedDeviceService::class)->trustClient($this->user, $otherKey->thumbprint());
     $before = $this->user->fresh()->trusted_devices_token;
@@ -102,13 +102,13 @@ test('an application that signs the other devices out keeps its trust, and their
         ->not->toBe($before);
 });
 
-test('the new trust key works only with the same DPoP key', function () {
+it('makes the new trust key work only with the same DPoP key', function () {
     $renewed = postKeepingTrust('/api/password', $this->token, $this->key, $this->trustKey)->json('trust_key');
 
     expect(isTrustedApp($this->user, $renewed, new DpopKey))->toBeFalse();
 });
 
-test('nothing is renewed when the application sends no trust key', function () {
+it('renews nothing when the application sends no trust key', function () {
     postKeepingTrust('/api/password', $this->token, $this->key, null)
         ->assertOk()
         ->assertJson(['trust_key' => null]);
@@ -116,7 +116,7 @@ test('nothing is renewed when the application sends no trust key', function () {
     expect(isTrustedApp($this->user, $this->trustKey, $this->key))->toBeFalse();
 });
 
-test('a trust key bound to another DPoP key is not renewed', function () {
+it('does not renew a trust key bound to another DPoP key', function () {
     $stolen = App::make(TrustedDeviceService::class)->trustClient($this->user, (new DpopKey)->thumbprint());
 
     postKeepingTrust('/api/password', $this->token, $this->key, $stolen)
@@ -124,7 +124,7 @@ test('a trust key bound to another DPoP key is not renewed', function () {
         ->assertJson(['trust_key' => null]);
 });
 
-test('another user\'s or an ended trust key is not renewed', function () {
+it('does not renew another user\'s or an ended trust key', function () {
     $other = User::factory()->create();
     $othersKey = App::make(TrustedDeviceService::class)->trustClient($other, $this->key->thumbprint());
 
@@ -132,7 +132,7 @@ test('another user\'s or an ended trust key is not renewed', function () {
     postKeepingTrust('/api/sign-out-others', $this->token, $this->key, 'made-up')->assertJson(['trust_key' => null]);
 });
 
-test('nothing is renewed while impersonating', function () {
+it('renews nothing while impersonating', function () {
     $this->mock(ImpersonationService::class)
         ->shouldReceive('isImpersonating')
         ->andReturnTrue();
@@ -142,7 +142,7 @@ test('nothing is renewed while impersonating', function () {
         ->assertJson(['trust_key' => null]);
 });
 
-test('a browser request is never given a renewed trust key', function () {
+it('never gives a browser request a renewed trust key', function () {
     $this->actingAs($this->user);
 
     $request = Request::create('https://example.test/account', 'POST', ['trust_key' => $this->trustKey]);
@@ -153,7 +153,7 @@ test('a browser request is never given a renewed trust key', function () {
     expect(App::make(TrustedDeviceService::class)->renewedTrustKey($request))->toBeNull();
 });
 
-test('trust is kept when one request forgets the other devices twice', function () {
+it('keeps trust when one request forgets the other devices twice', function () {
     Route::middleware('auth:token')->post('/api/password-and-others', function (Request $request) {
         App::make(PasswordService::class)->change($request->user(), 'a-new-long-password');
         App::make(AccountSecurityService::class)->signOutOtherDevices($request->user(), CurrentDevice::for($request->user()), SignOutReason::SignedOut);
@@ -168,7 +168,7 @@ test('trust is kept when one request forgets the other devices twice', function 
     expect(isTrustedApp($this->user->fresh(), $renewed, $this->key))->toBeTrue();
 });
 
-test('an application that signs itself out along with everything else keeps no trust', function () {
+it('keeps no trust for an application that signs itself out along with everything else', function () {
     Route::middleware('auth:token')->post('/api/sign-out-everywhere', function (Request $request) {
         App::make(AccountSecurityService::class)->signOutEverywhere($request->user());
 
@@ -185,7 +185,7 @@ test('an application that signs itself out along with everything else keeps no t
         ->toBeFalse();
 });
 
-test('securing the account hands back no trust key, and leaves nothing trusted', function () {
+it('hands back no trust key when securing the account, and leaves nothing trusted', function () {
     Route::middleware('auth:token')->post('/api/secure', function (Request $request) {
         App::make(AccountSecurityService::class)->secureAccount($request->user());
 

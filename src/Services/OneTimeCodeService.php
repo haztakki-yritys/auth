@@ -13,6 +13,7 @@ use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Sms\SendSms;
 use Haztakki\Auth\Support\EmailKey;
 use Haztakki\Auth\Support\PhoneNumber;
+use Haztakki\Auth\Support\RecipientLocale;
 use Haztakki\Auth\Support\RequestDetails;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\App;
@@ -167,7 +168,7 @@ class OneTimeCodeService
 
         SendSms::dispatch($phone, $purpose->message([
             'code' => $code,
-        ]));
+        ], RecipientLocale::for($user)));
     }
 
     protected function ensureNoRecentSms(string $phone, OneTimeCodePurpose $purpose): void
@@ -199,9 +200,7 @@ class OneTimeCodeService
 
     protected function waitMessage(): string
     {
-        return Lang::get('Please wait :seconds seconds before asking for another code.', [
-            'seconds' => $this->resendWaitInSeconds(),
-        ]);
+        return Lang::choice('Please wait :count second before asking for another code.|Please wait :count seconds before asking for another code.', $this->resendWaitInSeconds());
     }
 
     protected function resendWaitInSeconds(): int

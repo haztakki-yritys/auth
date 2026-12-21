@@ -57,7 +57,7 @@ class ConfirmIdentityController
 
 A wrong password or code throws a `ValidationException`, and attempts are [rate limited](rate-limiting.md).
 
-For passkeys, use laravel/passkeys' `/passkeys/confirm` route with its JavaScript. Auth records those confirmations too.
+For passkeys, use laravel/passkeys' `/passkeys/confirm` route with its JavaScript. Auth records those confirmations too. An application confirms with a passkey through `passkeyOptions()` and `confirmPasskey()`, as [Applications and API tokens](api-clients.md#confirming-its-them-with-a-passkey) shows.
 
 `isConfirmed($user)` tells you whether the person has confirmed recently, for pages that want to show a prompt rather than redirect. A confirmation only counts for the person who made it, and signing in forgets it.
 

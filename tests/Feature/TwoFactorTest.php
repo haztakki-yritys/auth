@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Session;
 use Illuminate\Validation\ValidationException;
 use PragmaRX\Google2FA\Google2FA;
 
-test('an authenticator code works only once', function () {
+it('accepts an authenticator code only once', function () {
     $user = User::factory()
         ->withTwoFactor('TESTSECRET234567')
         ->create();
@@ -31,7 +31,7 @@ test('an authenticator code works only once', function () {
         ->toBeFalse();
 });
 
-test('a recovery code works only once', function () {
+it('accepts a recovery code only once', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -50,7 +50,7 @@ test('a recovery code works only once', function () {
         ]);
 });
 
-test('a recovery code already used elsewhere is refused on a stale copy of the user', function () {
+it('refuses a recovery code already used elsewhere on a stale copy of the user', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -63,7 +63,7 @@ test('a recovery code already used elsewhere is refused on a stale copy of the u
     expect($twoFactorService->verifyRecoveryCode($staleCopy, 'recovery-code-1'))->toBeFalse();
 });
 
-test('starting again with force is refused once two-factor is on', function () {
+it('refuses to start again with force once two-factor is on', function () {
     $user = User::factory()
         ->withTwoFactor('TESTSECRET234567')
         ->create();
@@ -72,7 +72,7 @@ test('starting again with force is refused once two-factor is on', function () {
 })
     ->throws(LogicException::class, 'already on');
 
-test('a code from a secret that was never confirmed is not accepted', function () {
+it('never accepts a code from a secret that was never confirmed', function () {
     $user = User::factory()->create();
     $twoFactorService = App::make(TwoFactorService::class);
 
@@ -85,7 +85,7 @@ test('a code from a secret that was never confirmed is not accepted', function (
         ->toBe([]);
 });
 
-test('a wrong code at the two-factor challenge is logged', function () {
+it('logs a wrong code at the two-factor challenge', function () {
     $user = User::factory()
         ->withTwoFactor('TESTSECRET234567')
         ->create();
@@ -101,7 +101,7 @@ test('a wrong code at the two-factor challenge is logged', function () {
     $this->assertSecurityLogged($user, 'two_factor_challenge_failed');
 });
 
-test('confirming two-factor that is already on is refused', function () {
+it('refuses to confirm two-factor that is already on', function () {
     $user = User::factory()
         ->withTwoFactor('TESTSECRET234567')
         ->create();
@@ -110,7 +110,7 @@ test('confirming two-factor that is already on is refused', function () {
 })
     ->throws(LogicException::class, 'already on');
 
-test('a password change forgets a two-factor secret that was never confirmed', function () {
+it('forgets a two-factor secret that was never confirmed when the password changes', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -123,7 +123,7 @@ test('a password change forgets a two-factor secret that was never confirmed', f
     expect($user->fresh()?->two_factor_secret)->toBeNull();
 });
 
-test('confirming two-factor gives new recovery codes', function () {
+it('gives new recovery codes when two-factor is confirmed', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -139,7 +139,7 @@ test('confirming two-factor gives new recovery codes', function () {
     expect($user->fresh()?->twoFactorRecoveryCodes())->toHaveCount(8);
 });
 
-test('turning two-factor off needs a second factor, not just the password', function () {
+it('needs a second factor, not just the password, to turn two-factor off', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -156,7 +156,7 @@ test('turning two-factor off needs a second factor, not just the password', func
     expect($user->fresh()?->hasTwoFactorEnabled())->toBeFalse();
 });
 
-test('a secret set up in another session isn\'t reused', function () {
+it('never reuses a secret set up in another session', function () {
     $user = User::factory()
         ->create();
 
@@ -181,7 +181,7 @@ test('a secret set up in another session isn\'t reused', function () {
     expect($user->fresh()?->twoFactorSecret())->not->toBe($planted);
 });
 
-test('setting up two-factor or making new recovery codes needs a recent identity confirmation', function () {
+it('needs a recent identity confirmation to set up two-factor or make new recovery codes', function () {
     $user = User::factory()->create();
 
     expect(fn () => $user->enableTwoFactor())->toThrow(ValidationException::class, 'Confirm it\'s you');
@@ -193,7 +193,7 @@ test('setting up two-factor or making new recovery codes needs a recent identity
     expect(fn () => $withTwoFactor->regenerateTwoFactorRecoveryCodes())->toThrow(ValidationException::class, 'Confirm it\'s you');
 });
 
-test('a new secret\'s first code works even right after the old secret\'s code was used', function () {
+it('accepts a new secret\'s first code even right after the old secret\'s code was used', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -210,7 +210,7 @@ test('a new secret\'s first code works even right after the old secret\'s code w
     expect($user->fresh()?->hasTwoFactorEnabled())->toBeTrue();
 });
 
-test('support staff can turn someone\'s two-factor off', function () {
+it('lets support staff turn someone\'s two-factor off', function () {
     Notification::fake();
 
     $user = User::factory()
@@ -223,14 +223,14 @@ test('support staff can turn someone\'s two-factor off', function () {
     $this->assertSecurityLogged($user, 'two_factor_disabled');
 });
 
-test('recovery codes can\'t be regenerated with two-factor off', function () {
+it('refuses to regenerate recovery codes with two-factor off', function () {
     User::factory()
         ->create()
         ->regenerateTwoFactorRecoveryCodes();
 })
     ->throws(LogicException::class, 'off');
 
-test('using a recovery code says how many are left', function () {
+it('says how many recovery codes are left when one is used', function () {
     Event::fake([TwoFactorRecoveryCodeUsed::class]);
 
     $user = User::factory()
@@ -242,7 +242,7 @@ test('using a recovery code says how many are left', function () {
     Event::assertDispatched(TwoFactorRecoveryCodeUsed::class);
 });
 
-test('a password alone can\'t read the secret or recovery codes once two-factor is on, or make new codes', function () {
+it('never lets a password alone read the secret or recovery codes once two-factor is on, or make new codes', function () {
     $user = User::factory()
         ->withTwoFactor('TESTSECRET234567')
         ->create();
@@ -268,7 +268,7 @@ test('a password alone can\'t read the secret or recovery codes once two-factor 
         ->toHaveCount(2);
 });
 
-test('confirming two-factor counts as confirming with a second factor, so the new recovery codes can be shown', function () {
+it('counts confirming two-factor as confirming with a second factor, so the new recovery codes can be shown', function () {
     Notification::fake();
     $user = User::factory()->create();
 
@@ -279,7 +279,7 @@ test('confirming two-factor counts as confirming with a second factor, so the ne
     expect($user->twoFactorRecoveryCodes())->toHaveCount(8);
 });
 
-test('the user\'s verifyTwoFactorCode checks a code, and says no when two-factor is off', function () {
+it('checks a code through the user\'s verifyTwoFactorCode, and says no when two-factor is off', function () {
     $user = User::factory()
         ->withTwoFactor('TESTSECRET234567')
         ->create();
@@ -294,7 +294,7 @@ test('the user\'s verifyTwoFactorCode checks a code, and says no when two-factor
         ->toBeFalse();
 });
 
-test('a wrong code when setting up two-factor gets the same message as anywhere else', function () {
+it('gives a wrong code when setting up two-factor the same message as anywhere else', function () {
     $user = User::factory()->create();
 
     $this->confirmIdentity($user, ConfirmationMethod::Password);

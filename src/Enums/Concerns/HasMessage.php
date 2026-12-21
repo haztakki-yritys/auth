@@ -14,8 +14,8 @@ trait HasMessage
     /**
      * @param  array<string, string>  $replace
      */
-    public function message(array $replace = []): string
+    public function message(array $replace = [], ?string $locale = null): string
     {
-        return Lang::get($this->caseAttribute(Message::class)->text, $replace);
+        return Lang::get($this->caseAttribute(Message::class)->text, $replace, $locale);
     }
 }

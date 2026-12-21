@@ -7,6 +7,7 @@ use Haztakki\Auth\Events\IdentityConfirmed;
 use Haztakki\Auth\Http\Middleware\RequireSecondFactor;
 use Haztakki\Auth\Http\Responses\PasskeyConfirmationResponse;
 use Haztakki\Auth\Services\IdentityConfirmationService;
+use Haztakki\Auth\Services\TwoFactorService;
 use Haztakki\Auth\Tests\Fixtures\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
@@ -20,7 +21,7 @@ use Illuminate\Validation\ValidationException;
 use Laravel\Passkeys\Contracts\PasskeyConfirmationResponse as PasskeyConfirmationResponseContract;
 use PragmaRX\Google2FA\Google2FA;
 
-test('a password confirms who the person is', function () {
+it('confirms who the person is with a password', function () {
     Event::fake([IdentityConfirmed::class]);
 
     $user = User::factory()
@@ -37,7 +38,7 @@ test('a password confirms who the person is', function () {
     Event::assertDispatched(IdentityConfirmed::class, fn (IdentityConfirmed $event): bool => $event->method === ConfirmationMethod::Password);
 });
 
-test('a wrong password confirms nothing', function () {
+it('confirms nothing with a wrong password', function () {
     $user = User::factory()
         ->create();
 
@@ -45,7 +46,7 @@ test('a wrong password confirms nothing', function () {
 })
     ->throws(ValidationException::class);
 
-test('a two-factor code confirms who the person is', function () {
+it('confirms who the person is with a two-factor code', function () {
     $user = User::factory()
         ->withTwoFactor('TESTSECRET234567')
         ->create();
@@ -55,7 +56,7 @@ test('a two-factor code confirms who the person is', function () {
     expect(App::make(IdentityConfirmationService::class)->isConfirmed($user))->toBeTrue();
 });
 
-test('a confirmation lasts for Laravel\'s password timeout', function () {
+it('keeps a confirmation for Laravel\'s password timeout', function () {
     $user = User::factory()
         ->create();
 
@@ -66,7 +67,7 @@ test('a confirmation lasts for Laravel\'s password timeout', function () {
     expect(App::make(IdentityConfirmationService::class)->isConfirmed($user))->toBeFalse();
 });
 
-test('Laravel\'s password.confirm middleware accepts a confirmation', function () {
+it('satisfies Laravel\'s password.confirm middleware with a confirmation', function () {
     $user = User::factory()
         ->create();
 
@@ -88,7 +89,7 @@ test('Laravel\'s password.confirm middleware accepts a confirmation', function (
     $this->get('/danger')->assertSee('ok');
 });
 
-test('a passkey confirmation is recorded too', function () {
+it('records a passkey confirmation too', function () {
     Event::fake([IdentityConfirmed::class]);
 
     $user = User::factory()
@@ -103,7 +104,7 @@ test('a passkey confirmation is recorded too', function () {
     Event::assertDispatched(IdentityConfirmed::class, fn (IdentityConfirmed $event): bool => $event->method === ConfirmationMethod::Passkey);
 });
 
-test('a code from two-factor that was never confirmed confirms nothing', function () {
+it('confirms nothing with a code from two-factor that was never confirmed', function () {
     $user = User::factory()->create();
     Auth::login($user);
 
@@ -113,7 +114,7 @@ test('a code from two-factor that was never confirmed confirms nothing', functio
 })
     ->throws(ValidationException::class);
 
-test('a custom confirmation can be marked', function () {
+it('marks a custom confirmation', function () {
     Event::fake([IdentityConfirmed::class]);
 
     $user = User::factory()->create();
@@ -124,7 +125,7 @@ test('a custom confirmation can be marked', function () {
     Event::assertDispatched(IdentityConfirmed::class, fn (IdentityConfirmed $event): bool => $event->method === ConfirmationMethod::Custom);
 });
 
-test('a passkey confirmation clears the failed password attempts', function () {
+it('clears the failed password attempts on a passkey confirmation', function () {
     Config::set('haztakki-auth.throttle.limiters.identity_confirmations.max_attempts', 1);
 
     $user = User::factory()
@@ -139,7 +140,7 @@ test('a passkey confirmation clears the failed password attempts', function () {
     expect(fn () => App::make(IdentityConfirmationService::class)->confirmPassword($user, 'wrong-password'))->toThrow(ValidationException::class, 'The password is incorrect.');
 });
 
-test('a code is refused, not an error, with two-factor switched off', function () {
+it('refuses a code, rather than erroring, with two-factor switched off', function () {
     Config::set('haztakki-auth.features.two_factor', false);
 
     $user = User::factory()
@@ -149,7 +150,7 @@ test('a code is refused, not an error, with two-factor switched off', function (
 })
     ->throws(ValidationException::class);
 
-test('a second-factor confirmation only counts for the person who made it', function () {
+it('counts a second-factor confirmation only for the person who made it', function () {
     $user = User::factory()->create();
     $other = User::factory()->create();
 
@@ -161,7 +162,7 @@ test('a second-factor confirmation only counts for the person who made it', func
         ->toBeFalse();
 });
 
-test('RequireSecondFactor asks someone with two-factor for a code or passkey, not just a password', function () {
+it('asks someone with two-factor for a code or passkey, not just a password, through RequireSecondFactor', function () {
     Route::middleware(['web', 'auth', RequireSecondFactor::class])->get('/two-factor/off', fn (): string => 'allowed');
     Route::get('/confirm-identity', fn (): string => '')->name('identity.confirm');
     Route::get('/confirm-password', fn (): string => '')->name('password.confirm');
@@ -185,7 +186,7 @@ test('RequireSecondFactor asks someone with two-factor for a code or passkey, no
     $this->get('/two-factor/off')->assertSee('allowed');
 });
 
-test('RequireSecondFactor asks someone without two-factor for their password', function () {
+it('asks someone without two-factor for their password through RequireSecondFactor', function () {
     Route::middleware(['web', 'auth', RequireSecondFactor::class])->get('/passkeys/new', fn (): string => 'allowed');
     Route::get('/confirm-password', fn (): string => '')->name('password.confirm');
 
@@ -198,11 +199,11 @@ test('RequireSecondFactor asks someone without two-factor for their password', f
         ->assertRedirect('/confirm-password');
 });
 
-test('adding a passkey needs a second factor by default', function () {
+it('needs a second factor to add a passkey by default', function () {
     expect(Config::get('passkeys.management_middleware'))->toBe([RequireSecondFactor::class]);
 });
 
-test('a confirmation only counts for the person who made it', function () {
+it('counts a confirmation only for the person who made it', function () {
     $user = User::factory()->create();
     $other = User::factory()->create();
 
@@ -214,7 +215,7 @@ test('a confirmation only counts for the person who made it', function () {
         ->toBeFalse();
 });
 
-test('signing in forgets an earlier confirmation, including Laravel\'s own', function () {
+it('forgets an earlier confirmation on signing in, including Laravel\'s own', function () {
     $user = User::factory()->create();
     $other = User::factory()->create();
 
@@ -228,7 +229,7 @@ test('signing in forgets an earlier confirmation, including Laravel\'s own', fun
         ->toBeFalse();
 });
 
-test('Laravel\'s own password confirmation counts for the person signed in, and nobody else', function () {
+it('counts Laravel\'s own password confirmation for the person signed in, and nobody else', function () {
     $user = User::factory()->create();
     $other = User::factory()->create();
 
@@ -243,7 +244,7 @@ test('Laravel\'s own password confirmation counts for the person signed in, and 
         ->toBeFalse();
 });
 
-test('a password timeout set as a string in the environment still works', function () {
+it('still accepts a password timeout set as a string in the environment', function () {
     Config::set('auth.password_timeout', '10800');
     $user = User::factory()->create();
 
@@ -252,7 +253,7 @@ test('a password timeout set as a string in the environment still works', functi
     expect(App::make(IdentityConfirmationService::class)->isConfirmed($user))->toBeTrue();
 });
 
-test('a fresh Laravel confirmation counts even after an older one through Auth has expired', function () {
+it('counts a fresh Laravel confirmation even after an older one through Auth has expired', function () {
     $user = User::factory()->create();
     Auth::login($user);
 
@@ -265,3 +266,14 @@ test('a fresh Laravel confirmation counts even after an older one through Auth h
         ->and(App::make(IdentityConfirmationService::class)->isConfirmedWithSecondFactor($user))
         ->toBeFalse();
 });
+
+it('asks for a second factor, listing every kind, before recovery codes are regenerated', function (): void {
+    $user = User::factory()
+        ->withTwoFactor()
+        ->create();
+
+    Auth::login($user);
+
+    App::make(TwoFactorService::class)->regenerateRecoveryCodes($user);
+})
+    ->throws(ValidationException::class, 'Confirm it\'s you with a code from your authenticator app, a recovery code, or a passkey first.');

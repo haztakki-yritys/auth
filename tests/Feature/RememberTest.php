@@ -84,7 +84,7 @@ function minutesUntilExpiry(?Cookie $cookie): int
     return (int) round(($cookie?->getExpiresTime() - Date::now()->getTimestamp()) / 60);
 }
 
-test('a sign-in is remembered for the chosen time', function () {
+it('remembers a sign-in for the chosen time', function () {
     $response = $this->postJson('/sign-in', [
         'email' => $this->user->email,
         'remember' => 'week',
@@ -112,7 +112,7 @@ test('a sign-in is remembered for the chosen time', function () {
         );
 });
 
-test('true remembers with the default choice', function () {
+it('remembers with the default choice when given true', function () {
     $response = $this->postJson('/sign-in', [
         'email' => $this->user->email,
         'remember' => true,
@@ -128,7 +128,7 @@ test('true remembers with the default choice', function () {
         ->toBeTrue();
 });
 
-test('false does not remember', function () {
+it('does not remember when given false', function () {
     $response = $this->postJson('/sign-in', [
         'email' => $this->user->email,
         'remember' => false,
@@ -146,12 +146,12 @@ test('false does not remember', function () {
         ->toBeFalse();
 });
 
-test('a choice that is not configured is refused', function () {
+it('refuses a choice that is not configured', function () {
     App::make(RememberService::class)->resolve('year');
 })
     ->throws(ValidationException::class);
 
-test('a remembered browser is signed back in until its choice ends', function () {
+it('signs a remembered browser back in until its choice ends', function () {
     Date::setTestNow('2026-12-01 09:00');
 
     $cookies = rememberCookies($this->postJson('/sign-in', [
@@ -176,7 +176,7 @@ test('a remembered browser is signed back in until its choice ends', function ()
     $this->get('/who')->assertSee('guest');
 });
 
-test('a browser signed out for an expired choice leaves other devices remembered', function () {
+it('leaves other devices remembered when signing a browser out for an expired choice', function () {
     Date::setTestNow('2026-12-01 09:00');
 
     $cookies = rememberCookies($this->postJson('/sign-in', [
@@ -194,7 +194,7 @@ test('a browser signed out for an expired choice leaves other devices remembered
     expect($this->user->fresh()?->getRememberToken())->toBe($token);
 });
 
-test('a remember cookie without its choice is not signed back in', function () {
+it('does not sign a remember cookie without its choice back in', function () {
     $cookies = rememberCookies($this->postJson('/sign-in', [
         'email' => $this->user->email,
         'remember' => 'week',
@@ -207,7 +207,7 @@ test('a remember cookie without its choice is not signed back in', function () {
     $this->get('/who')->assertSee('guest');
 });
 
-test('a choice made for another account is not accepted', function () {
+it('does not accept a choice made for another account', function () {
     $other = User::factory()
         ->create();
 
@@ -231,7 +231,7 @@ test('a choice made for another account is not accepted', function () {
     $this->get('/who')->assertSee('guest');
 });
 
-test('forever is renewed each time it signs the browser back in', function () {
+it('renews a forever choice each time it signs the browser back in', function () {
     Date::setTestNow('2026-01-01 09:00');
 
     $cookies = rememberCookies($this->postJson('/sign-in', [
@@ -250,7 +250,7 @@ test('forever is renewed each time it signs the browser back in', function () {
         ->toBe(UserCookie::BROWSER_COOKIE_LIMIT_IN_MINUTES);
 });
 
-test('the choice is kept through the two-factor challenge', function () {
+it('keeps the choice through the two-factor challenge', function () {
     $user = User::factory()
         ->withTwoFactor('TESTSECRET234567')
         ->create();
@@ -269,7 +269,7 @@ test('the choice is kept through the two-factor challenge', function () {
     expect(minutesUntilExpiry($response->getCookie(Auth::guard()->getRecallerName(), false)))->toBe(60 * 24 * 30);
 });
 
-test('signing out other devices keeps the time this browser had left', function () {
+it('keeps the time this browser had left when signing out other devices', function () {
     Date::setTestNow('2026-12-01 09:00');
 
     $this->postJson('/sign-in', [
@@ -284,7 +284,7 @@ test('signing out other devices keeps the time this browser had left', function 
     expect(minutesUntilExpiry($response->getCookie(Auth::guard()->getRecallerName(), false)))->toBe(60 * 24 * 5);
 });
 
-test('a sign-in the package did not make gets the default choice', function () {
+it('gives a sign-in the package did not make the default choice', function () {
     Config::set('haztakki-auth.remember.default', 'day');
 
     Route::middleware('web')->post('/other-sign-in', function (): string {
@@ -306,7 +306,7 @@ test('a sign-in the package did not make gets the default choice', function () {
         ]);
 });
 
-test('the rule accepts only configured choices', function (mixed $value, bool $passes) {
+it('accepts only configured choices in the rule', function (mixed $value, bool $passes) {
     expect(Validator::make(['remember' => $value], ['remember' => [new RememberChoice]])->passes())->toBe($passes);
 })
     ->with([
@@ -316,7 +316,7 @@ test('the rule accepts only configured choices', function (mixed $value, bool $p
         'a boolean' => [true, false],
     ]);
 
-test('remember choices must be minutes above zero or null', function () {
+it('needs remember choices to be minutes above zero or null', function () {
     Config::set('haztakki-auth.remember.choices_in_minutes', [
         'never' => 0,
     ]);
@@ -325,7 +325,7 @@ test('remember choices must be minutes above zero or null', function () {
 })
     ->throws(LogicException::class);
 
-test('signing out forgets the remember choice', function () {
+it('forgets the remember choice when signing out', function () {
     $this->postJson('/sign-in', [
         'email' => $this->user->email,
         'remember' => 'week',
@@ -342,7 +342,7 @@ test('signing out forgets the remember choice', function () {
     expect($response->getCookie('remember_choice', false)?->getExpiresTime())->toBeLessThan(Date::now()->getTimestamp());
 });
 
-test('a refused remember cookie logs neither a sign-in nor a sign-out', function () {
+it('logs neither a sign-in nor a sign-out for a refused remember cookie', function () {
     Date::setTestNow('2026-12-01 09:00');
 
     $cookies = rememberCookies($this->postJson('/sign-in', [
@@ -369,7 +369,7 @@ test('a refused remember cookie logs neither a sign-in nor a sign-out', function
         ->toBeFalse();
 });
 
-test('signing in after a refused remember cookie in the same request still signs in', function () {
+it('still signs in after a refused remember cookie in the same request', function () {
     $this->user->setRememberToken('stale-token');
     $this->user->save();
 
@@ -397,7 +397,7 @@ test('signing in after a refused remember cookie in the same request still signs
     )->not->toHaveKey('by_remember_cookie');
 });
 
-test('the remember choice survives Octane serving the request from a copy of the app', function () {
+it('keeps the remember choice when Octane serves the request from a copy of the application', function () {
     $user = User::factory()->create();
     Session::start();
 

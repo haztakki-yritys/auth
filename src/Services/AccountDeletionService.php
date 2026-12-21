@@ -15,11 +15,11 @@ use Haztakki\Auth\Events\DeviceSessionEnded;
 use Haztakki\Auth\Exceptions\AccountNotDeleted;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\StoredSession;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Exceptions;
-use Illuminate\Support\Facades\Session;
 use Throwable;
 
 class AccountDeletionService
@@ -160,7 +160,7 @@ class AccountDeletionService
 
         foreach ($sessions as $deviceSession) {
             if ($deviceSession->session_id !== null) {
-                Session::getHandler()->destroy($deviceSession->session_id);
+                StoredSession::end($deviceSession->session_id);
             }
 
             DeviceSessionEnded::dispatch($deviceSession, DeviceSessionEndReason::AccountDeleted);

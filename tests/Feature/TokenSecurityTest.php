@@ -61,7 +61,7 @@ function postWithToken(string $path, string $token, DpopKey $key, array $data = 
     ]);
 }
 
-test('confirming who you are in one app counts only for that app', function () {
+it('counts confirming who you are in one application only for that application', function () {
     $user = User::factory()->create();
     $key = new DpopKey;
     $first = issueToken($user, $key);
@@ -78,7 +78,7 @@ test('confirming who you are in one app counts only for that app', function () {
         ->toBeFalse();
 });
 
-test('a token\'s confirmation ends after the password timeout', function () {
+it('ends a token\'s confirmation after the password timeout', function () {
     $user = User::factory()->create();
     $key = new DpopKey;
     $token = issueToken($user, $key);
@@ -90,7 +90,7 @@ test('a token\'s confirmation ends after the password timeout', function () {
     callWithToken('GET', '/api/confirmed', $token->token, $key)->assertJson(['confirmed' => false]);
 });
 
-test('an app is told in JSON to confirm with a second factor, whatever it accepts', function () {
+it('tells an application in JSON to confirm with a second factor, whatever it accepts', function () {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -110,7 +110,7 @@ test('an app is told in JSON to confirm with a second factor, whatever it accept
     postWithToken('/api/two-factor/off', $token->token, $key)->assertOk();
 });
 
-test('impersonation can\'t start from an app', function () {
+it('never starts impersonation from an application', function () {
     Config::set('haztakki-auth.features.impersonation', true);
     $this->withoutExceptionHandling();
 
@@ -123,7 +123,7 @@ test('impersonation can\'t start from an app', function () {
 })
     ->throws(ImpersonationException::class);
 
-test('the security log notes which app did something', function () {
+it('notes in the security log which application did something', function () {
     Config::set('haztakki-auth.features.security_log', true);
 
     $user = User::factory()->create();
@@ -139,7 +139,7 @@ test('the security log notes which app did something', function () {
     )->toBeNull();
 });
 
-test('revoke-tokens signs out one user\'s apps, or everyone\'s, and leaves browsers alone', function () {
+it('signs out one user\'s applications, or everyone\'s, with revoke-tokens, and leaves browsers alone', function () {
     $user = User::factory()->create();
     $other = User::factory()->create();
     issueToken($user, new DpopKey);
@@ -179,7 +179,7 @@ test('revoke-tokens signs out one user\'s apps, or everyone\'s, and leaves brows
         ->not->toBeNull();
 });
 
-test('token-key prints a new key and writes nothing', function () {
+it('prints a new key with token-key and writes nothing', function () {
     $this->artisan('haztakki:auth:token-key')
         ->expectsOutputToContain('base64:')
         ->assertSuccessful();
@@ -187,7 +187,7 @@ test('token-key prints a new key and writes nothing', function () {
     expect(Config::get('haztakki-auth.tokens.key'))->toBe('base64:'.base64_encode(str_repeat("\x07", 32)));
 });
 
-test('token-key:status counts tokens under older keys, and fails on a bad key', function () {
+it('counts tokens under older keys with token-key:status, and fails on a bad key', function () {
     $user = User::factory()->create();
     issueToken($user, new DpopKey);
 
@@ -206,7 +206,7 @@ test('token-key:status counts tokens under older keys, and fails on a bad key', 
     $this->artisan('haztakki:auth:token-key:status')->assertFailed();
 });
 
-test('an app is named by its device and app, and odd characters are dropped', function () {
+it('names an application by its device and application, and drops odd characters', function () {
     $user = User::factory()->create();
 
     expect(DeviceName::for(issueToken($user, new DpopKey)->device))
