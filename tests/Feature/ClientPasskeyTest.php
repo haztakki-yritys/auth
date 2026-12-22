@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
 
@@ -43,7 +44,7 @@ beforeEach(function () {
         Route::post('/api/passkeys/options', fn (Request $request, PasskeyService $passkeyService): array => $passkeyService->registrationOptions($request->user())->toArray());
 
         Route::post('/api/passkeys', function (Request $request, PasskeyService $passkeyService): array {
-            $request->validate([...PasskeyCredential::rules(), 'challenge' => ['required', 'string'], 'name' => ['required', 'string', 'max:255']]);
+            $request->validate([...PasskeyCredential::registrationRules(), 'challenge' => ['required', 'string'], 'name' => ['required', 'string', 'max:255']]);
 
             $passkey = $passkeyService->register($request->user(), $request->string('challenge')->toString(), $request->string('name')->toString(), $request->array('credential'));
 
@@ -53,6 +54,8 @@ beforeEach(function () {
         Route::post('/api/identity-confirmation/passkey/options', fn (Request $request, IdentityConfirmationService $identityConfirmationService): array => $identityConfirmationService->passkeyOptions($request->user())->toArray());
 
         Route::post('/api/identity-confirmation/passkey', function (Request $request, IdentityConfirmationService $identityConfirmationService): array {
+            $request->validate([...PasskeyCredential::assertionRules(), 'challenge' => ['required', 'string']]);
+
             $identityConfirmationService->confirmPasskey($request->user(), $request->string('challenge')->toString(), $request->array('credential'));
 
             return ['confirmed' => $identityConfirmationService->isConfirmedWithSecondFactor($request->user())];
@@ -394,4 +397,49 @@ it('signs an application in with a passkey for a token, skipping new-device veri
         ->toBe(SignInResult::SignedIn)
         ->and($signIn->token?->device->user_id)
         ->toBe($user->getKey());
+});
+
+it('accepts the credentials a passkey makes and uses under their own rules', function () {
+    $passkey = new FakePasskey;
+    $registration = $passkey->register(passkeySignIn()->passkeyOptions()->options);
+    $assertion = $passkey->use(passkeySignIn()->passkeyOptions()->options);
+
+    expect(Validator::make(['credential' => $registration], PasskeyCredential::registrationRules())->passes())
+        ->toBeTrue()
+        ->and(Validator::make(['credential' => $assertion], PasskeyCredential::assertionRules())->passes())
+        ->toBeTrue()
+        ->and(Validator::make(['credential' => $registration], PasskeyCredential::assertionRules())->errors()->keys())
+        ->toBe(['credential.response.authenticatorData', 'credential.response.signature'])
+        ->and(Validator::make(['credential' => $assertion], PasskeyCredential::registrationRules())->errors()->keys())
+        ->toBe(['credential.response.attestationObject']);
+});
+
+it('refuses a credential whose fields are the wrong type', function (array $change, string $field) {
+    $credential = array_replace_recursive((new FakePasskey)->use(passkeySignIn()->passkeyOptions()->options), $change);
+
+    expect(Validator::make(['credential' => $credential], PasskeyCredential::assertionRules())->errors()->keys())
+        ->toBe([$field]);
+})
+    ->with([
+        'a response that is a list' => [['response' => ['clientDataJSON' => ['a', 'b']]], 'credential.response.clientDataJSON'],
+        'another type' => [['type' => 'password'], 'credential.type'],
+        'an unknown attachment' => [['authenticatorAttachment' => 'usb'], 'credential.authenticatorAttachment'],
+        'a numeric user handle' => [['response' => ['userHandle' => 42]], 'credential.response.userHandle'],
+    ]);
+
+it('lets a credential leave out its user handle and attachment', function () {
+    $credential = (new FakePasskey)->use(passkeySignIn()->passkeyOptions()->options);
+    $credential['response']['userHandle'] = null;
+    $credential['authenticatorAttachment'] = null;
+
+    expect(Validator::make(['credential' => $credential], PasskeyCredential::assertionRules())->passes())
+        ->toBeTrue();
+});
+
+it('lists the transports a new passkey reports as strings', function () {
+    $credential = (new FakePasskey)->register(passkeySignIn()->passkeyOptions()->options);
+    $credential['response']['transports'] = ['internal', 7];
+
+    expect(Validator::make(['credential' => $credential], PasskeyCredential::registrationRules())->errors()->keys())
+        ->toBe(['credential.response.transports.1']);
 });

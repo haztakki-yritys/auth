@@ -135,7 +135,7 @@ A challenge:
 - ends if the password changes before it's finished,
 - must be finished by the same DPoP key that started it. Another key gets `invalid_dpop_proof`.
 
-Errors are the same validation errors the browser gets, under `email`, `password`, or `code`. The first proof an application sends has no nonce, so its first sign-in step always gets `use_dpop_nonce`. A sign-in step with a bad proof gets a `400` with `"code"` (and the OAuth `"error"`) set to `invalid_dpop_proof` or `use_dpop_nonce`, and a `DPoP-Nonce` header. Send it again with a new proof that uses that nonce.
+Errors are the same validation errors the browser gets, under `email`, `password`, or `code`. A step refused by a [rate limit](rate-limiting.md#answering-applications) gets a `429` instead, with a `Retry-After` header in seconds and a `code`. The first proof an application sends has no nonce, so its first sign-in step always gets `use_dpop_nonce`. A sign-in step with a bad proof gets a `400` with `"code"` (and the OAuth `"error"`) set to `invalid_dpop_proof` or `use_dpop_nonce`, and a `DPoP-Nonce` header. Send it again with a new proof that uses that nonce.
 
 `resendDeviceVerification($challenge)` sends the device code again. `sendPhoneCode()` and `sendEmailCode()` send a sign-in code, as they do for a browser.
 
@@ -171,7 +171,7 @@ Route::post('/api/sign-in/passkey/options', function (Request $request, SignInSe
 });
 
 Route::post('/api/sign-in/passkey', function (Request $request, SignInService $signInService) {
-    $request->validate([...Client::rules(), ...PasskeyCredential::rules(), 'challenge' => ['required', 'string'], 'remember' => ['nullable', 'string']]);
+    $request->validate([...Client::rules(), ...PasskeyCredential::assertionRules(), 'challenge' => ['required', 'string'], 'remember' => ['nullable', 'string']]);
 
     return $signInService->forClient(Client::fromRequest($request))
         ->attemptPasskey($request->input('challenge'), $request->array('credential'), $request->input('remember'), $request)
@@ -183,7 +183,7 @@ Route::post('/api/sign-in/passkey', function (Request $request, SignInService $s
 { "challenge": "hztc_...", "options": { "challenge": "...", "rpId": "example.com", "userVerification": "required", "timeout": 60000 } }
 ```
 
-Pass `options` to Credential Manager as the request JSON of a `GetPublicKeyCredentialOption`. A passkey proves a second factor in itself, so a good one returns `signed_in` with a token, as a password and code would, never `two_factor_required`. It skips the [new device check](signing-in.md#new-device-checks), as a browser's passkey sign-in does, and cancels a pending [two-factor reset](two-factor-authentication.md#two-factor-reset). The token gets the abilities chosen when the options were made.
+Pass `options` to Credential Manager as the request JSON of a `GetPublicKeyCredentialOption`. `PasskeyCredential::assertionRules()` describes its response, and `registrationRules()` the response that [adds a passkey](#adding-and-removing-passkeys), field by field, as WebAuthn's JSON has them. Add them to a form request so a generator such as Scramble documents `credential` as the object it is. A passkey proves a second factor in itself, so a good one returns `signed_in` with a token, as a password and code would, never `two_factor_required`. It skips the [new device check](signing-in.md#new-device-checks), as a browser's passkey sign-in does, and cancels a pending [two-factor reset](two-factor-authentication.md#two-factor-reset). The token gets the abilities chosen when the options were made.
 
 The challenge:
 
@@ -191,7 +191,7 @@ The challenge:
 - must be finished by the same DPoP key that asked for the options,
 - ends after `sign_in.challenge_expiry_in_minutes`, though Credential Manager gives up after laravel/passkeys' `timeout`.
 
-A refused passkey throws a `ValidationException` on `credential`. These steps aren't rate limited for you, so add `throttle` middleware, as laravel/passkeys' own routes have.
+A refused passkey throws a `ValidationException` on `credential`. These steps aren't rate limited for you, so add `throttle` middleware, as laravel/passkeys' own routes have. Its `429` has no `code` unless you [give it one](rate-limiting.md#answering-applications).
 
 ### Adding and removing passkeys
 
@@ -208,7 +208,7 @@ Route::middleware(['auth:token', RequireSecondFactor::class])->group(function ()
     Route::post('/api/passkeys/options', fn (Request $request, PasskeyService $passkeyService) => $passkeyService->registrationOptions($request->user())->toArray());
 
     Route::post('/api/passkeys', function (Request $request, PasskeyService $passkeyService) {
-        $request->validate([...PasskeyCredential::rules(), 'challenge' => ['required', 'string'], 'name' => ['required', 'string', 'max:255']]);
+        $request->validate([...PasskeyCredential::registrationRules(), 'challenge' => ['required', 'string'], 'name' => ['required', 'string', 'max:255']]);
 
         return $passkeyService->register($request->user(), $request->input('challenge'), $request->input('name'), $request->array('credential'));
     });

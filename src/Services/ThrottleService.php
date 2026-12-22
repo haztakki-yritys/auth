@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Haztakki\Auth\AuthConfig;
-use Haztakki\Auth\Support\Errors;
+use Haztakki\Auth\Exceptions\TooManyAttemptsException;
 use Haztakki\Auth\Support\RequestDetails;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Request;
 
@@ -50,7 +51,9 @@ class ThrottleService
 
         // Counted before comparing, so requests sent at once can't all slip under the limit.
         if (RateLimiter::hit($cacheKey, $this->decayInSeconds($limiter)) > $this->maxAttempts($limiter)) {
-            throw Errors::onCount($field, $message ?? 'Too many attempts. Please try again in :count second.|Too many attempts. Please try again in :count seconds.', RateLimiter::availableIn($cacheKey));
+            $seconds = max(1, RateLimiter::availableIn($cacheKey));
+
+            throw TooManyAttemptsException::after($seconds, $field, Lang::choice($message ?? 'Too many attempts. Please try again in :count second.|Too many attempts. Please try again in :count seconds.', $seconds));
         }
     }
 

@@ -3,11 +3,12 @@
 - [Introduction](#introduction)
 - [Limits](#limits)
 - [Changing limits](#changing-limits)
+- [Answering applications](#answering-applications)
 - [Turning off rate limiting](#turning-off-rate-limiting)
 
 ## Introduction
 
-Sign-ins, codes, links, and SMS messages are rate limited inside the package, so your application can't forget one. Going over a limit throws a `ValidationException` saying how many seconds to wait.
+Sign-ins, codes, links, and SMS messages are rate limited inside the package, so your application can't forget one. Going over a limit throws a `TooManyAttemptsException`, a `ValidationException` saying how many seconds to wait, so a form shows it like any other error.
 
 ## Limits
 
@@ -56,6 +57,42 @@ Change a limit in the `throttle` configuration. Each limit is counted over `deca
     ],
 ],
 ```
+
+## Answering applications
+
+A request your application answers with JSON, such as an [application's](api-clients.md) sign-in, gets a `429` with a `Retry-After` header in seconds. That's any request your exception handler renders as JSON: one that sends `Accept: application/json`, or one your `shouldRenderJsonWhen()` picks, such as every `api/*` route. The body keeps the message and the field it's on, and adds a `code`:
+
+```json
+{
+  "message": "Too many attempts. Please try again in 42 seconds.",
+  "code": "too_many_attempts",
+  "errors": { "email": ["Too many attempts. Please try again in 42 seconds."] }
+}
+```
+
+The `code` is `code_recently_sent` when another code was asked for within `one_time_codes.resend_wait_in_seconds`. The exception holds the wait as `$retryAfter`, and its code as `CODE`.
+
+laravel/passkeys' routes, and any `throttle` middleware of your own, answer with Laravel's own `429` instead: a `Retry-After` header, but no `code` and no `errors`. To give every `429` one shape, change the response in `withExceptions()`:
+
+```php
+use Haztakki\Auth\Exceptions\TooManyAttemptsException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+$exceptions->respond(function (Response $response, Throwable $exception, Request $request) {
+    if (! $response instanceof JsonResponse || $response->getStatusCode() !== 429) {
+        return $response;
+    }
+
+    return response()->json([
+        'message' => $exception->getMessage(),
+        'code' => $exception instanceof TooManyAttemptsException ? $exception::CODE : 'too_many_attempts',
+    ], 429, ['Retry-After' => $response->headers->get('Retry-After')]);
+});
+```
+
+A form never gets a `429`, as it's sent back with the message, so this only changes JSON answers.
 
 ## Turning off rate limiting
 

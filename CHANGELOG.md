@@ -2,6 +2,18 @@
 
 All notable changes to this package are listed here. Versions before 1.0 may include breaking changes.
 
+## 0.6 (2026-12-22)
+
+### Added
+
+- `PasskeyCredential::registrationRules()` and `assertionRules()` describe a passkey's response field by field, as WebAuthn's JSON has it, so a generator such as Scramble documents `credential` as an object. They replace `PasskeyCredential::rules()`.
+- `TooManyAttemptsException`, thrown when a [rate limit](documentation/rate-limiting.md#answering-applications) refuses an attempt. It's a `ValidationException`, and holds the wait as `$retryAfter`.
+
+### Changed
+
+- A request answered with JSON that goes over a rate limit gets a `429` with a `Retry-After` header and a `code`, `too_many_attempts` or `code_recently_sent`, instead of a `422`. That's any request your exception handler renders as JSON, `shouldRenderJsonWhen()` included. A form still shows the message like any other error.
+- `CodeRecentlySentException` is a `TooManyAttemptsException`, and its message counts the seconds left to wait instead of the whole wait.
+
 ## 0.5 (2026-12-21)
 
 ### Added

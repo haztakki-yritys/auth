@@ -157,6 +157,7 @@ it('refuses a phone code once its number has left the account', function () {
 
 it('refuses asking twice for a sign-in code for unregistered numbers too', function (bool $registered) {
     App::instance(SmsTransport::class, new FakeSmsTransport);
+    Date::setTestNow(Date::now()->startOfSecond());
 
     if ($registered) {
         User::factory()

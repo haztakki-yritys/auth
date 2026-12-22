@@ -184,10 +184,12 @@ class OneTimeCodeService
 
     protected function ensureCanSend(string $destination, OneTimeCodePurpose $purpose, string $field, string $dailyLimiter): void
     {
-        if (RateLimiter::hit($this->resendKey($destination, $purpose), $this->resendWaitInSeconds()) > 1) {
-            throw CodeRecentlySentException::withMessages([
-                $field => $this->waitMessage(),
-            ]);
+        $resendKey = $this->resendKey($destination, $purpose);
+
+        if (RateLimiter::hit($resendKey, $this->resendWaitInSeconds()) > 1) {
+            $seconds = max(1, RateLimiter::availableIn($resendKey));
+
+            throw CodeRecentlySentException::after($seconds, $field, $this->waitMessage($seconds));
         }
 
         $this->throttleService->hit($dailyLimiter, $purpose->value.'|'.$destination, $field);
@@ -198,9 +200,9 @@ class OneTimeCodeService
         return AuthConfig::string('one_time_codes.cache_prefix').'.'.$purpose->value.'.'.hash('sha256', $destination);
     }
 
-    protected function waitMessage(): string
+    protected function waitMessage(int $seconds): string
     {
-        return Lang::choice('Please wait :count second before asking for another code.|Please wait :count seconds before asking for another code.', $this->resendWaitInSeconds());
+        return Lang::choice('Please wait :count second before asking for another code.|Please wait :count seconds before asking for another code.', $seconds);
     }
 
     protected function resendWaitInSeconds(): int

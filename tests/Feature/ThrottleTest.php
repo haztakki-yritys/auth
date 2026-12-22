@@ -6,6 +6,8 @@ use Haztakki\Auth\Contracts\SmsTransport;
 use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Enums\OneTimeCodePurpose;
 use Haztakki\Auth\Enums\SignInResult;
+use Haztakki\Auth\Exceptions\CodeRecentlySentException;
+use Haztakki\Auth\Exceptions\TooManyAttemptsException;
 use Haztakki\Auth\Http\Controllers\CancelTwoFactorResetController;
 use Haztakki\Auth\Notifications\SignInCode;
 use Haztakki\Auth\Services\IdentityConfirmationService;
@@ -15,9 +17,12 @@ use Haztakki\Auth\Services\ProfileService;
 use Haztakki\Auth\Services\SignInService;
 use Haztakki\Auth\Services\TwoFactorResetService;
 use Haztakki\Auth\Services\TwoFactorService;
+use Haztakki\Auth\Support\Client;
 use Haztakki\Auth\Support\RequestDetails;
 use Haztakki\Auth\Testing\FakeSmsTransport;
 use Haztakki\Auth\Tests\Fixtures\User;
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Config;
@@ -27,6 +32,7 @@ use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use PragmaRX\Google2FA\Google2FA;
+use Symfony\Component\HttpFoundation\Response;
 
 beforeEach(function (): void {
     Config::set('haztakki-auth.sign_in.timebox_in_microseconds', 0);
@@ -450,3 +456,136 @@ it('counts the wait on a locked account in seconds, singular or plural', functio
         'one' => [1, '1 second'],
         'several' => [30, '30 seconds'],
     ]);
+
+it('tells an application how long to wait when it signs in too often', function () {
+    Config::set('haztakki-auth.tokens.dpop', 'off');
+    Date::setTestNow(Date::now()->startOfSecond());
+
+    Route::post('/api/sign-in', fn (Illuminate\Http\Request $request): array => App::make(SignInService::class)
+        ->forClient(new Client('Notes for Android', 'android', '1.0', 'Pixel 9'))
+        ->attemptPassword($request->string('email')->toString(), $request->string('password')->toString(), null, $request)
+        ->toArray());
+
+    $user = User::factory()
+        ->create();
+
+    foreach (range(1, 5) as $ignored) {
+        $this->postJson('https://example.test/api/sign-in', ['email' => $user->email, 'password' => 'wrong'])
+            ->assertStatus(422);
+    }
+
+    Date::setTestNow(Date::now()->addSeconds(59));
+
+    $this->postJson('https://example.test/api/sign-in', ['email' => $user->email, 'password' => 'password'])
+        ->assertStatus(429)
+        ->assertHeader('Retry-After', '1')
+        ->assertJson([
+            'message' => 'Too many attempts. Please try again in 1 second.',
+            'code' => 'too_many_attempts',
+            'errors' => ['email' => ['Too many attempts. Please try again in 1 second.']],
+        ]);
+});
+
+it('shows a form the wait like any other error', function () {
+    Date::setTestNow(Date::now()->startOfSecond());
+
+    Route::post('/sign-in', function (Illuminate\Http\Request $request): string {
+        App::make(SignInService::class)->attemptPassword($request->string('email')->toString(), $request->string('password')->toString(), false, $request);
+
+        return 'signed in';
+    })->middleware('web');
+
+    $user = User::factory()
+        ->create();
+
+    foreach (range(1, 5) as $ignored) {
+        $this->post('/sign-in', ['email' => $user->email, 'password' => 'wrong']);
+    }
+
+    $this->from('/login')
+        ->post('/sign-in', ['email' => $user->email, 'password' => 'password'])
+        ->assertRedirect('/login')
+        ->assertHeaderMissing('Retry-After')
+        ->assertSessionHasErrors(['email' => 'Too many attempts. Please try again in 60 seconds.']);
+});
+
+it('tells an application how long to wait before asking for another code', function () {
+    App::instance(SmsTransport::class, new FakeSmsTransport);
+    Date::setTestNow(Date::now()->startOfSecond());
+
+    Route::post('/api/sign-in/phone', function (Illuminate\Http\Request $request): array {
+        App::make(OneTimeCodeService::class)->sendSmsSignInCode($request->string('phone')->toString());
+
+        return ['sent' => true];
+    });
+
+    $this->postJson('/api/sign-in/phone', ['phone' => '+358401234567'])
+        ->assertOk();
+
+    Date::setTestNow(Date::now()->addSeconds(20));
+
+    $this->postJson('/api/sign-in/phone', ['phone' => '+358401234567'])
+        ->assertStatus(429)
+        ->assertHeader('Retry-After', '40')
+        ->assertJson([
+            'code' => 'code_recently_sent',
+            'errors' => ['phone' => ['Please wait 40 seconds before asking for another code.']],
+        ]);
+});
+
+it('answers in JSON wherever the application renders its errors as JSON', function () {
+    App::make(ExceptionHandler::class)
+        ->shouldRenderJsonWhen(fn (Illuminate\Http\Request $request): bool => $request->is('api/*'));
+
+    Route::post('/api/sign-in/phone', function (Illuminate\Http\Request $request): array {
+        App::make(OneTimeCodeService::class)->sendSmsSignInCode($request->string('phone')->toString());
+
+        return ['sent' => true];
+    });
+
+    App::instance(SmsTransport::class, new FakeSmsTransport);
+    Date::setTestNow(Date::now()->startOfSecond());
+
+    $this->post('/api/sign-in/phone', ['phone' => '+358401234567'])
+        ->assertOk();
+
+    $this->post('/api/sign-in/phone', ['phone' => '+358401234567'])
+        ->assertStatus(429)
+        ->assertHeader('Retry-After', '60')
+        ->assertJson(['code' => 'code_recently_sent']);
+});
+
+it('is a 429 however it is made', function () {
+    $exception = TooManyAttemptsException::withMessages(['email' => 'Slow down.']);
+
+    expect($exception->status)
+        ->toBe(429)
+        ->and($exception->retryAfter)
+        ->toBe(1)
+        ->and(CodeRecentlySentException::withMessages(['phone' => 'Wait.'])->status)
+        ->toBe(429);
+});
+
+it('gives Laravel\'s own 429 the same shape with the documented respond()', function () {
+    Date::setTestNow(Date::now()->startOfSecond());
+
+    App::make(ExceptionHandler::class)->respondUsing(function (Response $response, Throwable $exception, Illuminate\Http\Request $request) {
+        if (! $response instanceof JsonResponse || $response->getStatusCode() !== 429) {
+            return $response;
+        }
+
+        return response()->json([
+            'message' => $exception->getMessage(),
+            'code' => $exception instanceof TooManyAttemptsException ? $exception::CODE : 'too_many_attempts',
+        ], 429, ['Retry-After' => $response->headers->get('Retry-After')]);
+    });
+
+    Route::post('/api/passkeys/options', fn (): array => ['options' => []])->middleware('throttle:1,1');
+
+    $this->postJson('/api/passkeys/options')->assertOk();
+
+    $this->postJson('/api/passkeys/options')
+        ->assertStatus(429)
+        ->assertHeader('Retry-After', '60')
+        ->assertJson(['code' => 'too_many_attempts']);
+});

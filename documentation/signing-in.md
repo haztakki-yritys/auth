@@ -153,7 +153,7 @@ public function verify(Request $request, SignInService $signInService, SignInRed
 
 An emailed code proves the person has the mailbox, so it skips the [new device check](#new-device-checks). Accounts with two-factor authentication still get the two-factor challenge.
 
-For SMS and emailed codes alike, asking for another code within `one_time_codes.resend_wait_in_seconds` throws a `CodeRecentlySentException`. It's a `ValidationException`, so your form shows it like any other error.
+For SMS and emailed codes alike, asking for another code within `one_time_codes.resend_wait_in_seconds` throws a `CodeRecentlySentException`. It's a `ValidationException`, so your form shows it like any other error, and a request answered with JSON gets a `429` with a `Retry-After` header, as for a [rate limit](rate-limiting.md#answering-applications).
 
 ## The two-factor challenge
 
