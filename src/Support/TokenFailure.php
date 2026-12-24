@@ -12,18 +12,13 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Response;
 
+// A missing, malformed, unknown, expired, or revoked token all get the same answer. Only a token
+// signed out with a notice still waiting says why, so that the application can tell the person.
 /**
- * Why a request's token wasn't accepted, and the response that says so.
- *
- * A missing, malformed, unknown, expired, or revoked token all get the same answer. Only a token
- * signed out with a notice still waiting says why, so the application can tell the person.
- *
  * @internal
  */
 readonly class TokenFailure
 {
-    protected const string ATTRIBUTE = 'haztakki-auth.token-failure';
-
     /**
      * @param  array<string, string>  $headers
      */
@@ -38,7 +33,7 @@ readonly class TokenFailure
 
     public static function invalidToken(): self
     {
-        return new self(401, 'invalid_token', Lang::get('Unauthenticated.'), [
+        return new self(401, 'invalid_token', Lang::get('haztakki-auth::tokens.unauthenticated'), [
             'WWW-Authenticate' => static::challenge('error="invalid_token"'),
         ]);
     }
@@ -57,41 +52,38 @@ readonly class TokenFailure
 
     public static function insecure(): self
     {
-        return new self(401, 'https_required', Lang::get('Application tokens are only accepted over HTTPS.'), [
+        return new self(401, 'https_required', Lang::get('haztakki-auth::tokens.https_required'), [
             'WWW-Authenticate' => static::challenge('error="invalid_request"'),
         ]);
     }
 
     public static function throttled(int $seconds): self
     {
-        return new self(429, 'too_many_attempts', Lang::choice('Too many attempts. Please try again in :count second.|Too many attempts. Please try again in :count seconds.', $seconds), [
+        return new self(429, 'too_many_attempts', Lang::choice('haztakki-auth::rate_limiting.too_many_attempts', $seconds), [
             'Retry-After' => (string) $seconds,
         ]);
     }
 
     public static function record(Request $request, self $failure): void
     {
-        $request->attributes->set(static::ATTRIBUTE, $failure);
+        $request->attributes->set(static::attribute(), $failure);
     }
 
     public static function for(Request $request): ?self
     {
-        $failure = $request->attributes->get(static::ATTRIBUTE);
+        $failure = $request->attributes->get(static::attribute());
 
         return $failure instanceof self ? $failure : null;
     }
 
     public static function forget(Request $request): void
     {
-        $request->attributes->remove(static::ATTRIBUTE);
+        $request->attributes->remove(static::attribute());
     }
 
-    /**
-     * The challenge a token-only route answers with when no token came at all.
-     */
     public static function unauthenticated(): self
     {
-        return new self(401, 'unauthenticated', Lang::get('Unauthenticated.'), [
+        return new self(401, 'unauthenticated', Lang::get('haztakki-auth::tokens.unauthenticated'), [
             'WWW-Authenticate' => static::challenge(),
         ]);
     }
@@ -115,5 +107,10 @@ readonly class TokenFailure
             'reason' => $this->reason?->value,
             'note' => $this->note,
         ], fn (mixed $value): bool => $value !== null), $this->status, [...$this->headers, 'Cache-Control' => 'no-store']);
+    }
+
+    protected static function attribute(): string
+    {
+        return 'haztakki-auth.token-failure';
     }
 }

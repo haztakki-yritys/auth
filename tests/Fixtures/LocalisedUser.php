@@ -4,19 +4,24 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Tests\Fixtures;
 
+use Haztakki\Auth\Contracts\HasTimezonePreference;
 use Illuminate\Contracts\Translation\HasLocalePreference;
+use Illuminate\Database\Eloquent\Attributes\Table;
 
-/**
- * A user whose language is known, as an application's would be from its own column.
- */
-class LocalisedUser extends User implements HasLocalePreference
+#[Table('users')]
+class LocalisedUser extends User implements HasLocalePreference, HasTimezonePreference
 {
     public static ?string $locale = null;
 
-    protected $table = 'users';
+    public static ?string $timezone = null;
 
     public function preferredLocale(): ?string
     {
         return static::$locale;
+    }
+
+    public function preferredTimezone(): ?string
+    {
+        return static::$timezone;
     }
 }

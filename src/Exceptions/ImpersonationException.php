@@ -11,16 +11,16 @@ class ImpersonationException extends RuntimeException
 {
     public static function alreadyImpersonating(): self
     {
-        return new self(Lang::get('Stop impersonating before impersonating someone else.'));
+        return new self(Lang::get('haztakki-auth::impersonation.already_impersonating'));
     }
 
     public static function cannotImpersonateSelf(): self
     {
-        return new self(Lang::get('Nobody can impersonate themselves.'));
+        return new self(Lang::get('haztakki-auth::impersonation.self'));
     }
 
     public static function notWithTokens(): self
     {
-        return new self(Lang::get('Impersonation works in the browser only, never with an application token.'));
+        return new self(Lang::get('haztakki-auth::impersonation.token'));
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Haztakki\Auth\Exceptions\FeatureDisabledException;
 use Haztakki\Auth\Exceptions\ImpersonationException;
 use Haztakki\Auth\Models\DeviceSession;
+use Haztakki\Auth\Models\SecurityEvent;
 use Haztakki\Auth\Services\DeviceSessionService;
 use Haztakki\Auth\Services\IdentityConfirmationService;
 use Haztakki\Auth\Services\ImpersonationService;
@@ -14,44 +15,45 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Cookie;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Request;
 use Illuminate\Validation\ValidationException;
 
-beforeEach(function () {
+beforeEach(function (): void {
     Notification::fake();
+
     Config::set('haztakki-auth.features.impersonation', true);
 
-    $this->admin = User::factory()->create();
+    $this->administrator = User::factory()->create();
+
     $this->user = User::factory()->create();
 
-    App::make(SignInService::class)->signInWithoutChallenge($this->admin, false, Request::instance());
+    App::make(SignInService::class)->signInWithoutChallenge($this->administrator, false, Request::instance());
 });
 
-it('lets an admin act as someone and switch back', function () {
+it('lets an administrator act as someone and switch back', function (): void {
     $impersonationService = App::make(ImpersonationService::class);
 
-    $impersonationService->start($this->admin, $this->user);
+    $impersonationService->start($this->administrator, $this->user);
 
     expect(Auth::id())
         ->toBe($this->user->getKey())
         ->and($impersonationService->isImpersonating())
         ->toBeTrue()
-        ->and($impersonationService->impersonator()?->is($this->admin))
+        ->and($impersonationService->impersonator()?->is($this->administrator))
         ->toBeTrue();
 
-    expect($impersonationService->stop()?->is($this->admin))
+    expect($impersonationService->stop()?->is($this->administrator))
         ->toBeTrue()
         ->and(Auth::id())
-        ->toBe($this->admin->getKey())
+        ->toBe($this->administrator->getKey())
         ->and($impersonationService->isImpersonating())
         ->toBeFalse();
 });
 
-it('logs the impersonation and what the admin does meanwhile', function () {
-    App::make(ImpersonationService::class)->start($this->admin, $this->user);
+it('logs the impersonation and what the administrator does meanwhile', function (): void {
+    App::make(ImpersonationService::class)->start($this->administrator, $this->user);
 
     $this->user->changePassword('a-new-password-123');
 
@@ -65,7 +67,7 @@ it('logs the impersonation and what the admin does meanwhile', function () {
             'password_changed',
             'impersonation_started',
         ])
-        ->and($entries->every(fn ($entry): bool => $entry->impersonator_id === $this->admin->getKey()))
+        ->and($entries->every(fn (SecurityEvent $entry): bool => $entry->impersonator_id === $this->administrator->getKey()))
         ->toBeTrue()
         ->and(
             $this->user->securityEvents()
@@ -75,8 +77,8 @@ it('logs the impersonation and what the admin does meanwhile', function () {
         ->toBeFalse();
 });
 
-it('gives the person no device or sign-in alert', function () {
-    App::make(ImpersonationService::class)->start($this->admin, $this->user);
+it('gives the person no device or sign-in alert', function (): void {
+    App::make(ImpersonationService::class)->start($this->administrator, $this->user);
 
     App::make(DeviceSessionService::class)->start($this->user, Request::instance());
 
@@ -90,10 +92,13 @@ it('gives the person no device or sign-in alert', function () {
         ->toBeFalse();
 });
 
-it('leaves the person\'s remember token alone when signing out while impersonating', function () {
-    $this->user->forceFill(['remember_token' => 'their-token'])->save();
+it('leaves the person\'s remember token alone when signing out while impersonating', function (): void {
+    $this->user->setRememberToken('their-token');
 
-    App::make(ImpersonationService::class)->start($this->admin, $this->user);
+    $this->user->save();
+
+    App::make(ImpersonationService::class)->start($this->administrator, $this->user);
+
     App::make(SignInService::class)->signOut();
 
     expect($this->user->fresh()?->getRememberToken())
@@ -102,43 +107,43 @@ it('leaves the person\'s remember token alone when signing out while impersonati
         ->toBeFalse();
 });
 
-it('never lets anybody impersonate themselves', function () {
-    App::make(ImpersonationService::class)->start($this->admin, $this->admin);
+it('never lets anybody impersonate themselves', function (): void {
+    App::make(ImpersonationService::class)->start($this->administrator, $this->administrator);
 })
     ->throws(ImpersonationException::class);
 
-it('keeps impersonation off unless switched on', function () {
+it('keeps impersonation off unless switched on', function (): void {
     Config::set('haztakki-auth.features.impersonation', false);
 
-    App::make(ImpersonationService::class)->start($this->admin, $this->user);
+    App::make(ImpersonationService::class)->start($this->administrator, $this->user);
 })
     ->throws(FeatureDisabledException::class);
 
-it('doesn\'t carry the admin\'s password confirmation over', function () {
-    App::make(IdentityConfirmationService::class)->confirmPassword($this->admin, 'password');
+it('doesn\'t carry the administrator\'s password confirmation over', function (): void {
+    App::make(IdentityConfirmationService::class)->confirmPassword($this->administrator, 'password');
 
-    App::make(ImpersonationService::class)->start($this->admin, $this->user);
+    App::make(ImpersonationService::class)->start($this->administrator, $this->user);
 
-    expect(App::make(IdentityConfirmationService::class)->isConfirmed($this->admin))
+    expect(App::make(IdentityConfirmationService::class)->isConfirmed($this->administrator))
         ->toBeFalse()
         ->and(App::make(IdentityConfirmationService::class)->isConfirmed($this->user))
         ->toBeFalse();
 });
 
-it('doesn\'t give the admin the person\'s remember cookie when the person\'s password changes', function () {
-    Request::instance()->cookies->set(Auth::guard()->getRecallerName(), 'admin-recaller');
+it('doesn\'t give the administrator the person\'s remember cookie when the person\'s password changes', function (): void {
+    Request::instance()->cookies->set(Auth::guard()->getRecallerName(), 'administrator-recaller');
 
-    App::make(ImpersonationService::class)->start($this->admin, $this->user);
+    App::make(ImpersonationService::class)->start($this->administrator, $this->user);
 
     $this->user->changePassword('a-new-password-123');
 
     expect(Cookie::hasQueued(Auth::guard()->getRecallerName()))->toBeFalse();
 });
 
-it('signs out a browser impersonating a deleted admin', function () {
-    App::make(ImpersonationService::class)->start($this->admin, $this->user);
+it('signs out a browser impersonating a deleted administrator', function (): void {
+    App::make(ImpersonationService::class)->start($this->administrator, $this->user);
 
-    $this->admin->delete();
+    $this->administrator->delete();
 
     expect(App::make(ImpersonationService::class)->stop())
         ->toBeNull()
@@ -146,12 +151,12 @@ it('signs out a browser impersonating a deleted admin', function () {
         ->toBeFalse();
 });
 
-it('refuses switching back once the admin\'s password has changed', function () {
+it('refuses switching back once the administrator\'s password has changed', function (): void {
     $impersonationService = App::make(ImpersonationService::class);
 
-    $impersonationService->start($this->admin, $this->user);
+    $impersonationService->start($this->administrator, $this->user);
 
-    $this->admin->forceFill(['password' => 'a-brand-new-password'])->save();
+    $this->administrator->update(['password' => 'a-brand-new-password']);
 
     expect($impersonationService->stop())
         ->toBeNull()
@@ -161,12 +166,12 @@ it('refuses switching back once the admin\'s password has changed', function () 
     $this->assertSecurityLogged($this->user, 'impersonation_ended');
 });
 
-it('keeps the admin\'s device listed while impersonating', function () {
+it('keeps the administrator\'s device listed while impersonating', function (): void {
     Request::instance()->setLaravelSession(App::make('session.store'));
 
     $impersonationService = App::make(ImpersonationService::class);
 
-    $impersonationService->start($this->admin, $this->user);
+    $impersonationService->start($this->administrator, $this->user);
 
     Date::setTestNow(Date::now()->addMinutes(30));
 
@@ -174,7 +179,7 @@ it('keeps the admin\'s device listed while impersonating', function () {
 
     expect(
         DeviceSession::query()
-            ->where('user_id', $this->admin->getKey())
+            ->where('user_id', $this->administrator->getKey())
             ->value('last_activity'),
     )
         ->toBe(Date::now()->getTimestamp())
@@ -186,12 +191,12 @@ it('keeps the admin\'s device listed while impersonating', function () {
         ->toBeFalse();
 });
 
-it('logs an impersonation ended by force against the admin', function () {
+it('logs an impersonation ended by force against the administrator', function (): void {
     $impersonationService = App::make(ImpersonationService::class);
 
-    $impersonationService->start($this->admin, $this->user);
+    $impersonationService->start($this->administrator, $this->user);
 
-    $this->admin->forceFill(['password' => 'a-brand-new-password'])->save();
+    $this->administrator->update(['password' => 'a-brand-new-password']);
 
     $impersonationService->stop();
 
@@ -199,26 +204,27 @@ it('logs an impersonation ended by force against the admin', function () {
         $this->user->securityEvents()
             ->where('type', 'signed_out')
             ->value('impersonator_id'),
-    )->toBe($this->admin->getKey());
+    )->toBe($this->administrator->getKey());
 });
 
-it('doesn\'t carry an admin\'s own second-factor confirmation over to the person they act as', function () {
-    $this->user->forceFill([
-        'two_factor_secret' => Crypt::encryptString('TESTSECRET234567'),
-        'two_factor_confirmed_at' => Date::now(),
-    ])->save();
+it('doesn\'t carry an administrator\'s own second-factor confirmation over to the person they act as', function (): void {
+    $this->user = User::factory()
+        ->withTwoFactor()
+        ->create();
 
-    $this->confirmIdentity($this->admin);
+    $this->confirmIdentity($this->administrator);
 
-    App::make(ImpersonationService::class)->start($this->admin, $this->user);
+    App::make(ImpersonationService::class)->start($this->administrator, $this->user);
 
-    expect(fn () => $this->user->fresh()?->disableTwoFactor())->toThrow(ValidationException::class);
+    expect(function (): void {
+        $this->user->fresh()?->disableTwoFactor();
+    })->toThrow(ValidationException::class);
 });
 
-it('forgets the admin\'s identity confirmation on starting to impersonate', function () {
-    $this->confirmIdentity($this->admin);
+it('forgets the administrator\'s identity confirmation on starting to impersonate', function (): void {
+    $this->confirmIdentity($this->administrator);
 
-    App::make(ImpersonationService::class)->start($this->admin, $this->user);
+    App::make(ImpersonationService::class)->start($this->administrator, $this->user);
 
-    expect(App::make(IdentityConfirmationService::class)->isConfirmedWithSecondFactor($this->admin))->toBeFalse();
+    expect(App::make(IdentityConfirmationService::class)->isConfirmedWithSecondFactor($this->administrator))->toBeFalse();
 });

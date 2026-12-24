@@ -11,9 +11,9 @@ enum PasskeyChange: string
 {
     use HasSubject;
 
-    #[Subject('A passkey was added')]
+    #[Subject('haztakki-auth::emails.passkey_changed.subjects.added')]
     case Added = 'added';
 
-    #[Subject('A passkey was removed')]
+    #[Subject('haztakki-auth::emails.passkey_changed.subjects.removed')]
     case Removed = 'removed';
 }

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Date;
@@ -19,7 +19,7 @@ class ReclaimableEmailService
     {
         $expiresAt = Date::now()
             ->startOfSecond()
-            ->addMinutes(AuthConfig::integer('email_changes.reclaim_expiry_in_minutes'));
+            ->addMinutes(AuthConfiguration::integer('email_changes.reclaim_expiry_in_minutes'));
 
         $this->query()->insert([
             'user_id' => $user->getKey(),
@@ -84,8 +84,8 @@ class ReclaimableEmailService
 
     protected function query(): Builder
     {
-        return AuthConfig::userModel()::query()
+        return AuthConfiguration::userModel()::query()
             ->getConnection()
-            ->table(AuthConfig::table('reclaimable_emails'));
+            ->table(AuthConfiguration::table('reclaimable_emails'));
     }
 }

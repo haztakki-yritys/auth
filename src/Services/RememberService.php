@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\Errors;
 use Haztakki\Auth\Support\SignInRequest;
@@ -17,11 +17,9 @@ use Illuminate\Support\Facades\Session;
 
 class RememberService
 {
-    protected const string SESSION_KEY = 'haztakki-auth.remember';
-
     public static function isChoice(mixed $value): bool
     {
-        return is_string($value) && array_key_exists($value, AuthConfig::rememberChoices());
+        return is_string($value) && array_key_exists($value, AuthConfiguration::rememberChoices());
     }
 
     /**
@@ -33,7 +31,7 @@ class RememberService
             return null;
         }
 
-        $choice = $remember === true ? AuthConfig::string('remember.default') : $remember;
+        $choice = $remember === true ? AuthConfiguration::string('remember.default') : $remember;
 
         if (! static::isChoice($choice)) {
             throw Errors::on('remember', 'validation.in', ['attribute' => 'remember']);
@@ -57,7 +55,7 @@ class RememberService
     {
         $choice = SignInRequest::takeRememberChoice() ?? $this->resolve(true);
 
-        $minutes = AuthConfig::rememberChoices()[$choice] ?? null;
+        $minutes = AuthConfiguration::rememberChoices()[$choice] ?? null;
 
         $until = $minutes === null
             ? null
@@ -85,7 +83,7 @@ class RememberService
             return true;
         }
 
-        Session::put(static::SESSION_KEY, $remembered);
+        Session::put($this->sessionKey(), $remembered);
 
         return true;
     }
@@ -95,7 +93,7 @@ class RememberService
      */
     public function current(): ?array
     {
-        $remembered = Session::get(static::SESSION_KEY);
+        $remembered = Session::get($this->sessionKey());
 
         return $this->isRemembered($remembered) ? $remembered : null;
     }
@@ -116,7 +114,8 @@ class RememberService
      */
     public function forget(): void
     {
-        Session::forget(static::SESSION_KEY);
+        Session::forget($this->sessionKey());
+
         UserCookie::forget($this->cookieName());
     }
 
@@ -134,7 +133,7 @@ class RememberService
 
     protected function store(User $user, SessionGuard $guard, string $choice, ?int $until): void
     {
-        Session::put(static::SESSION_KEY, [
+        Session::put($this->sessionKey(), [
             'choice' => $choice,
             'until' => $until,
         ]);
@@ -170,6 +169,11 @@ class RememberService
 
     protected function cookieName(): string
     {
-        return AuthConfig::string('remember.cookie');
+        return AuthConfiguration::string('remember.cookie');
+    }
+
+    protected function sessionKey(): string
+    {
+        return 'haztakki-auth.remember';
     }
 }

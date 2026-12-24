@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Support;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
@@ -14,35 +14,29 @@ use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Session;
 
 /**
- * The device making the current request: the token it was authenticated by, or the row for its session.
- *
  * @internal
  */
 class CurrentDevice
 {
-    protected const string TOKEN_DEVICE = 'haztakki-auth.token-device';
-
     public static function useToken(DeviceSession $device, ?HttpRequest $request = null): void
     {
-        ($request ?? Request::instance())->attributes->set(static::TOKEN_DEVICE, $device);
+        ($request ?? Request::instance())->attributes->set(static::tokenDeviceAttribute(), $device);
     }
 
     public static function forgetToken(?HttpRequest $request = null): void
     {
-        ($request ?? Request::instance())->attributes->remove(static::TOKEN_DEVICE);
+        ($request ?? Request::instance())->attributes->remove(static::tokenDeviceAttribute());
     }
 
     public static function token(?HttpRequest $request = null): ?DeviceSession
     {
-        $device = ($request ?? Request::instance())->attributes->get(static::TOKEN_DEVICE);
+        $device = ($request ?? Request::instance())->attributes->get(static::tokenDeviceAttribute());
 
         return $device instanceof DeviceSession ? $device : null;
     }
 
-    /**
-     * Whether the request is acting as its token's device. A browser's request that also carries a
-     * token stays the browser's, unless its route authenticates through a token guard instead.
-     */
+    // A browser's request that also carries a token stays the browser's,
+    // unless its route authenticates through a token guard instead.
     public static function isToken(?HttpRequest $request = null): bool
     {
         $request ??= Request::instance();
@@ -65,9 +59,6 @@ class CurrentDevice
         return Strings::filled(Session::getId());
     }
 
-    /**
-     * The current device row for the user, when there is one.
-     */
     public static function for(User $user): ?DeviceSession
     {
         $token = static::token();
@@ -83,10 +74,15 @@ class CurrentDevice
             return null;
         }
 
-        return AuthConfig::deviceSessionModel()::query()
-            ->where('user_id', $user->getKey())
-            ->where('session_id', $sessionId)
+        return AuthConfiguration::deviceSessionModel()::query()
+            ->belongingTo($user)
+            ->withSessionId($sessionId)
             ->first();
+    }
+
+    protected static function tokenDeviceAttribute(): string
+    {
+        return 'haztakki-auth.token-device';
     }
 
     protected static function startedSessionId(): ?string

@@ -93,9 +93,9 @@ it('builds the same tables with the split migrations as the ones they replaced',
         (require dirname(__DIR__, 2).'/database/migrations/2026_11_01_000015_create_device_sessions_table.php')->up();
 
         if ($when === 'before') {
-            (require dirname(__DIR__).'/Fixtures/migrations/add_auth_columns_to_users_table.php')->up();
+            (require dirname(__DIR__).'/Fixtures/upgrade/database/migrations/add_auth_columns_to_users_table.php')->up();
 
-            (require dirname(__DIR__).'/Fixtures/migrations/add_tokens_to_device_sessions_table.php')->up();
+            (require dirname(__DIR__).'/Fixtures/upgrade/database/migrations/add_tokens_to_device_sessions_table.php')->up();
         } else {
             runMigrations('*_column_to_users_table.php');
 

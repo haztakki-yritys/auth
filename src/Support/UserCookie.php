@@ -16,8 +16,6 @@ use Illuminate\Support\Facades\Date;
  */
 class UserCookie
 {
-    public const int BROWSER_COOKIE_LIMIT_IN_MINUTES = 60 * 24 * 400;
-
     /**
      * @param  array<string, scalar|null>  $payload
      */
@@ -74,7 +72,13 @@ class UserCookie
     public static function minutesUntil(?int $until): int
     {
         return $until === null
-            ? static::BROWSER_COOKIE_LIMIT_IN_MINUTES
+            ? static::browserCookieLimitInMinutes()
             : max(1, (int) ceil(($until - Date::now()->getTimestamp()) / 60));
+    }
+
+    // Browsers cap a cookie's lifetime at 400 days.
+    public static function browserCookieLimitInMinutes(): int
+    {
+        return 60 * 24 * 400;
     }
 }

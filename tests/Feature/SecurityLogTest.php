@@ -21,11 +21,11 @@ use Illuminate\Support\Facades\Request;
 use Illuminate\Validation\ValidationException;
 use PragmaRX\Google2FA\Google2FA;
 
-beforeEach(function () {
+beforeEach(function (): void {
     Notification::fake();
 });
 
-it('fires an event and logs it when the password changes', function () {
+it('fires an event and logs it when the password changes', function (): void {
     Event::fake([PasswordChanged::class]);
 
     $user = User::factory()
@@ -36,7 +36,7 @@ it('fires an event and logs it when the password changes', function () {
     Event::assertDispatched(PasswordChanged::class, fn (PasswordChanged $event): bool => $event->user->is($user));
 });
 
-it('gives every security event a base class to listen for', function () {
+it('gives every security event a base class to listen for', function (): void {
     $heard = [];
 
     Event::listen(SecurityActivity::class, function (SecurityActivity $event) use (&$heard): void {
@@ -47,10 +47,15 @@ it('gives every security event a base class to listen for', function () {
         ->create();
 
     $this->confirmIdentity($user, ConfirmationMethod::Password);
+
     $user->enableTwoFactor();
+
     $user->confirmTwoFactor((new Google2FA)->getCurrentOtp((string) $user->twoFactorSecret()));
+
     $user->regenerateTwoFactorRecoveryCodes();
+
     $this->confirmIdentity($user);
+
     $user->disableTwoFactor();
 
     expect($heard)->toBe([
@@ -63,7 +68,7 @@ it('gives every security event a base class to listen for', function () {
     ]);
 });
 
-it('logs sign-ins, failed attempts, and changes', function () {
+it('logs sign-ins, failed attempts, and changes', function (): void {
     $user = User::factory()
         ->create();
 
@@ -75,6 +80,7 @@ it('logs sign-ins, failed attempts, and changes', function () {
     }
 
     $signInService->attemptPassword($user->email, 'password', false, Request::instance());
+
     $user->changePassword('a-new-password-123');
 
     expect(
@@ -91,7 +97,7 @@ it('logs sign-ins, failed attempts, and changes', function () {
     $this->assertSecurityLogged($user, 'sign_in_failed');
 });
 
-it('records where an entry came from and any details', function () {
+it('records where an entry came from and any details', function (): void {
     $user = User::factory()
         ->create();
 
@@ -109,7 +115,7 @@ it('records where an entry came from and any details', function () {
         ->toBeFalse();
 });
 
-it('logs nothing with the feature off', function () {
+it('logs nothing with the feature off', function (): void {
     Config::set('haztakki-auth.features.security_log', false);
 
     $user = User::factory()
@@ -120,14 +126,16 @@ it('logs nothing with the feature off', function () {
     expect(SecurityEvent::query()->count())->toBe(0);
 });
 
-it('prunes old entries', function () {
+it('prunes old entries', function (): void {
     $user = User::factory()
         ->create();
 
     Date::setTestNow('2025-01-01');
+
     App::make(SecurityLogService::class)->record($user, 'old');
 
     Date::setTestNow('2026-06-01');
+
     App::make(SecurityLogService::class)->record($user, 'recent');
 
     $this->artisan('haztakki:auth:prune')->assertSuccessful();
@@ -139,20 +147,21 @@ it('prunes old entries', function () {
     )->toBe(['recent']);
 });
 
-it('carries no secrets in the two-factor event', function () {
+it('carries no secrets in the two-factor event', function (): void {
     $user = User::factory()
         ->create();
 
     expect((new TwoFactorEnabled($user))->details())->toBe([]);
 });
 
-it('doesn\'t log signing out of another guard, even once the application switches to it', function () {
+it('doesn\'t log signing out of another guard, even once the application switches to it', function (): void {
     Config::set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
 
     $user = User::factory()
         ->create();
 
     Auth::shouldUse('admin');
+
     Event::dispatch(new Logout('admin', $user));
 
     $this->assertSecurityNotLogged($user, 'signed_out');
@@ -162,7 +171,7 @@ it('doesn\'t log signing out of another guard, even once the application switche
     $this->assertSecurityLogged($user, 'signed_out');
 });
 
-it('doesn\'t log signing in with another guard', function () {
+it('doesn\'t log signing in with another guard', function (): void {
     Config::set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
 
     $user = User::factory()
@@ -173,7 +182,7 @@ it('doesn\'t log signing in with another guard', function () {
     $this->assertSecurityNotLogged($user, 'signed_in');
 });
 
-it('doesn\'t log a failed sign-in with another guard', function () {
+it('doesn\'t log a failed sign-in with another guard', function (): void {
     Config::set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
 
     $user = User::factory()

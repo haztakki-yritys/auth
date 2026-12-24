@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\OneTimeCodePurpose;
 use Haztakki\Auth\Enums\PhoneChange;
@@ -22,11 +22,7 @@ use Haztakki\Auth\Support\Strings;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Notification;
 
-/**
- * Changes a person's name, email, and phone. Each method saves onto the User
- * it's given, so it never needs refreshing, and update(), verifyPhone(),
- * and requestPhoneRemoval() return it, ready to answer with.
- */
+// Each method saves onto the User it's given, so the caller never needs to refresh it.
 class ProfileService
 {
     public function __construct(
@@ -34,12 +30,10 @@ class ProfileService
         protected ThrottleService $throttleService,
         protected AccountSecurityService $accountSecurityService,
         protected ReclaimableEmailService $reclaimableEmailService,
-        protected ConfirmationSession $confirmationSession,
+        protected ConfirmationSessionService $confirmationSessionService,
     ) {}
 
     /**
-     * Returns the person, changed in place, so it can be answered with as it is.
-     *
      * @template TUser of User
      *
      * @param  TUser  $user
@@ -52,6 +46,7 @@ class ProfileService
             $this->lockAndRefresh($user);
 
             $changesPhone = Feature::Phone->isEnabled() && array_key_exists('phone', $input);
+
             $phone = $changesPhone ? Strings::filled($input['phone']) : null;
 
             if ($phone !== null) {
@@ -61,12 +56,7 @@ class ProfileService
             $newEmail = $this->newEmail($user, $input['email']);
 
             if ($newEmail !== null) {
-                $this->confirmationSession->ensureConfirmed($user, 'email', 'Confirm it\'s you before changing your email address.');
-                $this->throttleService->hit('email_changes', (string) $user->getKey(), 'email');
-
-                $user->forceFill([
-                    'pending_email' => $newEmail,
-                ]);
+                $this->stageEmail($user, $newEmail);
             }
 
             $user->forceFill([
@@ -78,6 +68,7 @@ class ProfileService
             }
 
             $phoneToVerify = $this->phoneToVerify($user);
+
             $phoneToRemove = $this->phoneToRemove($user);
 
             if ($phoneToVerify !== null || $phoneToRemove !== null) {
@@ -85,6 +76,7 @@ class ProfileService
             }
 
             $this->saveChanges($user);
+
             $this->sendConfirmations($user, $newEmail, $phoneToVerify, $phoneToRemove);
         });
 
@@ -101,9 +93,7 @@ class ProfileService
     {
         Feature::Phone->ensureEnabled();
 
-        if (! $user->hasPhone()) {
-            throw Errors::on('phone', 'There is no phone number to remove.');
-        }
+        $this->ensureHasPhone($user);
 
         return $this->update($user, [
             'name' => $user->name,
@@ -125,6 +115,7 @@ class ProfileService
         $user->refresh();
 
         $removing = $user->pending_phone_removal;
+
         $phone = $removing ? $this->currentPhoneOrFail($user) : $this->pendingPhoneOrFail($user);
 
         $this->ensureValidCode($user, $phone, $removing ? OneTimeCodePurpose::RemovePhone : OneTimeCodePurpose::VerifyPhone, $code);
@@ -132,9 +123,7 @@ class ProfileService
         $change = $user->getConnection()->transaction(function () use ($user, $removing, $phone): PhoneChange {
             $this->lockAndRefresh($user);
 
-            if ($removing !== $user->pending_phone_removal || $phone !== ($removing ? $user->phone : $user->pending_phone)) {
-                throw Errors::codeIncorrectOrExpired();
-            }
+            $this->ensureSamePhoneChange($user, $removing, $phone);
 
             if ($removing) {
                 $user->fillWithoutPhone()->save();
@@ -151,7 +140,7 @@ class ProfileService
             return $change;
         });
 
-        $user->notify(AuthConfig::notification('phone_changed', $change, $phone));
+        $user->notify(AuthConfiguration::notification('phone_changed', $change, $phone));
 
         PhoneChanged::dispatch($user, $change);
 
@@ -186,7 +175,7 @@ class ProfileService
         ])
             ->save();
 
-        $user->notify(AuthConfig::notification('email_change_cancelled', $email));
+        $user->notify(AuthConfiguration::notification('email_change_cancelled', $email));
 
         return true;
     }
@@ -209,10 +198,17 @@ class ProfileService
         $user->save();
 
         if ($phone !== null) {
-            $user->notify(AuthConfig::notification('phone_change_cancelled', $phone));
+            $user->notify(AuthConfiguration::notification('phone_change_cancelled', $phone));
         }
 
         return true;
+    }
+
+    // The link is only for the account that asked, so another account
+    // signed in on the same browser can't take the address with it.
+    public function confirmEmailChangeAs(User $signedInUser, User $user, string $email): bool
+    {
+        return $user->is($signedInUser) && $this->confirmEmailChange($user, $email);
     }
 
     public function confirmEmailChange(User $user, string $email): bool
@@ -225,6 +221,7 @@ class ProfileService
             }
 
             $oldEmail = $user->email;
+
             $reclaimExpiresAt = $user->hasVerifiedEmail() ? $this->reclaimableEmailService->hold($user, $oldEmail) : null;
 
             $user->fillVerifiedEmail($email)->save();
@@ -239,10 +236,10 @@ class ProfileService
         [$oldEmail, $reclaimExpiresAt] = $changed;
 
         if ($reclaimExpiresAt instanceof CarbonInterface) {
-            Notification::route('mail', $oldEmail)->notify(AuthConfig::notification('email_changed', $oldEmail, $email, $this->reclaimAccountUrl($user, $oldEmail, $reclaimExpiresAt)));
+            Notification::route('mail', $oldEmail)->notify(AuthConfiguration::notification('email_changed', $oldEmail, $email, $this->reclaimAccountUrl($user, $oldEmail, $reclaimExpiresAt)));
         }
 
-        $user->notify(AuthConfig::notification('email_changed', $oldEmail, $email));
+        $user->notify(AuthConfiguration::notification('email_changed', $oldEmail, $email));
 
         EmailChanged::dispatch($user, $oldEmail, $email);
 
@@ -284,7 +281,7 @@ class ProfileService
         [$hadTwoFactor, $replacedEmail, $removed] = $reclaimed;
 
         if ($replacedEmail !== $email) {
-            Notification::route('mail', $replacedEmail)->notify(AuthConfig::notification('account_reclaimed', $email));
+            Notification::route('mail', $replacedEmail)->notify(AuthConfiguration::notification('account_reclaimed', $email));
         }
 
         AccountReclaimed::dispatch($user, $email, $removed);
@@ -325,6 +322,32 @@ class ProfileService
         return $email !== $user->email && $email !== $user->pending_email ? $email : null;
     }
 
+    protected function stageEmail(User $user, string $email): void
+    {
+        $this->confirmationSessionService->ensureConfirmed($user, 'email', 'haztakki-auth::identity_confirmation.required_before.changing_email');
+
+        $this->throttleService->hit('email_changes', (string) $user->getKey(), 'email');
+
+        $user->forceFill([
+            'pending_email' => $email,
+        ]);
+    }
+
+    protected function ensureHasPhone(User $user): void
+    {
+        if (! $user->hasPhone()) {
+            throw Errors::on('phone', 'haztakki-auth::profile.no_phone_to_remove');
+        }
+    }
+
+    // The code was checked before the row was locked, so a change made since then voids it.
+    protected function ensureSamePhoneChange(User $user, bool $removing, string $phone): void
+    {
+        if ($removing !== $user->pending_phone_removal || $phone !== ($removing ? $user->phone : $user->pending_phone)) {
+            throw Errors::codeIncorrectOrExpired();
+        }
+    }
+
     protected function throttlePhoneCodes(User $user): void
     {
         $this->throttleService->hitAll([
@@ -338,7 +361,7 @@ class ProfileService
         PhoneNumber::ensureValid($phone);
 
         if ($phone !== $user->phone && $phone !== $user->pending_phone) {
-            $this->confirmationSession->ensureConfirmed($user, 'phone', 'Confirm it\'s you before adding a phone number.');
+            $this->confirmationSessionService->ensureConfirmed($user, 'phone', 'haztakki-auth::identity_confirmation.required_before.adding_phone');
         }
     }
 
@@ -409,7 +432,7 @@ class ProfileService
         $phone = Strings::filled($user->phone);
 
         if ($phone === null) {
-            throw Errors::on('code', 'There is no phone number waiting to be removed.');
+            throw Errors::on('code', 'haztakki-auth::profile.no_phone_removal_pending');
         }
 
         return $phone;
@@ -427,7 +450,7 @@ class ProfileService
         $pendingPhone = Strings::filled($user->pending_phone);
 
         if ($pendingPhone === null) {
-            throw Errors::on('code', 'There is no phone number waiting to be verified.');
+            throw Errors::on('code', 'haztakki-auth::profile.no_phone_verification_pending');
         }
 
         return $pendingPhone;
@@ -470,11 +493,11 @@ class ProfileService
 
     protected function sendEmailChangeConfirmation(User $user, string $email): void
     {
-        $url = EmailUrl::signed('email_change_confirm', $user, Date::now()->addMinutes(AuthConfig::integer('email_changes.expiry_in_minutes')), [
+        $url = EmailUrl::signed('email_change_confirm', $user, Date::now()->addMinutes(AuthConfiguration::integer('email_changes.expiry_in_minutes')), [
             'email' => $email,
         ]);
 
-        Notification::route('mail', $email)->notify(AuthConfig::notification('confirm_email_change', $email, $url));
+        Notification::route('mail', $email)->notify(AuthConfiguration::notification('confirm_email_change', $email, $url));
     }
 
     protected function lockAndRefresh(User $user): void

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Support;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Guards\TokenGuard;
 use Haztakki\Auth\Models\User;
 use Illuminate\Auth\SessionGuard;
@@ -16,17 +16,15 @@ use Illuminate\Support\Facades\Session;
 use LogicException;
 
 /**
- * The guard the package signs people in and out on, and reads them from.
- *
  * @internal
  */
 class CurrentGuard
 {
-    /**
-     * A token guard when the route's middleware chose one, so an application's token
-     * is what counts. Otherwise the configured guard, or, with none, the default
-     * guard as the route's middleware left it, like the one auth:admin sets.
-     */
+    // A token guard chosen by the route's middleware comes
+    // first, so an application's token is what counts.
+    // Otherwise the configured guard, or, with none,
+    // the default guard as the route's middleware
+    // left it, such as the one auth:admin sets.
     public static function name(): string
     {
         $default = Auth::getDefaultDriver();
@@ -35,7 +33,7 @@ class CurrentGuard
             return $default;
         }
 
-        return AuthConfig::configuredGuard() ?? $default;
+        return AuthConfiguration::configuredGuard() ?? $default;
     }
 
     public static function get(): Guard
@@ -80,10 +78,7 @@ class CurrentGuard
         static::endSession();
     }
 
-    /**
-     * Ends the session's sign-in, with a new session ID and CSRF token. A shared
-     * session keeps the default guard's part, and forgets only the package's.
-     */
+    // A shared session keeps the default guard's part, and forgets only the package's.
     public static function endSession(): void
     {
         static::clearSession();
@@ -91,9 +86,6 @@ class CurrentGuard
         Session::regenerateToken();
     }
 
-    /**
-     * Empties the session under a new ID, or, when it's shared, forgets the package's part.
-     */
     public static function clearSession(): void
     {
         if (! static::sharesSession()) {
@@ -107,31 +99,27 @@ class CurrentGuard
         Session::regenerate(true);
     }
 
-    /**
-     * Whether the application's default guard keeps its own sign-in in the session
-     * the configured guard uses, as a game's players do while staff use "web".
-     */
+    // The application's default guard may keep its own sign-in in the session that
+    // the configured guard uses, as a game's players do while staff use "web".
     public static function sharesSession(): bool
     {
-        $configured = AuthConfig::configuredGuard();
+        $configured = AuthConfiguration::configuredGuard();
 
-        $default = App::make(AppGuard::class)->name;
+        $default = App::make(ApplicationGuard::class)->name;
 
         return $configured !== null && $configured !== $default && Auth::guard($default) instanceof SessionGuard;
     }
 
     /**
-     * What the package keeps in a session: the configured guard's sign-in, and its own data.
-     *
      * @return list<string>
      */
     public static function sessionKeys(): array
     {
-        $guard = Auth::guard(AuthConfig::guard());
+        $guard = Auth::guard(AuthConfiguration::guard());
 
         return [
             ...$guard instanceof SessionGuard ? [$guard->getName()] : [],
-            'password_hash_'.AuthConfig::guard(),
+            'password_hash_'.AuthConfiguration::guard(),
             'auth.password_confirmed_at',
             'haztakki-auth',
         ];

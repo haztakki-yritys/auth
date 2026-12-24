@@ -20,7 +20,7 @@ class TokenGuards
         $names = [];
 
         foreach (Config::array('auth.guards', []) as $name => $guard) {
-            if (is_string($name) && is_array($guard) && ($guard['driver'] ?? null) === TokenGuard::DRIVER) {
+            if (is_string($name) && is_array($guard) && ($guard['driver'] ?? null) === TokenGuard::driver()) {
                 $names[] = $name;
             }
         }

@@ -4,37 +4,21 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Support;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\Enums\TokenKeyUse;
 use Haztakki\Auth\Exceptions\TokenKeyException;
 use Illuminate\Support\Facades\Config;
 use SensitiveParameter;
 
+// The master key is never used directly. Each use gets its own key, derived with HKDF.
 /**
- * The secret application tokens, sign-in challenges, device keys, and trust keys are hashed with.
- *
- * The master key is never used directly. Each use gets its own key, derived with HKDF.
- *
  * @internal
  */
 class TokenKeys
 {
-    public const string TOKENS = 'haztakki-auth/tokens/v1';
-
-    public const string CHALLENGES = 'haztakki-auth/challenges/v1';
-
-    public const string DEVICE_KEYS = 'haztakki-auth/device-keys/v1';
-
-    public const string TRUST_KEYS = 'haztakki-auth/trust-keys/v1';
-
-    public const string DPOP_NONCES = 'haztakki-auth/dpop-nonces/v1';
-
-    protected const string KEY_ID = 'haztakki-auth/key-id/v1';
-
-    protected const int KEY_BYTES = 32;
-
     public static function generate(): string
     {
-        return 'base64:'.base64_encode(random_bytes(32));
+        return 'base64:'.base64_encode(random_bytes(static::keyBytes()));
     }
 
     public static function isConfigured(): bool
@@ -48,16 +32,14 @@ class TokenKeys
         }
     }
 
-    /**
-     * Checks both settings, so a mistake in either fails closed.
-     */
+    // Checks both settings, so a mistake in either fails closed.
     public static function current(): string
     {
-        $key = static::decode(AuthConfig::value('tokens.key'), 'tokens.key')
+        $key = static::decode(AuthConfiguration::value('tokens.key'), 'tokens.key')
             ?? throw TokenKeyException::missing();
 
-        if (static::isAppKey($key)) {
-            throw TokenKeyException::sameAsAppKey();
+        if (static::isApplicationKey($key)) {
+            throw TokenKeyException::sameAsApplicationKey();
         }
 
         foreach (static::previous() as $previous) {
@@ -74,7 +56,7 @@ class TokenKeys
      */
     public static function previous(): array
     {
-        $configured = AuthConfig::value('tokens.previous_keys');
+        $configured = AuthConfiguration::value('tokens.previous_keys');
 
         $keys = is_array($configured) ? $configured : explode(',', is_string($configured) ? $configured : '');
 
@@ -88,8 +70,8 @@ class TokenKeys
             $decoded = static::decode(trim($key), 'tokens.previous_keys')
                 ?? throw TokenKeyException::invalid('tokens.previous_keys');
 
-            if (static::isAppKey($decoded)) {
-                throw TokenKeyException::sameAsAppKey();
+            if (static::isApplicationKey($decoded)) {
+                throw TokenKeyException::sameAsApplicationKey();
             }
 
             $previous[] = $decoded;
@@ -99,8 +81,6 @@ class TokenKeys
     }
 
     /**
-     * The current key first, then each previous key.
-     *
      * @return list<string>
      */
     public static function all(): array
@@ -108,22 +88,20 @@ class TokenKeys
         return [static::current(), ...static::previous()];
     }
 
-    public static function derive(#[SensitiveParameter] string $key, string $use): string
+    public static function derive(#[SensitiveParameter] string $key, TokenKeyUse $use): string
     {
-        return hash_hkdf('sha256', $key, 32, $use);
+        return hash_hkdf('sha256', $key, static::keyBytes(), $use->value);
     }
 
-    public static function hash(#[SensitiveParameter] string $value, string $use, #[SensitiveParameter] ?string $key = null): string
+    public static function hash(#[SensitiveParameter] string $value, TokenKeyUse $use, #[SensitiveParameter] ?string $key = null): string
     {
         return hash_hmac('sha256', $value, static::derive($key ?? static::current(), $use));
     }
 
-    /**
-     * A short name for a key, which says nothing about the key itself.
-     */
+    // A short name that says nothing about the key itself.
     public static function id(#[SensitiveParameter] ?string $key = null): string
     {
-        return substr(hash_hmac('sha256', 'key-id', static::derive($key ?? static::current(), static::KEY_ID)), 0, 16);
+        return substr(hash_hmac('sha256', 'key-id', static::derive($key ?? static::current(), TokenKeyUse::KeyId)), 0, 16);
     }
 
     protected static function decode(mixed $value, string $setting): ?string
@@ -140,23 +118,31 @@ class TokenKeys
 
         $decoded = base64_decode(substr($value, 7), true);
 
-        if ($decoded === false || strlen($decoded) !== static::KEY_BYTES) {
+        if ($decoded === false || strlen($decoded) !== static::keyBytes()) {
             throw TokenKeyException::invalid($setting);
         }
 
         return $decoded;
     }
 
-    protected static function isAppKey(#[SensitiveParameter] string $key): bool
+    protected static function isApplicationKey(#[SensitiveParameter] string $key): bool
     {
-        $appKey = Config::get('app.key');
+        $applicationKey = Config::get('app.key');
 
-        if (! is_string($appKey) || $appKey === '') {
+        if (! is_string($applicationKey) || $applicationKey === '') {
             return false;
         }
 
-        $decoded = str_starts_with($appKey, 'base64:') ? base64_decode(substr($appKey, 7), true) : $appKey;
+        $decoded = str_starts_with($applicationKey, 'base64:') ? base64_decode(substr($applicationKey, 7), true) : $applicationKey;
 
-        return hash_equals($appKey, $key) || (is_string($decoded) && hash_equals($decoded, $key));
+        return hash_equals($applicationKey, $key) || (is_string($decoded) && hash_equals($decoded, $key));
+    }
+
+    /**
+     * @return positive-int
+     */
+    protected static function keyBytes(): int
+    {
+        return 32;
     }
 }

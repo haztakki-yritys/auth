@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Notifications\Messages\UnbrandedMailMessage;
 use Haztakki\Auth\Support\EmailUrl;
@@ -34,11 +34,11 @@ class AuthEmailService
     public function verifyEmailMessage(User $notifiable, string $url): MailMessage
     {
         return (new UnbrandedMailMessage)
-            ->subject(Lang::get('Verify your email address'))
-            ->line(Lang::get('Confirm your email address to finish setting up your account.'))
-            ->action(Lang::get('Verify your email address'), $url)
-            ->linkExpiresIn(AuthConfig::integer('email_verification.expiry_in_minutes'))
-            ->line(Lang::get('If you didn\'t create an account, you can ignore this email.'));
+            ->subject(Lang::get('haztakki-auth::emails.verify_email.subject'))
+            ->line(Lang::get('haztakki-auth::emails.verify_email.introduction'))
+            ->action(Lang::get('haztakki-auth::emails.verify_email.action'), $url)
+            ->linkExpiresIn(AuthConfiguration::integer('email_verification.expiry_in_minutes'))
+            ->line(Lang::get('haztakki-auth::emails.verify_email.ignore'));
     }
 
     public function resetUrl(User $notifiable, string $token): string
@@ -52,21 +52,21 @@ class AuthEmailService
     public function resetPasswordMessage(User $notifiable, string $token): MailMessage
     {
         return (new UnbrandedMailMessage)
-            ->subject(Lang::get('Reset your password'))
-            ->line(Lang::get('Choose a new password for your account.'))
-            ->action(Lang::get('Reset your password'), $this->resetUrl($notifiable, $token))
+            ->subject(Lang::get('haztakki-auth::emails.reset_password.subject'))
+            ->line(Lang::get('haztakki-auth::emails.reset_password.introduction'))
+            ->action(Lang::get('haztakki-auth::emails.reset_password.action'), $this->resetUrl($notifiable, $token))
             ->linkExpiresIn($this->resetLinkLifetimeInMinutes())
-            ->line(Lang::get('If you didn\'t ask for this, you can ignore this email.'));
+            ->line(Lang::get('haztakki-auth::emails.ignore'));
     }
 
     protected function verificationExpiresAt(): CarbonInterface
     {
-        return Date::now()->addMinutes(AuthConfig::integer('email_verification.expiry_in_minutes'));
+        return Date::now()->addMinutes(AuthConfiguration::integer('email_verification.expiry_in_minutes'));
     }
 
     protected function resetLinkLifetimeInMinutes(): int
     {
-        $broker = AuthConfig::passwordBroker() ?? Config::string('auth.defaults.passwords');
+        $broker = AuthConfiguration::passwordBroker() ?? Config::string('auth.defaults.passwords');
 
         return Config::integer('auth.passwords.'.$broker.'.expire');
     }

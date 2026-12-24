@@ -13,6 +13,6 @@ trait HasSubject
 
     public function subject(): string
     {
-        return Lang::get($this->caseAttribute(Subject::class)->text);
+        return Lang::get($this->caseAttribute(Subject::class)->key);
     }
 }

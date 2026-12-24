@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\DpopMode;
 use Haztakki\Auth\Enums\Feature;
+use Haztakki\Auth\Enums\TokenKeyUse;
 use Haztakki\Auth\Events\DeviceTrusted;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\CurrentDevice;
@@ -23,8 +24,6 @@ use SensitiveParameter;
 
 class TrustedDeviceService
 {
-    protected const string RENEWED_TRUST_KEY = 'haztakki-auth.trusted-devices.renewed-trust-key';
-
     public function __construct(
         protected ImpersonationService $impersonationService,
     ) {}
@@ -33,7 +32,7 @@ class TrustedDeviceService
     {
         Feature::TrustedDevices->ensureEnabled();
 
-        $days = AuthConfig::integer('trusted_devices.trust_duration_in_days');
+        $days = AuthConfiguration::integer('trusted_devices.trust_duration_in_days');
 
         $this->queueCookie(
             $user,
@@ -45,18 +44,18 @@ class TrustedDeviceService
         DeviceTrusted::dispatch($user, $days);
     }
 
+    // It's encrypted under a key derived from the token key, so APP_KEY
+    // can't open it, and it's signed with the user's trust token, so
+    // forgetting devices ends it. With a DPoP key, it only works
+    // alongside that key, so a copy is of no use anywhere else.
     /**
      * @internal
-     *
-     * The value an application keeps in place of the trust cookie. It's encrypted under a key derived from the
-     * token key, so APP_KEY can't open it, and signed with the user's trust token, so forgetting devices ends
-     * it. With a DPoP key, it only works alongside that key, so a copy of it is of no use anywhere else.
      */
     public function trustClient(User $user, ?string $dpopJkt = null): string
     {
         Feature::TrustedDevices->ensureEnabled();
 
-        $days = AuthConfig::integer('trusted_devices.trust_duration_in_days');
+        $days = AuthConfiguration::integer('trusted_devices.trust_duration_in_days');
 
         $trustKey = $this->clientTrustKey(
             $user,
@@ -71,14 +70,12 @@ class TrustedDeviceService
         return $trustKey;
     }
 
-    /**
-     * The key that replaces the application's trust key, once it has changed its own password, turned two-factor
-     * on again, or signed the other devices out. Return it as `trust_key`, as the old key no longer works. Null
-     * when the request sent no good key, the application signed itself out too, or every device was forgotten.
-     */
+    // The application's trust key stops working once it changes its
+    // own password, turns two-factor on again, or signs the other
+    // devices out, so this one goes back to it as `trust_key`.
     public function renewedTrustKey(?Request $request = null): ?string
     {
-        $trustKey = ($request ?? RequestFacade::instance())->attributes->get(static::RENEWED_TRUST_KEY);
+        $trustKey = ($request ?? RequestFacade::instance())->attributes->get($this->renewedTrustKeyAttribute());
 
         return is_string($trustKey) ? $trustKey : null;
     }
@@ -102,9 +99,11 @@ class TrustedDeviceService
     public function forgetOtherDevices(User $user): void
     {
         $request = RequestFacade::instance();
+
         $impersonating = $this->impersonationService->isImpersonating();
 
         $until = $impersonating ? null : $this->trustedUntil($user, $request);
+
         $client = $impersonating ? null : $this->currentClientTrust($user, $request);
 
         if (! $this->clearToken($user)) {
@@ -120,7 +119,7 @@ class TrustedDeviceService
 
         // An application keeps its trust the same way, with a new key for the same time and DPoP key.
         if ($client !== null) {
-            $request->attributes->set(static::RENEWED_TRUST_KEY, $this->clientTrustKey($user, $client['until'], $client['jkt']));
+            $request->attributes->set($this->renewedTrustKeyAttribute(), $this->clientTrustKey($user, $client['until'], $client['jkt']));
         }
     }
 
@@ -129,7 +128,7 @@ class TrustedDeviceService
      */
     public function dropRenewedTrustKey(): void
     {
-        RequestFacade::instance()->attributes->remove(static::RENEWED_TRUST_KEY);
+        RequestFacade::instance()->attributes->remove($this->renewedTrustKeyAttribute());
     }
 
     public function forgetAllDevices(User $user): void
@@ -145,13 +144,11 @@ class TrustedDeviceService
     }
 
     /**
-     * What a still-good trust key holds: when it ends, and the DPoP key it works with.
-     *
      * @return array{until: int, jkt: ?string}|null
      */
     protected function clientTrust(User $user, #[SensitiveParameter] ?string $trustKey, ?string $dpopJkt): ?array
     {
-        if (! Feature::TrustedDevices->isEnabled() || $trustKey === null || strlen($trustKey) > 1000) {
+        if (! Feature::TrustedDevices->isEnabled() || $trustKey === null || strlen($trustKey) > $this->maxTrustKeyLength()) {
             return null;
         }
 
@@ -196,10 +193,8 @@ class TrustedDeviceService
         return null;
     }
 
+    // The token guard has already checked the request's proof against the DPoP key its token is bound to.
     /**
-     * The trust the application making this request holds, read from the `trust_key` it sent. Its DPoP key is
-     * the one its token is bound to, which the token guard has already checked the request's proof against.
-     *
      * @return array{until: int, jkt: ?string}|null
      */
     protected function currentClientTrust(User $user, Request $request): ?array
@@ -220,7 +215,7 @@ class TrustedDeviceService
         }
 
         // A second call in the same request reads the key the first one issued, as the old one no longer works.
-        $trustKey = $request->attributes->get(static::RENEWED_TRUST_KEY) ?? $request->input('trust_key');
+        $trustKey = $request->attributes->get($this->renewedTrustKeyAttribute()) ?? $request->input('trust_key');
 
         return is_string($trustKey) ? $this->clientTrust($user, $trustKey, $device->dpop_jkt) : null;
     }
@@ -270,6 +265,7 @@ class TrustedDeviceService
         }
 
         $token = $user->trusted_devices_token;
+
         $value = UserCookie::read($request, $this->cookieName(), $user);
 
         if (Strings::filled($token) === null || ! is_int($value['until'] ?? null) || ! is_string($value['signature'] ?? null)) {
@@ -287,7 +283,7 @@ class TrustedDeviceService
             return $token;
         }
 
-        $token = Str::random(64);
+        $token = Str::random($this->trustTokenLength());
 
         $user->forceFill([
             'trusted_devices_token' => $token,
@@ -304,11 +300,27 @@ class TrustedDeviceService
 
     protected function encrypter(#[SensitiveParameter] string $key): Encrypter
     {
-        return new Encrypter(TokenKeys::derive($key, TokenKeys::TRUST_KEYS), 'aes-256-gcm');
+        return new Encrypter(TokenKeys::derive($key, TokenKeyUse::TrustKeys), 'aes-256-gcm');
     }
 
     protected function cookieName(): string
     {
-        return AuthConfig::string('trusted_devices.cookie');
+        return AuthConfiguration::string('trusted_devices.cookie');
+    }
+
+    protected function renewedTrustKeyAttribute(): string
+    {
+        return 'haztakki-auth.trusted-devices.renewed-trust-key';
+    }
+
+    // Far longer than any trust key this issues, so junk isn't decrypted.
+    protected function maxTrustKeyLength(): int
+    {
+        return 1000;
+    }
+
+    protected function trustTokenLength(): int
+    {
+        return 64;
     }
 }

@@ -14,6 +14,7 @@ use Haztakki\Auth\Services\PasskeyService;
 use Haztakki\Auth\Services\SignInService;
 use Haztakki\Auth\Support\AndroidOrigin;
 use Haztakki\Auth\Support\Client;
+use Haztakki\Auth\Support\ClientSignIn;
 use Haztakki\Auth\Support\PasskeyCredential;
 use Haztakki\Auth\Testing\DpopKey;
 use Haztakki\Auth\Testing\FakePasskey;
@@ -30,12 +31,16 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
 
-const ANDROID_FINGERPRINT = 'FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C';
+function androidFingerprint(): string
+{
+    return 'FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C';
+}
 
-beforeEach(function () {
+beforeEach(function (): void {
     Notification::fake();
 
     Config::set('passkeys.relying_party_id', 'example.test');
+
     Config::set('passkeys.allowed_origins', ['https://example.test']);
 
     $this->key = new DpopKey;
@@ -75,19 +80,14 @@ function passkeySignIn(?Client $client = null, ?array $abilities = null): Client
     return App::make(SignInService::class)->forClient($client ?? passkeyClient(), $abilities);
 }
 
-function passkeyRequest(): Request
-{
-    return Request::create('https://example.test/api/sign-in/passkey', 'POST', server: ['REMOTE_ADDR' => '10.0.0.1']);
-}
-
-/**
- * Adds a passkey for the user the way an application would, through PasskeyService.
- */
 function addPasskey(User $user, FakePasskey $passkey): TestResponse
 {
     test()->actingAsDevice($user);
 
-    $options = test()->postJson('https://example.test/api/passkeys/options')->assertOk()->json();
+    $options = test()
+        ->postJson('https://example.test/api/passkeys/options')
+        ->assertOk()
+        ->json();
 
     return test()->postJson('https://example.test/api/passkeys', [
         'challenge' => $options['challenge'],
@@ -105,147 +105,186 @@ function registeredPasskey(User $user, ?FakePasskey $passkey = null): FakePasske
     return $passkey;
 }
 
-it('signs an application in with a passkey for a token, without a session', function () {
+it('signs an application in with a passkey for a token, without a session', function (): void {
     $user = User::factory()->create();
+
     $passkey = registeredPasskey($user);
 
     $options = passkeySignIn()->passkeyOptions();
 
-    expect($options->toArray())->toHaveKeys(['challenge', 'options'])
-        ->and($options->options['rpId'])->toBe('example.test')
-        ->and($options->options['allowCredentials'] ?? [])->toBe([]);
+    expect($options->toArray())
+        ->toHaveKeys(['challenge', 'options'])
+        ->and($options->options['rpId'])
+        ->toBe('example.test')
+        ->and($options->options['allowCredentials'] ?? [])
+        ->toBe([]);
 
-    $signIn = passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, passkeyRequest());
+    $signIn = passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, signInRequest('/api/sign-in/passkey'));
 
-    expect($signIn->result)->toBe(SignInResult::SignedIn)
-        ->and($signIn->toArray())->toHaveKeys(['token', 'device_key'])
-        ->and($signIn->token?->device->user_id)->toBe($user->getKey())
-        ->and(Auth::guard('web')->check())->toBeFalse();
+    expect($signIn->result)
+        ->toBe(SignInResult::SignedIn)
+        ->and($signIn->toArray())
+        ->toHaveKeys(['token', 'device_key'])
+        ->and($signIn->token?->device->user_id)
+        ->toBe($user->getKey())
+        ->and(Auth::guard('web')->check())
+        ->toBeFalse();
 
     $this->assertSecurityLogged($user, 'signed_in');
 });
 
-it('accepts a passkey alone with two-factor on, and cancels a pending two-factor reset', function () {
+it('accepts a passkey alone with two-factor on, and cancels a pending two-factor reset', function (): void {
     Config::set('haztakki-auth.features.two_factor_reset', true);
 
-    $user = User::factory()->withTwoFactor('TESTSECRET234567')->create();
+    $user = User::factory()
+        ->withTwoFactor('TESTSECRET234567')
+        ->create(['two_factor_reset_requested_at' => Date::now()]);
+
     $passkey = registeredPasskey($user);
 
-    $user->forceFill(['two_factor_reset_requested_at' => Date::now()])->save();
-
     $options = passkeySignIn()->passkeyOptions();
-    $signIn = passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, passkeyRequest());
 
-    expect($signIn->isSignedIn())->toBeTrue()
-        ->and($user->refresh()->two_factor_reset_requested_at)->toBeNull();
+    $signIn = passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, signInRequest('/api/sign-in/passkey'));
+
+    expect($signIn->isSignedIn())
+        ->toBeTrue()
+        ->and($user->refresh()->two_factor_reset_requested_at)
+        ->toBeNull();
 });
 
-it('keeps the abilities chosen when a passkey sign-in started', function () {
+it('keeps the abilities chosen when a passkey sign-in started', function (): void {
     $user = User::factory()->create();
+
     $passkey = registeredPasskey($user);
 
     $options = passkeySignIn(abilities: ['notes:read'])->passkeyOptions();
-    $signIn = passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, passkeyRequest());
+
+    $signIn = passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, signInRequest('/api/sign-in/passkey'));
 
     expect($signIn->token?->device->abilities)->toBe(['notes:read']);
 });
 
-it('gives a passkey sign-in the remember choice', function () {
+it('gives a passkey sign-in the remember choice', function (): void {
     Config::set('haztakki-auth.remember.choices_in_minutes', ['week' => 60 * 24 * 7]);
+
     Config::set('haztakki-auth.remember.default', 'week');
 
     $user = User::factory()->create();
+
     $passkey = registeredPasskey($user);
 
     $options = passkeySignIn()->passkeyOptions();
-    $signIn = passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), true, passkeyRequest());
 
-    expect($signIn->token?->device->expires_at?->toDateString())->toBe(Date::now()->addWeek()->toDateString());
+    $signIn = passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), true, signInRequest('/api/sign-in/passkey'));
+
+    $inAWeek = Date::now()
+        ->addWeek()
+        ->toDateString();
+
+    expect($signIn->token?->device->expires_at?->toDateString())->toBe($inAWeek);
 });
 
-it('uses a passkey challenge once, even when the passkey is refused', function () {
+it('uses a passkey challenge once, even when the passkey is refused', function (): void {
     $user = User::factory()->create();
+
     $passkey = registeredPasskey($user);
 
     $options = passkeySignIn()->passkeyOptions();
 
-    expect(fn () => passkeySignIn()->attemptPasskey($options->challenge, (new FakePasskey)->use($options), null, passkeyRequest()))
+    expect(fn (): ClientSignIn => passkeySignIn()->attemptPasskey($options->challenge, (new FakePasskey)->use($options), null, signInRequest('/api/sign-in/passkey')))
         ->toThrow(ValidationException::class, 'Passkey not recognized. It may have been removed from your account.');
 
-    expect(fn () => passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, passkeyRequest()))
+    expect(fn (): ClientSignIn => passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, signInRequest('/api/sign-in/passkey')))
         ->toThrow(ValidationException::class, 'Passkey verification session expired. Please try again.');
 });
 
-it('refuses a passkey response for another challenge', function () {
+it('refuses a passkey response for another challenge', function (): void {
     $user = User::factory()->create();
+
     $passkey = registeredPasskey($user);
 
     $options = passkeySignIn()->passkeyOptions();
-    $other = passkeySignIn()->passkeyOptions();
 
-    expect(fn () => passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($other), null, passkeyRequest()))
+    $otherOptions = passkeySignIn()->passkeyOptions();
+
+    expect(fn (): ClientSignIn => passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($otherOptions), null, signInRequest('/api/sign-in/passkey')))
         ->toThrow(ValidationException::class, 'Unable to verify passkey. Please try again.');
 });
 
-it('refuses a malformed passkey response', function () {
+it('refuses a malformed passkey response', function (): void {
     $options = passkeySignIn()->passkeyOptions();
 
-    passkeySignIn()->attemptPasskey($options->challenge, ['id' => 'x', 'rawId' => 'x', 'type' => 'public-key', 'response' => []], null, passkeyRequest());
+    passkeySignIn()->attemptPasskey($options->challenge, ['id' => 'x', 'rawId' => 'x', 'type' => 'public-key', 'response' => []], null, signInRequest('/api/sign-in/passkey'));
 })
     ->throws(ValidationException::class, 'Invalid credential format.');
 
-it('lets only the application holding the key that started a passkey sign-in finish it', function () {
+it('lets only the application holding the key that started a passkey sign-in finish it', function (): void {
     $user = User::factory()->create();
+
     $passkey = registeredPasskey($user);
 
     $options = passkeySignIn()->passkeyOptions();
 
-    expect(fn () => passkeySignIn(passkeyClient(new DpopKey))->attemptPasskey($options->challenge, $passkey->use($options), null, passkeyRequest()))
+    expect(fn (): ClientSignIn => passkeySignIn(passkeyClient(new DpopKey))->attemptPasskey($options->challenge, $passkey->use($options), null, signInRequest('/api/sign-in/passkey')))
         ->toThrow(DpopException::class);
 
-    expect(passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, passkeyRequest())->isSignedIn())->toBeTrue();
+    $signIn = passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, signInRequest('/api/sign-in/passkey'));
+
+    expect($signIn->isSignedIn())->toBeTrue();
 });
 
-it('treats a passkey challenge as no two-factor challenge, and leaves it alone when asked whose it is', function () {
+it('treats a passkey challenge as no two-factor challenge, and leaves it alone when asked whose it is', function (): void {
     $user = User::factory()->create();
+
     $passkey = registeredPasskey($user);
 
     $options = passkeySignIn()->passkeyOptions();
 
     expect(passkeySignIn()->challengedUser($options->challenge))->toBeNull();
 
-    expect(fn () => passkeySignIn()->completeTwoFactorChallenge($options->challenge, '123456', passkeyRequest()))
+    expect(fn (): ClientSignIn => passkeySignIn()->completeTwoFactorChallenge($options->challenge, '123456', signInRequest('/api/sign-in/passkey')))
         ->toThrow(ValidationException::class, 'This sign-in has expired. Please sign in again.');
 
-    expect(passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, passkeyRequest())->isSignedIn())->toBeTrue();
+    $signIn = passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, signInRequest('/api/sign-in/passkey'));
+
+    expect($signIn->isSignedIn())->toBeTrue();
 });
 
-it('refuses an application\'s passkey sign-in while passkeys are switched off', function () {
+it('refuses an application\'s passkey sign-in while passkeys are switched off', function (): void {
     Config::set('haztakki-auth.features.passkeys', false);
 
     passkeySignIn()->passkeyOptions();
 })
     ->throws(FeatureDisabledException::class);
 
-it('adds a passkey for an application and emails the person', function () {
+it('adds a passkey for an application and emails the person', function (): void {
     $user = User::factory()->create();
 
     registeredPasskey($user);
 
-    expect(Passkey::query()->whereBelongsTo($user)->pluck('name')->all())->toBe(['Pixel 9']);
+    $names = Passkey::query()
+        ->whereBelongsTo($user)
+        ->pluck('name')
+        ->all();
+
+    expect($names)->toBe(['Pixel 9']);
 
     Notification::assertSentTo($user, PasskeyChanged::class);
+
     $this->assertSecurityLogged($user, 'passkey_added');
 });
 
-it('accepts a registration challenge only from the device that asked for it', function () {
+it('accepts a registration challenge only from the device that asked for it', function (): void {
     $user = User::factory()->create();
+
     $passkey = new FakePasskey;
 
     $this->actingAsDevice($user);
+
     $options = $this->postJson('https://example.test/api/passkeys/options')->json();
 
     $this->actingAsDevice($user);
+
     $this->postJson('https://example.test/api/passkeys', [
         'challenge' => $options['challenge'],
         'name' => 'Pixel 9',
@@ -257,14 +296,16 @@ it('accepts a registration challenge only from the device that asked for it', fu
     expect(Passkey::query()->count())->toBe(0);
 });
 
-it('accepts a registration challenge only for the person it was given to', function () {
+it('accepts a registration challenge only for the person it was given to', function (): void {
     $user = User::factory()->create();
-    $other = User::factory()->create();
+
+    $otherUser = User::factory()->create();
 
     $this->actingAsDevice($user);
+
     $options = $this->postJson('https://example.test/api/passkeys/options')->json();
 
-    expect(fn () => App::make(PasskeyService::class)->register($other, $options['challenge'], 'Pixel 9', (new FakePasskey)->register($options['options'])))
+    expect(fn (): Passkey => App::make(PasskeyService::class)->register($otherUser, $options['challenge'], 'Pixel 9', (new FakePasskey)->register($options['options'])))
         ->toThrow(ValidationException::class, 'Passkey registration session expired. Please try again.');
 
     $this->postJson('https://example.test/api/passkeys', [
@@ -275,82 +316,106 @@ it('accepts a registration challenge only for the person it was given to', funct
         ->assertOk();
 });
 
-it('refuses a passkey from an origin that isn\'t allowed', function () {
+it('refuses a passkey from an origin that isn\'t allowed', function (): void {
     addPasskey(User::factory()->create(), new FakePasskey('https://elsewhere.test'))
         ->assertJsonValidationErrors(['credential' => 'Unable to register passkey. Please try again.']);
 });
 
-it('accepts an Android application\'s passkeys once its signing certificate is listed', function () {
+it('accepts an Android application\'s passkeys once its signing certificate is listed', function (): void {
     $user = User::factory()->create();
-    $android = new FakePasskey(AndroidOrigin::fromFingerprint(ANDROID_FINGERPRINT));
+
+    $android = new FakePasskey(AndroidOrigin::fromFingerprint(androidFingerprint()));
 
     addPasskey($user, $android)->assertJsonValidationErrors('credential');
 
-    Config::set('haztakki-auth.passkeys.android_certificate_fingerprints', ANDROID_FINGERPRINT.',');
+    Config::set('haztakki-auth.passkeys.android_certificate_fingerprints', androidFingerprint().',');
+
     (new AuthServiceProvider(App::getFacadeRoot()))->boot();
 
-    expect(Config::get('passkeys.allowed_origins'))->toBe(['https://example.test', AndroidOrigin::fromFingerprint(ANDROID_FINGERPRINT)]);
+    expect(Config::get('passkeys.allowed_origins'))->toBe(['https://example.test', AndroidOrigin::fromFingerprint(androidFingerprint())]);
 
     $passkey = registeredPasskey($user, $android);
 
     $options = passkeySignIn()->passkeyOptions();
 
-    expect(passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, passkeyRequest())->isSignedIn())->toBeTrue();
+    $signIn = passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, signInRequest('/api/sign-in/passkey'));
+
+    expect($signIn->isSignedIn())->toBeTrue();
 });
 
-it('logs and skips a mistyped Android fingerprint, leaving the others and the application running', function () {
+it('logs and skips a mistyped Android fingerprint, leaving the others and the application running', function (): void {
     Log::spy();
-    Config::set('haztakki-auth.passkeys.android_certificate_fingerprints', 'AB:CD,'.ANDROID_FINGERPRINT);
+
+    Config::set('haztakki-auth.passkeys.android_certificate_fingerprints', 'AB:CD,'.androidFingerprint());
 
     (new AuthServiceProvider(App::getFacadeRoot()))->boot();
 
-    expect(Config::get('passkeys.allowed_origins'))->toBe(['https://example.test', AndroidOrigin::fromFingerprint(ANDROID_FINGERPRINT)]);
-    Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message): bool => str_contains($message, '"AB:CD" is not a SHA-256 certificate fingerprint'));
+    expect(Config::get('passkeys.allowed_origins'))->toBe(['https://example.test', AndroidOrigin::fromFingerprint(androidFingerprint())]);
+
+    Log::shouldHaveReceived('warning')
+        ->once()
+        ->withArgs(fn (string $message): bool => str_contains($message, '"AB:CD" is not a SHA-256 certificate fingerprint'));
 });
 
-it('builds an Android origin from the base64url SHA-256 of the signing certificate', function () {
-    expect(AndroidOrigin::fromFingerprint(ANDROID_FINGERPRINT))
+it('builds an Android origin from the base64url SHA-256 of the signing certificate', function (): void {
+    expect(AndroidOrigin::fromFingerprint(androidFingerprint()))
         ->toBe('android:apk-key-hash:-sYXRdwJA3hvue3mKpYrOZ9zSPC7b4mbgzJmdZEDO5w')
-        ->and(AndroidOrigin::fromFingerprint(strtolower(str_replace(':', '', ANDROID_FINGERPRINT))))
-        ->toBe(AndroidOrigin::fromFingerprint(ANDROID_FINGERPRINT))
-        ->and(AndroidOrigin::fromFingerprints([ANDROID_FINGERPRINT, ' ', ANDROID_FINGERPRINT]))
-        ->toBe([AndroidOrigin::fromFingerprint(ANDROID_FINGERPRINT)]);
+        ->and(AndroidOrigin::fromFingerprint(strtolower(str_replace(':', '', androidFingerprint()))))
+        ->toBe(AndroidOrigin::fromFingerprint(androidFingerprint()))
+        ->and(AndroidOrigin::fromFingerprints([androidFingerprint(), ' ', androidFingerprint()]))
+        ->toBe([AndroidOrigin::fromFingerprint(androidFingerprint())]);
 });
 
-it('refuses a signing certificate fingerprint that isn\'t SHA-256', function () {
+it('refuses a signing certificate fingerprint that isn\'t SHA-256', function (): void {
     AndroidOrigin::fromFingerprint('AB:CD');
 })
     ->throws(InvalidArgumentException::class);
 
-it('lets an application remove its own passkey, never someone else\'s', function () {
+it('lets an application remove its own passkey, never someone else\'s', function (): void {
     $user = User::factory()->create();
-    $other = User::factory()->create();
-    registeredPasskey($user);
-    $passkey = Passkey::query()->whereBelongsTo($user)->sole();
 
-    expect(fn () => App::make(PasskeyService::class)->delete($other, $passkey))->toThrow(ValidationException::class);
+    $otherUser = User::factory()->create();
+
+    registeredPasskey($user);
+
+    $passkey = Passkey::query()
+        ->whereBelongsTo($user)
+        ->sole();
+
+    expect(function () use ($otherUser, $passkey): void {
+        App::make(PasskeyService::class)->delete($otherUser, $passkey);
+    })->toThrow(ValidationException::class);
 
     App::make(PasskeyService::class)->delete($user, $passkey);
 
     expect(Passkey::query()->count())->toBe(0);
 });
 
-it('refuses to remove an application\'s passkey while passkeys are switched off', function () {
+it('refuses to remove an application\'s passkey while passkeys are switched off', function (): void {
     $user = User::factory()->create();
+
     registeredPasskey($user);
-    $passkey = Passkey::query()->whereBelongsTo($user)->sole();
+
+    $passkey = Passkey::query()
+        ->whereBelongsTo($user)
+        ->sole();
 
     Config::set('haztakki-auth.features.passkeys', false);
 
-    expect(fn () => App::make(PasskeyService::class)->delete($user, $passkey))->toThrow(FeatureDisabledException::class);
+    expect(function () use ($user, $passkey): void {
+        App::make(PasskeyService::class)->delete($user, $passkey);
+    })->toThrow(FeatureDisabledException::class);
+
     expect(Passkey::query()->count())->toBe(1);
 });
 
-it('lets an application confirm it\'s them with a passkey, which counts for that application only', function () {
+it('lets an application confirm it\'s them with a passkey, which counts for that application only', function (): void {
     $user = User::factory()->create();
+
     $passkey = registeredPasskey($user);
 
     $this->actingAsDevice($user);
+
     $options = $this->postJson('https://example.test/api/identity-confirmation/passkey/options')->json();
 
     expect($options['options']['allowCredentials'][0]['id'])->toBe($passkey->id());
@@ -365,16 +430,21 @@ it('lets an application confirm it\'s them with a passkey, which counts for that
     $this->getJson('https://example.test/api/identity-confirmation')->assertJson(['confirmed' => true]);
 
     $this->actingAsDevice($user);
+
     $this->getJson('https://example.test/api/identity-confirmation')->assertJson(['confirmed' => false]);
 });
 
-it('never lets someone else\'s passkey confirm it\'s them', function () {
+it('never lets someone else\'s passkey confirm it\'s them', function (): void {
     $user = User::factory()->create();
-    $other = User::factory()->create();
+
+    $otherUser = User::factory()->create();
+
     registeredPasskey($user);
-    $othersPasskey = registeredPasskey($other);
+
+    $othersPasskey = registeredPasskey($otherUser);
 
     $this->actingAsDevice($user);
+
     $options = $this->postJson('https://example.test/api/identity-confirmation/passkey/options')->json();
 
     $this->postJson('https://example.test/api/identity-confirmation/passkey', [
@@ -388,10 +458,12 @@ it('signs an application in with a passkey for a token, skipping new-device veri
     Config::set('haztakki-auth.features.new_device_verification', true);
 
     $user = User::factory()->create();
+
     $passkey = registeredPasskey($user);
 
     $options = passkeySignIn()->passkeyOptions();
-    $signIn = passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, passkeyRequest());
+
+    $signIn = passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, signInRequest('/api/sign-in/passkey'));
 
     expect($signIn->result)
         ->toBe(SignInResult::SignedIn)
@@ -399,26 +471,39 @@ it('signs an application in with a passkey for a token, skipping new-device veri
         ->toBe($user->getKey());
 });
 
-it('accepts the credentials a passkey makes and uses under their own rules', function () {
+it('accepts the credentials a passkey makes and uses under their own rules', function (): void {
     $passkey = new FakePasskey;
+
     $registration = $passkey->register(passkeySignIn()->passkeyOptions()->options);
+
     $assertion = $passkey->use(passkeySignIn()->passkeyOptions()->options);
+
+    $registrationAsAssertion = Validator::make(['credential' => $registration], PasskeyCredential::assertionRules())
+        ->errors()
+        ->keys();
+
+    $assertionAsRegistration = Validator::make(['credential' => $assertion], PasskeyCredential::registrationRules())
+        ->errors()
+        ->keys();
 
     expect(Validator::make(['credential' => $registration], PasskeyCredential::registrationRules())->passes())
         ->toBeTrue()
         ->and(Validator::make(['credential' => $assertion], PasskeyCredential::assertionRules())->passes())
         ->toBeTrue()
-        ->and(Validator::make(['credential' => $registration], PasskeyCredential::assertionRules())->errors()->keys())
+        ->and($registrationAsAssertion)
         ->toBe(['credential.response.authenticatorData', 'credential.response.signature'])
-        ->and(Validator::make(['credential' => $assertion], PasskeyCredential::registrationRules())->errors()->keys())
+        ->and($assertionAsRegistration)
         ->toBe(['credential.response.attestationObject']);
 });
 
-it('refuses a credential whose fields are the wrong type', function (array $change, string $field) {
+it('refuses a credential whose fields are the wrong type', function (array $change, string $field): void {
     $credential = array_replace_recursive((new FakePasskey)->use(passkeySignIn()->passkeyOptions()->options), $change);
 
-    expect(Validator::make(['credential' => $credential], PasskeyCredential::assertionRules())->errors()->keys())
-        ->toBe([$field]);
+    $errors = Validator::make(['credential' => $credential], PasskeyCredential::assertionRules())
+        ->errors()
+        ->keys();
+
+    expect($errors)->toBe([$field]);
 })
     ->with([
         'a response that is a list' => [['response' => ['clientDataJSON' => ['a', 'b']]], 'credential.response.clientDataJSON'],
@@ -427,19 +512,25 @@ it('refuses a credential whose fields are the wrong type', function (array $chan
         'a numeric user handle' => [['response' => ['userHandle' => 42]], 'credential.response.userHandle'],
     ]);
 
-it('lets a credential leave out its user handle and attachment', function () {
+it('lets a credential leave out its user handle and attachment', function (): void {
     $credential = (new FakePasskey)->use(passkeySignIn()->passkeyOptions()->options);
+
     $credential['response']['userHandle'] = null;
+
     $credential['authenticatorAttachment'] = null;
 
     expect(Validator::make(['credential' => $credential], PasskeyCredential::assertionRules())->passes())
         ->toBeTrue();
 });
 
-it('lists the transports a new passkey reports as strings', function () {
+it('lists the transports a new passkey reports as strings', function (): void {
     $credential = (new FakePasskey)->register(passkeySignIn()->passkeyOptions()->options);
+
     $credential['response']['transports'] = ['internal', 7];
 
-    expect(Validator::make(['credential' => $credential], PasskeyCredential::registrationRules())->errors()->keys())
-        ->toBe(['credential.response.transports.1']);
+    $errors = Validator::make(['credential' => $credential], PasskeyCredential::registrationRules())
+        ->errors()
+        ->keys();
+
+    expect($errors)->toBe(['credential.response.transports.1']);
 });

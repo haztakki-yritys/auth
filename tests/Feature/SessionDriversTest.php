@@ -5,7 +5,7 @@ declare(strict_types=1);
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Services\AccountDeletionService;
 use Haztakki\Auth\Services\AccountSecurityService;
-use Haztakki\Auth\Support\AppGuard;
+use Haztakki\Auth\Support\ApplicationGuard;
 use Haztakki\Auth\Tests\Fixtures\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Session\CacheBasedSessionHandler;
@@ -27,15 +27,23 @@ function useSessionDriver(string $driver): void
         'redis' => ensureRedisIsRunning(),
         'database' => Schema::create('sessions', function (Blueprint $table): void {
             $table->string('id')->primary();
-            $table->foreignId('user_id')->nullable()->index();
+
+            $table->foreignId('user_id')
+                ->nullable()
+                ->index();
+
             $table->string('ip_address', 45)->nullable();
+
             $table->text('user_agent')->nullable();
+
             $table->longText('payload');
+
             $table->integer('last_activity')->index();
         }),
     };
 
     Config::set('session.driver', $driver);
+
     App::make('session')->forgetDrivers();
 }
 
@@ -44,9 +52,10 @@ function useSessionFolder(): void
     $folder = sys_get_temp_dir().'/haztakki-auth-sessions-'.Str::random(8);
 
     File::ensureDirectoryExists($folder);
+
     Config::set('session.files', $folder);
 
-    test()->beforeApplicationDestroyed(fn () => File::deleteDirectory($folder));
+    test()->beforeApplicationDestroyed(fn (): bool => File::deleteDirectory($folder));
 }
 
 function ensureRedisIsRunning(): void
@@ -58,7 +67,7 @@ function ensureRedisIsRunning(): void
     }
 }
 
-it('ends a device\'s session when signing it out, whichever driver stores it', function (string $driver) {
+it('ends a device\'s session when signing it out, whichever driver stores it', function (string $driver): void {
     useSessionDriver($driver);
 
     $user = User::factory()
@@ -68,7 +77,7 @@ it('ends a device\'s session when signing it out, whichever driver stores it', f
         ->for($user)
         ->create();
 
-    $other = DeviceSession::factory()
+    $otherDeviceSession = DeviceSession::factory()
         ->for($user)
         ->create([
             'session_id' => Str::random(40),
@@ -76,19 +85,19 @@ it('ends a device\'s session when signing it out, whichever driver stores it', f
 
     $handler = Session::getHandler();
 
-    $handler->write($other->session_id, serialize([
+    $handler->write($otherDeviceSession->session_id, serialize([
         'signed_in' => true,
     ]));
 
-    expect($handler->read($other->session_id))->not->toBe('');
+    expect($handler->read($otherDeviceSession->session_id))->not->toBe('');
 
-    App::make(AccountSecurityService::class)->signOutDevice($user, $other->identifier(), $current);
+    App::make(AccountSecurityService::class)->signOutDevice($user, $otherDeviceSession->identifier(), $current);
 
-    expect($handler->read($other->session_id))
+    expect($handler->read($otherDeviceSession->session_id))
         ->toBe('')
         ->and(
             DeviceSession::query()
-                ->whereKey($other->getKey())
+                ->whereKey($otherDeviceSession->getKey())
                 ->exists(),
         )
         ->toBeFalse();
@@ -99,9 +108,11 @@ it('ends a device\'s session when signing it out, whichever driver stores it', f
         'database',
     ]);
 
-it('ends every session when deleting an account, even when one has already gone from the store', function () {
-    Session::extend('forgetful', fn () => new CacheBasedSessionHandler(Cache::store('array'), 120));
+it('ends every session when deleting an account, even when one has already gone from the store', function (): void {
+    Session::extend('forgetful', fn (): CacheBasedSessionHandler => new CacheBasedSessionHandler(Cache::store('array'), 120));
+
     Config::set('session.driver', 'forgetful');
+
     App::make('session')->forgetDrivers();
 
     $user = User::factory()->create(['deletion_scheduled_at' => Date::now()->subDay()]);
@@ -115,6 +126,7 @@ it('ends every session when deleting an account, even when one has already gone 
         ->create();
 
     $handler = Session::getHandler();
+
     $handler->write($live->session_id, serialize(['signed_in' => true]));
 
     expect($handler->read($gone->session_id))
@@ -134,7 +146,7 @@ it('keeps the default guard\'s part of another device\'s session, whichever driv
 
     Config::set('haztakki-auth.guard', 'web');
 
-    App::instance(AppGuard::class, new AppGuard('player'));
+    App::instance(ApplicationGuard::class, new ApplicationGuard('player'));
 
     $user = User::factory()->create();
 
@@ -142,23 +154,23 @@ it('keeps the default guard\'s part of another device\'s session, whichever driv
         ->for($user)
         ->create();
 
-    $other = DeviceSession::factory()
+    $otherDeviceSession = DeviceSession::factory()
         ->for($user)
         ->create(['session_id' => Str::random(40)]);
 
     $handler = Session::getHandler();
 
-    $handler->write($other->session_id, serialize(['_token' => Str::random(40), 'seat' => 4, 'haztakki-auth' => ['remember' => 'week']]));
+    $handler->write($otherDeviceSession->session_id, serialize(['_token' => Str::random(40), 'seat' => 4, 'haztakki-auth' => ['remember' => 'week']]));
 
     if ($driver === 'database') {
         DB::table('sessions')
-            ->where('id', $other->session_id)
+            ->where('id', $otherDeviceSession->session_id)
             ->update(['ip_address' => '10.0.0.9']);
     }
 
-    App::make(AccountSecurityService::class)->signOutDevice($user, $other->identifier(), $current);
+    App::make(AccountSecurityService::class)->signOutDevice($user, $otherDeviceSession->identifier(), $current);
 
-    $stored = unserialize((clone $handler)->read($other->session_id));
+    $stored = unserialize((clone $handler)->read($otherDeviceSession->session_id));
 
     expect($stored['seat'] ?? null)
         ->toBe(4)
@@ -168,7 +180,7 @@ it('keeps the default guard\'s part of another device\'s session, whichever driv
     if ($driver === 'database') {
         expect(
             DB::table('sessions')
-                ->where('id', $other->session_id)
+                ->where('id', $otherDeviceSession->session_id)
                 ->value('ip_address'),
         )
             ->toBe('10.0.0.9');

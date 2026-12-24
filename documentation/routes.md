@@ -24,12 +24,12 @@ use Illuminate\Support\Facades\Route;
 
 Route::post('/logout', SignOutController::class)->name('logout');
 
-Route::middleware(['auth', 'signed'])->group(function () {
+Route::middleware(['auth', 'signed'])->group(function (): void {
     Route::get('/email/verify/{user}/{hash}', VerifyEmailController::class)->name('verification.verify');
     Route::get('/email/change/{user}', ConfirmEmailChangeController::class)->name('email.change.confirm');
 });
 
-Route::middleware('signed')->group(function () {
+Route::middleware('signed')->group(function (): void {
     Route::get('/account/reclaim/{user}', ShowReclaimAccount::class)->name('account.reclaim');
     Route::post('/account/reclaim/{user}', ReclaimAccountController::class);
 });
@@ -44,7 +44,7 @@ use App\Http\Controllers\Auth\ShowCompleteTwoFactorReset;
 use Haztakki\Auth\Http\Controllers\CancelTwoFactorResetController;
 use Haztakki\Auth\Http\Controllers\CompleteTwoFactorResetController;
 
-Route::middleware('signed')->group(function () {
+Route::middleware('signed')->group(function (): void {
     Route::get('/invitation/{user}', [AcceptInvitationController::class, 'show'])->name('invitation.accept');
     Route::post('/invitation/{user}', [AcceptInvitationController::class, 'store']);
 
@@ -61,7 +61,7 @@ You also need Laravel's `password.confirm` route, and with two-factor authentica
 `ShowReclaimAccount` shows a button that posts to the same address, query string included:
 
 ```blade
-<form method="POST" action="{{ request()->fullUrl() }}">
+<form method="POST" action="{{ Request::fullUrl() }}">
     @csrf
     <button type="submit">Reclaim my account</button>
 </form>
@@ -88,6 +88,8 @@ Auth's emails and redirects link to these named routes:
 | `security` | `security.edit` | Links in security emails |
 | `two_factor_reset_cancel` | `two-factor.reset.cancel` | The link that cancels a two-factor reset |
 | `two_factor_reset_complete` | `two-factor.reset.complete` | The link that finishes a two-factor reset |
+
+[Signing in with a provider](social-sign-in.md#signing-in-from-a-browser) needs a redirect route and a callback route of your own, which Auth never links to.
 
 Rename any of them in the `routes` configuration:
 
@@ -122,10 +124,12 @@ For a sign-out, `SignOutReason` has a message to show, and `SignOutNoticeService
 ```php
 use Haztakki\Auth\Enums\SignOutReason;
 use Haztakki\Auth\Services\SignOutNoticeService;
+use Illuminate\Contracts\View\View as ViewContract;
+use Illuminate\Support\Facades\View;
 
-public function create(Request $request, SignOutNoticeService $signOutNoticeService): View
+public function create(Request $request, SignOutNoticeService $signOutNoticeService): ViewContract
 {
-    return view('auth.login', [
+    return View::make('auth.login', [
         'signedOut' => SignOutReason::tryFrom($request->string('signed_out')->toString())?->message(),
         'note' => $request->filled('note') ? $signOutNoticeService->findNote($request->string('note')->toString()) : null,
     ]);
@@ -145,16 +149,19 @@ When it depends on the person, set it to a class that implements `Haztakki\Auth\
 ```php
 <?php
 
+declare(strict_types=1);
+
 namespace App\Auth;
 
 use Haztakki\Auth\Contracts\RedirectAfterSignIn;
 use Haztakki\Auth\Models\User;
+use Illuminate\Support\Facades\URL;
 
-class TeamHome implements RedirectAfterSignIn
+final class TeamHome implements RedirectAfterSignIn
 {
     public function url(User $user): string
     {
-        return route('teams.show', $user->current_team_id);
+        return URL::route('teams.show', $user->currentTeam);
     }
 }
 ```

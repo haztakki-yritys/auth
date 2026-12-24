@@ -11,15 +11,15 @@ enum SignOutReason: string
 {
     use HasMessage;
 
-    #[Message('You were signed out.')]
+    #[Message('haztakki-auth::sign_out.reasons.signed_out')]
     case SignedOut = 'signed_out';
 
-    #[Message('You have been signed out because your password was changed.')]
+    #[Message('haztakki-auth::sign_out.reasons.password_changed')]
     case PasswordChanged = 'password_changed';
 
-    #[Message('You have been signed out because your password was reset.')]
+    #[Message('haztakki-auth::sign_out.reasons.password_reset')]
     case PasswordReset = 'password_reset';
 
-    #[Message('You have been signed out because the account was reclaimed by its previous email address.')]
+    #[Message('haztakki-auth::sign_out.reasons.account_reclaimed')]
     case AccountReclaimed = 'account_reclaimed';
 }

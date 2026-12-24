@@ -14,9 +14,6 @@ use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Response as ResponseFactory;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Lets a token through only when it was issued for every ability named. A browser session has them all.
- */
 class RequireAbility
 {
     public static function using(string ...$abilities): string
@@ -56,7 +53,7 @@ class RequireAbility
     protected function refuse(string $ability): Response
     {
         return ResponseFactory::json([
-            'message' => Lang::get('This application isn\'t allowed to do that.'),
+            'message' => Lang::get('haztakki-auth::tokens.missing_ability'),
             'code' => 'missing_ability',
             'ability' => $ability,
         ], 403);

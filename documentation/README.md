@@ -15,6 +15,7 @@ Auth is an authentication back end for Laravel that works with any front end.
 - [Changing and resetting passwords](passwords.md)
 - [Two-factor authentication](two-factor-authentication.md)
 - [Passkeys](passkeys.md)
+- [Signing in with a provider](social-sign-in.md), such as Apple or Google
 - [Confirming identity](confirming-identity.md) before sensitive actions
 - [Applications and API tokens](api-clients.md)
 

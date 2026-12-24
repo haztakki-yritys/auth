@@ -17,7 +17,7 @@ Auth handles profile updates, with email and phone changes confirmed before they
 use Haztakki\Auth\Rules\InternationalPhone;
 use Haztakki\Auth\Rules\NotTakenByAnotherUser;
 
-public function update(Request $request): RedirectResponse
+public function update(Request $request, #[CurrentUser] User $user): RedirectResponse
 {
     $input = $request->validate([
         'name' => ['required', 'string', 'max:255'],
@@ -25,9 +25,9 @@ public function update(Request $request): RedirectResponse
         'phone' => ['nullable', new InternationalPhone, new NotTakenByAnotherUser(['phone'])],
     ]);
 
-    $request->user()->updateProfile($input);
+    $user->updateProfile($input);
 
-    return back()->with('status', 'Profile saved.');
+    return Redirect::back()->with('status', 'Profile saved.');
 }
 ```
 
@@ -36,7 +36,7 @@ The name is saved straight away. A new email address or phone number waits until
 `ProfileService` saves each change onto the user you pass it, so there's no need to refresh it. `update()`, `requestPhoneRemoval()`, and `verifyPhone()` return it, so an API can answer with it straight away:
 
 ```php
-return new UserResource($profileService->update($request->user(), $input));
+return new UserResource($profileService->update($user, $input));
 ```
 
 ## Email changes
@@ -72,7 +72,7 @@ When an email change is applied, the old address gets a link that lasts seven da
 
 The redirect may also carry one of two flags. `&two_factor_kept=1` means two-factor was kept, so show the new recovery codes once they sign in, and tell them to contact you if they didn't set two-factor up. `&two_factor_removed=1` means two-factor was removed, so ask them to set it up again. See [Messages after a redirect](routes.md#messages-after-a-redirect).
 
-`reclaimAccount()` returns a `ReclaimResult`, which is `Reclaimed`, `ReclaimedTwoFactorKept`, `ReclaimedTwoFactorRemoved`, `AlreadyReclaimed`, or `Failed`. `reclaimed()` is `true` for the first three. The `AccountReclaimed` event lists what it `removed`, from `phone`, `passkeys`, and `two_factor`, or `recovery_codes` when they were replaced.
+`reclaimAccount()` returns a `ReclaimResult`, which is `Reclaimed`, `ReclaimedTwoFactorKept`, `ReclaimedTwoFactorRemoved`, `AlreadyReclaimed`, or `Failed`. `reclaimed()` is `true` for the first three. The `AccountReclaimed` event lists what it `removed`, from `phone`, `passkeys`, `social_accounts`, and `two_factor`, or `recovery_codes` when they were replaced.
 
 The link works until it expires, even after later email changes or a password change. Reclaiming cancels the links sent for those later addresses. Each address an account moves away from is held for the account until its link expires, so nobody else can register with it or change to it.
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Tests\Fixtures;
 
+use Illuminate\Database\Eloquent\Factories\Attributes\UseModel;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Date;
@@ -13,10 +14,9 @@ use Illuminate\Support\Str;
 /**
  * @extends Factory<User>
  */
+#[UseModel(User::class)]
 class UserFactory extends Factory
 {
-    protected $model = User::class;
-
     /**
      * @return array<string, mixed>
      */

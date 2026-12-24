@@ -4,14 +4,16 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Models;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Database\Factories\DeviceSessionFactory;
 use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Models\Concerns\HasConfiguredIdentifier;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -105,16 +107,33 @@ class DeviceSession extends Model
     }
 
     /**
-     * Whether the token is bound to a key held by the application (DPoP), so it is useless without the key.
+     * @phpstan-assert-if-true string $this->session_id
      */
+    public function hasSession(): bool
+    {
+        return $this->session_id !== null;
+    }
+
+    public function hasPassedExpiry(): bool
+    {
+        return $this->expires_at !== null && ! $this->expires_at->isFuture();
+    }
+
+    /**
+     * @phpstan-assert-if-true Carbon $this->confirmed_at
+     */
+    public function isConfirmed(): bool
+    {
+        return $this->confirmed_at !== null;
+    }
+
+    // A token bound to a key the application holds (DPoP) is useless without the key.
     public function isBound(): bool
     {
         return $this->dpop_jkt !== null;
     }
 
-    /**
-     * A browser session can do anything its user can. A token can do what it was issued for.
-     */
+    // A browser session can do anything its user can. A token can do what it was issued for.
     public function can(string $ability): bool
     {
         if (! $this->isToken()) {
@@ -138,7 +157,7 @@ class DeviceSession extends Model
 
     public function getTable(): string
     {
-        return $this->table ?? AuthConfig::table('device_sessions');
+        return $this->table ?? AuthConfiguration::table('device_sessions');
     }
 
     /**
@@ -146,11 +165,29 @@ class DeviceSession extends Model
      */
     public function user(): BelongsTo
     {
-        return $this->belongsTo(AuthConfig::userModel(), 'user_id');
+        return $this->belongsTo(AuthConfiguration::userModel(), 'user_id');
     }
 
     public function isFor(User $user): bool
     {
         return $this->user_id === $user->getKey();
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function belongingTo(Builder $query, User $user): void
+    {
+        $query->where('user_id', $user->getKey());
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function withSessionId(Builder $query, string $sessionId): void
+    {
+        $query->where('session_id', $sessionId);
     }
 }

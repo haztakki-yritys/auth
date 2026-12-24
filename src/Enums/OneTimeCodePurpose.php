@@ -11,13 +11,13 @@ enum OneTimeCodePurpose: string
 {
     use HasMessage;
 
-    #[Message('Your sign-in code is :code')]
+    #[Message('haztakki-auth::sms.codes.sms_sign_in')]
     case SmsSignIn = 'sms_sign_in';
 
-    #[Message('Your verification code is :code')]
+    #[Message('haztakki-auth::sms.codes.verify_phone')]
     case VerifyPhone = 'verify_phone';
 
-    #[Message('Your code to remove this phone number is :code')]
+    #[Message('haztakki-auth::sms.codes.remove_phone')]
     case RemovePhone = 'remove_phone';
 
     case EmailSignIn = 'email_sign_in';

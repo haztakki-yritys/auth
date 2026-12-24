@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Database\Factories;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Models\DeviceSession;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Date;
@@ -21,7 +21,7 @@ class DeviceSessionFactory extends Factory
     public function definition(): array
     {
         return [
-            'user_id' => AuthConfig::userModel()::factory(),
+            'user_id' => AuthConfiguration::userModel()::factory(),
             'session_id' => Str::random(40),
             'ip_address' => $this->faker->ipv4(),
             'user_agent' => $this->faker->userAgent(),
@@ -29,9 +29,8 @@ class DeviceSessionFactory extends Factory
         ];
     }
 
-    /**
-     * A token row. The plain token is unknown, so it can only be found by its row. Use DeviceTokenService::issue() for one an application can send.
-     */
+    // Only the hash is kept, so nothing can send this token. Use the method
+    // DeviceTokenService::issue() for a token an application can send.
     public function token(): static
     {
         return $this->state(fn (): array => [
@@ -39,14 +38,22 @@ class DeviceSessionFactory extends Factory
             'token_hash' => hash('sha256', Str::random(64)),
             'token_key_id' => null,
             'abilities' => ['*'],
-            'client_name' => 'Test app',
+            'client_name' => 'Test application',
             'device_name' => 'Test device',
             'created_at' => Date::now(),
         ]);
     }
 
+    public function named(string $clientName, ?string $deviceName = null): static
+    {
+        return $this->state(fn (): array => [
+            'client_name' => $clientName,
+            'device_name' => $deviceName,
+        ]);
+    }
+
     public function modelName(): string
     {
-        return AuthConfig::deviceSessionModel();
+        return AuthConfiguration::deviceSessionModel();
     }
 }

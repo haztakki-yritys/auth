@@ -62,7 +62,11 @@ abstract class ColumnIdentifier implements Identifier
             return;
         }
 
-        if (! $model->getConnection()->getSchemaBuilder()->hasColumn($model->getTable(), $this->column())) {
+        $hasColumn = $model->getConnection()
+            ->getSchemaBuilder()
+            ->hasColumn($model->getTable(), $this->column());
+
+        if (! $hasColumn) {
             throw new LogicException(sprintf('The %s table has no %s column for %s. Add it in a migration, as the identifiers documentation shows.', $model->getTable(), $this->column(), static::class));
         }
 

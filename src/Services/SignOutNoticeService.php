@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\SignOutReason;
 use Haztakki\Auth\Support\CurrentGuard;
 use Illuminate\Support\Facades\Cache;
@@ -72,6 +72,7 @@ class SignOutNoticeService
     {
         foreach ($tokenHashes as $tokenHash) {
             $stored = Cache::get($this->tokenKey($tokenHash));
+
             $reason = is_array($stored) ? $this->storedReason($stored) : null;
 
             // A bound token's notice is only for whoever also holds its key, not for someone with a copy of the token.
@@ -97,7 +98,7 @@ class SignOutNoticeService
      */
     public function storeNote(string $note): string
     {
-        $token = Str::random(40);
+        $token = Str::random($this->noteTokenLength());
 
         Cache::put($this->noteKey($token), trim($note), $this->expiresAt());
 
@@ -126,8 +127,9 @@ class SignOutNoticeService
     // An application may not open for weeks, so a token's notice lasts as long as the token could have.
     protected function tokenExpiresAt(): CarbonInterface
     {
-        $minutes = AuthConfig::nullableInteger('sign_out_notices.expiry_in_minutes') ?? 0;
-        $tokenMinutes = (AuthConfig::nullableInteger('tokens.idle_expiry_in_days') ?? 90) * 60 * 24;
+        $minutes = AuthConfiguration::nullableInteger('sign_out_notices.expiry_in_minutes') ?? 0;
+
+        $tokenMinutes = (AuthConfiguration::nullableInteger('tokens.idle_expiry_in_days') ?? $this->unusedTokenNoticeInDays()) * 60 * 24;
 
         return Date::now()->addMinutes(max($minutes, $tokenMinutes));
     }
@@ -143,20 +145,18 @@ class SignOutNoticeService
 
     protected function expiresAt(): CarbonInterface
     {
-        return Date::now()->addMinutes(AuthConfig::nullableInteger('sign_out_notices.expiry_in_minutes') ?? AuthConfig::sessionLifetimeInMinutes());
+        return Date::now()->addMinutes(AuthConfiguration::nullableInteger('sign_out_notices.expiry_in_minutes') ?? AuthConfiguration::sessionLifetimeInMinutes());
     }
 
-    /**
-     * A shared session's notice is what signs a device out when its session moved to a
-     * new ID during the sign-out, so it lasts at least as long as the session does.
-     */
+    // A shared session's notice is what signs a device out when its session moved to a
+    // new ID during the sign-out, so it lasts at least as long as the session does.
     protected function sessionExpiresAt(): CarbonInterface
     {
         if (! CurrentGuard::sharesSession()) {
             return $this->expiresAt();
         }
 
-        return $this->expiresAt()->max(Date::now()->addMinutes(AuthConfig::sessionLifetimeInMinutes()));
+        return $this->expiresAt()->max(Date::now()->addMinutes(AuthConfiguration::sessionLifetimeInMinutes()));
     }
 
     /**
@@ -183,11 +183,22 @@ class SignOutNoticeService
      */
     protected function isNoteToken(?string $token): bool
     {
-        return is_string($token) && preg_match('/^[A-Za-z0-9]{40}$/', $token) === 1;
+        return is_string($token) && preg_match('/^[A-Za-z0-9]{'.$this->noteTokenLength().'}$/', $token) === 1;
     }
 
     protected function cachePrefix(): string
     {
-        return AuthConfig::string('sign_out_notices.cache_prefix');
+        return AuthConfiguration::string('sign_out_notices.cache_prefix');
+    }
+
+    protected function noteTokenLength(): int
+    {
+        return 40;
+    }
+
+    // A token that never expires from going unused still has its notice kept this long.
+    protected function unusedTokenNoticeInDays(): int
+    {
+        return 90;
     }
 }

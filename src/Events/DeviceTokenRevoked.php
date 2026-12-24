@@ -8,9 +8,7 @@ use Haztakki\Auth\Enums\DeviceSessionEndReason;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
 
-/**
- * A token signed itself out, or was revoked by DeviceTokenService::revokeAll(). Remote sign-outs are DevicesSignedOutRemotely.
- */
+// Remote sign-outs dispatch DevicesSignedOutRemotely instead.
 class DeviceTokenRevoked extends SecurityActivityEvent
 {
     public function __construct(

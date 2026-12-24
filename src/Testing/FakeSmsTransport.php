@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Testing;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Contracts\SmsTransport;
 use PHPUnit\Framework\Assert;
 
@@ -35,7 +35,8 @@ class FakeSmsTransport implements SmsTransport
     public function lastCode(?string $to = null): string
     {
         $message = $this->lastMessage($to);
-        $digits = AuthConfig::integer('one_time_codes.digits');
+
+        $digits = AuthConfiguration::integer('one_time_codes.digits');
 
         preg_match_all('/(?<!\d)\d{'.$digits.'}(?!\d)/', $message, $matches);
 

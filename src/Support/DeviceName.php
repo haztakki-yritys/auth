@@ -36,9 +36,6 @@ class DeviceName
         'Linux' => 'Linux',
     ];
 
-    /**
-     * A name for a device in the devices list: the application and the device it said it runs on, or the browser.
-     */
     public static function for(DeviceSession $device): string
     {
         if (! $device->isToken()) {
@@ -53,20 +50,19 @@ class DeviceName
     public static function fromUserAgent(?string $userAgent): string
     {
         $browser = static::match($userAgent, static::$browsers);
+
         $system = static::match($userAgent, static::$systems);
 
         return match (true) {
-            $browser !== null && $system !== null => Lang::get(':browser on :system', [
+            $browser !== null && $system !== null => Lang::get('haztakki-auth::devices.name', [
                 'browser' => $browser,
                 'system' => $system,
             ]),
-            default => $browser ?? $system ?? Lang::get('Unknown device'),
+            default => $browser ?? $system ?? Lang::get('haztakki-auth::devices.unknown'),
         };
     }
 
-    /**
-     * The application chooses these names, so anything that isn't printable is dropped.
-     */
+    // The application chooses these names, so anything that isn't printable is dropped.
     protected static function clean(?string $name): ?string
     {
         $name = is_string($name) ? trim((string) preg_replace('/[^\P{C}]+/u', ' ', $name)) : '';

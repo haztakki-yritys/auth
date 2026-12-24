@@ -18,7 +18,7 @@ class TokenKeyException extends RuntimeException
         return new self(sprintf('[haztakki-auth.%s] must be "base64:" followed by exactly 32 random bytes. Run "php artisan haztakki:auth:token-key" to make one.', $setting));
     }
 
-    public static function sameAsAppKey(): self
+    public static function sameAsApplicationKey(): self
     {
         return new self('[HAZTAKKI_AUTH_TOKEN_KEY] must not be the APP_KEY. Run "php artisan haztakki:auth:token-key" to make a key of its own.');
     }

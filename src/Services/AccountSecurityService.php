@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\DeviceSessionEndReason;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\SignOutReason;
@@ -41,11 +41,12 @@ class AccountSecurityService
     public function passwordChanged(User $user, ?DeviceSession $current, SignOutReason $reason): void
     {
         $this->twoFactorService->forgetResetRequest($user);
+
         $this->twoFactorService->forgetUnconfirmed($user);
 
         $this->endOtherSessions($user, $current, $reason);
 
-        $user->notify(AuthConfig::notification('password_changed', $reason));
+        $user->notify(AuthConfiguration::notification('password_changed', $reason));
     }
 
     /**
@@ -82,6 +83,7 @@ class AccountSecurityService
         }
 
         $this->endOtherDeviceTokens($user);
+
         $this->signOutDeviceRow($device, SignOutReason::SignedOut, $note);
 
         $this->announceSignedOut($user, [$device->identifier()], SignOutReason::SignedOut);
@@ -134,27 +136,19 @@ class AccountSecurityService
             ->save();
 
         if ($user->hasTwoFactorData()) {
-            $keep = $keepTwoFactorConfirmedBefore instanceof CarbonInterface
-                && $user->hasConfirmedTwoFactor()
-                && $user->two_factor_confirmed_at?->lessThan($keepTwoFactorConfirmedBefore);
-
-            if ($keep) {
-                $removed[] = 'recovery_codes';
-                $this->twoFactorService->replaceRecoveryCodes($user);
-            } else {
-                if ($user->hasConfirmedTwoFactor()) {
-                    $removed[] = 'two_factor';
-                }
-
-                $this->twoFactorService->remove($user);
-            }
+            $removed = [...$removed, ...$this->removeAddedTwoFactor($user, $keepTwoFactorConfirmedBefore)];
         }
 
         if ($user->passkeys()->delete() > 0) {
             $removed[] = 'passkeys';
         }
 
+        if ($user->socialAccounts()->delete() > 0) {
+            $removed[] = 'social_accounts';
+        }
+
         $this->trustedDeviceService->forgetAllDevices($user);
+
         $user->recognisedDevices()->delete();
 
         return $removed;
@@ -168,7 +162,7 @@ class AccountSecurityService
         $this->endOtherSessions($user, null, $reason);
 
         $user->forceFill([
-            'password' => Str::random(64),
+            'password' => $this->unusablePassword(),
         ])
             ->save();
 
@@ -181,11 +175,45 @@ class AccountSecurityService
         return $removed;
     }
 
+    /**
+     * @return list<string>
+     */
+    protected function removeAddedTwoFactor(User $user, ?CarbonInterface $keepTwoFactorConfirmedBefore): array
+    {
+        $keep = $keepTwoFactorConfirmedBefore instanceof CarbonInterface
+            && $user->hasConfirmedTwoFactor()
+            && $user->two_factor_confirmed_at?->lessThan($keepTwoFactorConfirmedBefore);
+
+        if ($keep) {
+            $this->twoFactorService->replaceRecoveryCodes($user);
+
+            return ['recovery_codes'];
+        }
+
+        $removed = $user->hasConfirmedTwoFactor() ? ['two_factor'] : [];
+
+        $this->twoFactorService->remove($user);
+
+        return $removed;
+    }
+
+    // A random password that nobody knows keeps everyone out until the owner resets it.
+    protected function unusablePassword(): string
+    {
+        return Str::random(64);
+    }
+
+    // Laravel's own length for a remember token.
+    protected function rememberTokenLength(): int
+    {
+        return 60;
+    }
+
     protected function rememberDurationInMinutes(): int
     {
         $duration = Config::get('auth.guards.'.CurrentGuard::name().'.remember');
 
-        return is_numeric($duration) ? (int) $duration : UserCookie::BROWSER_COOKIE_LIMIT_IN_MINUTES;
+        return is_numeric($duration) ? (int) $duration : UserCookie::browserCookieLimitInMinutes();
     }
 
     protected function endOtherSessions(User $user, ?DeviceSession $current, SignOutReason $reason): void
@@ -194,8 +222,8 @@ class AccountSecurityService
             $this->signOutOtherDevices($user, $current, $reason);
         } else {
             // Device sessions are off, but tokens issued while they were on must not come back when they're switched on again.
-            AuthConfig::deviceSessionModel()::query()
-                ->where('user_id', $user->getKey())
+            AuthConfiguration::deviceSessionModel()::query()
+                ->belongingTo($user)
                 ->whereNotNull('token_hash')
                 ->delete();
 
@@ -209,6 +237,7 @@ class AccountSecurityService
     protected function announceSignedOut(User $user, array $identifiers, SignOutReason $reason): void
     {
         SignOutBroadcast::announce($user, $identifiers);
+
         DevicesSignedOutRemotely::dispatch($user, $identifiers, $reason);
     }
 
@@ -216,21 +245,21 @@ class AccountSecurityService
     {
         if ($device->isToken()) {
             $this->signOutNoticeService->recordForToken((string) $device->token_hash, $reason, $note, $device->dpop_jkt);
+
             $this->deviceSessionService->revoke($device, DeviceSessionEndReason::SignedOutRemotely);
 
             return;
         }
 
         $this->signOutNoticeService->record((string) $device->session_id, $reason, $note);
+
         $this->deviceSessionService->forget((string) $device->session_id);
 
         $this->endMovedSession($device, $reason, $note);
     }
 
-    /**
-     * Signs out the session a row moved to while it was being signed out, as
-     * a player signing in gives the shared session, and its row, a new ID.
-     */
+    // A player signing in gives the shared session, and its row, a new ID, so a
+    // row can move while it's being signed out and leave a session behind it.
     protected function endMovedSession(DeviceSession $device, SignOutReason $reason, ?string $note): void
     {
         if (! CurrentGuard::sharesSession()) {
@@ -257,7 +286,7 @@ class AccountSecurityService
         $this->trustedDeviceService->forgetOtherDevices($user);
 
         $user->forceFill([
-            'remember_token' => Str::random(60),
+            'remember_token' => Str::random($this->rememberTokenLength()),
         ])
             ->save();
 

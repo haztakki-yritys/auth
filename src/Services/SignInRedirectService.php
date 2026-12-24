@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Contracts\RedirectAfterSignIn;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\CurrentGuard;
@@ -21,7 +21,7 @@ class SignInRedirectService
         $user = CurrentGuard::user();
 
         if (! $user instanceof User) {
-            return AuthConfig::route('login');
+            return AuthConfiguration::route('login');
         }
 
         return $this->home->url($user);
@@ -46,10 +46,10 @@ class SignInRedirectService
             return false;
         }
 
-        return $this->isWebScheme($parts['scheme'] ?? null) && $this->isAppHost($parts['host'] ?? null);
+        return $this->isWebScheme($parts['scheme'] ?? null) && $this->isApplicationHost($parts['host'] ?? null);
     }
 
-    protected function appHost(): ?string
+    protected function applicationHost(): ?string
     {
         $host = parse_url(Config::string('app.url'), PHP_URL_HOST);
 
@@ -72,10 +72,10 @@ class SignInRedirectService
         ], true);
     }
 
-    protected function isAppHost(?string $host): bool
+    protected function isApplicationHost(?string $host): bool
     {
-        $appHost = $this->appHost();
+        $applicationHost = $this->applicationHost();
 
-        return is_string($host) && is_string($appHost) && Str::lower($host) === Str::lower($appHost);
+        return is_string($host) && is_string($applicationHost) && Str::lower($host) === Str::lower($applicationHost);
     }
 }

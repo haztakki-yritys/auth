@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\AuthServiceProvider;
 use Haztakki\Auth\Contracts\Identifier;
 use Haztakki\Auth\Contracts\RedirectAfterSignIn;
@@ -29,7 +29,7 @@ use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\URL;
 use Laravel\Passkeys\Passkeys;
 
-it('lets a security email be swapped for the application\'s own', function () {
+it('lets a security email be swapped for the application\'s own', function (): void {
     Notification::fake();
 
     Config::set('haztakki-auth.notifications.password_changed', CustomPasswordChanged::class);
@@ -42,7 +42,7 @@ it('lets a security email be swapped for the application\'s own', function () {
     Notification::assertSentTo($user, CustomPasswordChanged::class);
 });
 
-it('uses the configured views and route names in security emails', function () {
+it('uses the configured views and route names in security emails', function (): void {
     Config::set([
         'haztakki-auth.mail.views.html' => 'custom.html',
         'haztakki-auth.routes.password_request' => 'security.edit',
@@ -56,17 +56,17 @@ it('uses the configured views and route names in security emails', function () {
             'text' => 'haztakki-auth::mail.notification-text',
         ])
         ->and($message->actionUrl)
-        ->toBe(Config::string('app.url').'/account/security');
+        ->toBe(Config::string('app.url').URL::route('security.edit', absolute: false));
 });
 
-it('refuses a user model that does not extend the package one', function () {
+it('refuses a user model that does not extend the package one', function (): void {
     Config::set('haztakki-auth.models.user', stdClass::class);
 
-    AuthConfig::userModel();
+    AuthConfiguration::userModel();
 })
     ->throws(LogicException::class);
 
-it('lets the application boot before its user model extends the package one', function () {
+it('lets the application boot before its user model extends the package one', function (): void {
     Config::set('haztakki-auth.models.user', stdClass::class);
 
     (new AuthServiceProvider(App::getFacadeRoot()))->boot();
@@ -74,8 +74,9 @@ it('lets the application boot before its user model extends the package one', fu
     expect(Passkeys::userModel())->not->toBe(stdClass::class);
 });
 
-it('still finds a model extended under another name by sqid', function () {
+it('still finds a model extended under another name by sqid', function (): void {
     useIdentifier('sqid');
+
     Config::set('haztakki-auth.models.user', Account::class);
 
     $account = Account::query()
@@ -88,7 +89,7 @@ it('still finds a model extended under another name by sqid', function () {
     expect(Account::findByIdentifier($account->identifier())?->is($account))->toBeTrue();
 });
 
-it('accepts the application\'s own class as the identifier', function () {
+it('accepts the application\'s own class as the identifier', function (): void {
     Config::set('haztakki-auth.identifier', EmailIdentifier::class);
 
     $user = User::factory()
@@ -102,7 +103,7 @@ it('accepts the application\'s own class as the identifier', function () {
         ->toBeNull();
 });
 
-it('leaves a sqid out of a model\'s array unless the application adds it', function () {
+it('leaves a sqid out of a model\'s array unless the application adds it', function (): void {
     useIdentifier('sqid');
 
     $user = User::factory()
@@ -111,7 +112,7 @@ it('leaves a sqid out of a model\'s array unless the application adds it', funct
     expect($user->toArray())->not->toHaveKey('sqid');
 });
 
-it('says what to install when the sqid identifier\'s library is missing', function () {
+it('says what to install when the sqid identifier\'s library is missing', function (): void {
     new class extends SqidIdentifier
     {
         protected function libraryIsInstalled(): bool
@@ -155,7 +156,7 @@ class Account extends User
     protected $table = 'users';
 }
 
-it('sends people home to the configured route', function () {
+it('sends people home to the configured route', function (): void {
     Config::set('haztakki-auth.home', 'security.edit');
 
     $this->actingAs(User::factory()->create());
@@ -163,7 +164,7 @@ it('sends people home to the configured route', function () {
     expect(App::make(SignInRedirectService::class)->home())->toBe(URL::route('security.edit'));
 });
 
-it('lets a home class send each person somewhere of their own', function () {
+it('lets a home class send each person somewhere of their own', function (): void {
     Config::set('haztakki-auth.home', PersonalHome::class);
 
     $user = User::factory()
@@ -182,7 +183,7 @@ class PersonalHome implements RedirectAfterSignIn
     }
 }
 
-it('finds a user by the configured identifier and nothing else', function (string $identifier, string $other) {
+it('finds a user by the configured identifier and nothing else', function (string $identifier, string $otherColumn): void {
     useIdentifier($identifier);
 
     $user = User::factory()
@@ -190,7 +191,7 @@ it('finds a user by the configured identifier and nothing else', function (strin
 
     expect(User::findByIdentifier($user->identifier())?->is($user))
         ->toBeTrue()
-        ->and(User::findByIdentifier((string) $user->getAttribute($other)))
+        ->and(User::findByIdentifier((string) $user->getAttribute($otherColumn)))
         ->toBeNull()
         ->and(User::findByIdentifier('nonsense'))
         ->toBeNull()
@@ -204,20 +205,23 @@ it('finds a user by the configured identifier and nothing else', function (strin
         'sqid' => ['sqid', 'ulid'],
     ]);
 
-it('refuses an identifier that does not implement the contract', function () {
+it('refuses an identifier that does not implement the contract', function (): void {
     Config::set('haztakki-auth.identifier', 'sqid');
 
-    AuthConfig::identifier();
+    AuthConfiguration::identifier();
 })
     ->throws(LogicException::class);
 
-it('keeps the package\'s hidden and casts on an application user model with its own', function () {
-    $user = (new HiddenNameAccount)->forceFill([
-        'name' => 'Aino',
-        'two_factor_secret' => 'secret',
-        'two_factor_confirmed_at' => '2026-11-28 09:41:00',
-        'password' => 'password',
-    ]);
+it('keeps the package\'s hidden and casts on an application user model with its own', function (): void {
+    $user = new HiddenNameAccount;
+
+    $user->name = 'Aino';
+
+    $user->two_factor_secret = 'secret';
+
+    $user->two_factor_confirmed_at = '2026-11-28 09:41:00';
+
+    $user->password = 'password';
 
     expect($user->toArray())
         ->not->toHaveKeys(['name', 'two_factor_secret', 'password'])
@@ -241,7 +245,7 @@ class HiddenNameAccount extends User
     }
 }
 
-it('still gives a config published before a setting existed its default', function () {
+it('still gives a configuration published before a setting existed its default', function (): void {
     $provider = new class(App::getFacadeRoot()) extends AuthServiceProvider
     {
         public function merge(array $defaults, array $settings): array
@@ -262,8 +266,9 @@ it('still gives a config published before a setting existed its default', functi
     ]);
 });
 
-it('stores a remembered device\'s end in the application\'s time zone', function () {
+it('stores a remembered device\'s end in the application\'s time zone', function (): void {
     Config::set('app.timezone', 'Europe/Helsinki');
+
     date_default_timezone_set('Europe/Helsinki');
 
     try {
@@ -274,6 +279,7 @@ it('stores a remembered device\'s end in the application\'s time zone', function
         Session::put('haztakki-auth.remember', ['choice' => 'day', 'until' => $until]);
 
         $user = User::factory()->create();
+
         App::make(DeviceSessionService::class)->touch($user, Session::getId(), '127.0.0.1', null);
 
         expect(
@@ -286,8 +292,9 @@ it('stores a remembered device\'s end in the application\'s time zone', function
     }
 });
 
-it('uses the model\'s own prefix for a sqid when it has one', function () {
+it('uses the model\'s own prefix for a sqid when it has one', function (): void {
     useIdentifier('sqid');
+
     Config::set('haztakki-auth.models.user', PrefixedAccount::class);
 
     $account = PrefixedAccount::query()
@@ -313,20 +320,21 @@ class PrefixedAccount extends User
     }
 }
 
-it('names every one of the package\'s models but the user in the morph map', function () {
+it('names every one of the package\'s models but the user in the morph map', function (): void {
     expect(Relation::morphMap())->toHaveKeys(['device_session', 'one_time_code', 'recognised_device', 'passkey', 'security_event']);
 });
 
-it('takes the identifier from the container, so it can be swapped', function () {
+it('takes the identifier from the container, so it can be swapped', function (): void {
     $swapped = new EmailIdentifier;
 
     Config::set('haztakki-auth.identifier', EmailIdentifier::class);
+
     App::instance(EmailIdentifier::class, $swapped);
 
-    expect(AuthConfig::identifier())->toBe($swapped);
+    expect(AuthConfiguration::identifier())->toBe($swapped);
 });
 
-it('only follows an intended URL on the application after signing in', function (string $intended, bool $followed) {
+it('only follows an intended URL on the application after signing in', function (string $intended, bool $followed): void {
     $this->actingAs(User::factory()->create());
 
     Session::put('url.intended', $intended);

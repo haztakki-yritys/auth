@@ -28,7 +28,9 @@ class TokenKeyStatusCommand extends Command
         }
 
         $this->components->twoColumnDetail('Current key', TokenKeys::id());
+
         $this->components->twoColumnDetail('Previous keys', (string) count(TokenKeys::previous()));
+
         $this->components->twoColumnDetail('DPoP', DpopMode::configured()->value);
 
         if (! Feature::DeviceSessions->isEnabled()) {
@@ -38,6 +40,7 @@ class TokenKeyStatusCommand extends Command
         $status = $deviceTokenService->keyStatus();
 
         $this->components->twoColumnDetail('Tokens under the current key', (string) $status['current_count']);
+
         $this->components->twoColumnDetail('Tokens under an older key', (string) $status['other_count']);
 
         if ($status['other_count'] === 0 && TokenKeys::previous() !== []) {

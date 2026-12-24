@@ -15,6 +15,7 @@ use Haztakki\Auth\Services\DeviceSessionService;
 use Haztakki\Auth\Services\SignInService;
 use Haztakki\Auth\Services\SignOutNoticeService;
 use Haztakki\Auth\Tests\Fixtures\User;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
@@ -27,7 +28,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Session;
 
-it('signs out other devices on a password change and leaves a notice for them', function () {
+it('signs out other devices on a password change and leaves a notice for them', function (): void {
     Notification::fake();
 
     Event::fake([
@@ -41,7 +42,7 @@ it('signs out other devices on a password change and leaves a notice for them', 
         ->for($user)
         ->create();
 
-    $other = DeviceSession::factory()
+    $otherSession = DeviceSession::factory()
         ->for($user)
         ->create();
 
@@ -55,18 +56,18 @@ it('signs out other devices on a password change and leaves a notice for them', 
         ->toBe([
             $current->session_id,
         ])
-        ->and(App::make(SignOutNoticeService::class)->forSession($other->session_id)['reason'] ?? null)
+        ->and(App::make(SignOutNoticeService::class)->forSession($otherSession->session_id)['reason'] ?? null)
         ->toBe(SignOutReason::PasswordChanged);
 
     Event::assertDispatchedTimes(DeviceSessionEnded::class, 1);
 
     Event::assertDispatched(DeviceSessionEnded::class, fn (DeviceSessionEnded $event): bool => $event->reason === DeviceSessionEndReason::SignedOutRemotely
-        && $event->deviceSession->is($other));
+        && $event->deviceSession->is($otherSession));
 
     Notification::assertSentTo($user, PasswordChanged::class);
 });
 
-it('signs a device out by its identifier but never the current one', function (string $identifier) {
+it('signs a device out by its identifier but never the current one', function (string $identifier): void {
     useIdentifier($identifier);
 
     $user = User::factory()
@@ -76,14 +77,15 @@ it('signs a device out by its identifier but never the current one', function (s
         ->for($user)
         ->create();
 
-    $other = DeviceSession::factory()
+    $otherSession = DeviceSession::factory()
         ->for($user)
         ->create();
 
     $accountSecurityService = App::make(AccountSecurityService::class);
 
     $accountSecurityService->signOutDevice($user, $current->identifier(), $current);
-    $accountSecurityService->signOutDevice($user, $other->identifier(), $current, 'Lost phone');
+
+    $accountSecurityService->signOutDevice($user, $otherSession->identifier(), $current, 'Lost phone');
 
     expect(
         DeviceSession::query()
@@ -93,7 +95,7 @@ it('signs a device out by its identifier but never the current one', function (s
         ->toBe([
             $current->session_id,
         ])
-        ->and(App::make(SignOutNoticeService::class)->forSession($other->session_id)['note'] ?? null)
+        ->and(App::make(SignOutNoticeService::class)->forSession($otherSession->session_id)['note'] ?? null)
         ->toBe('Lost phone');
 })
     ->with([
@@ -103,7 +105,7 @@ it('signs a device out by its identifier but never the current one', function (s
         'sqid',
     ]);
 
-it('stops a signed-out device\'s remember me cookie signing it back in', function () {
+it('stops a signed-out device\'s remember me cookie signing it back in', function (): void {
     $user = User::factory()
         ->create();
 
@@ -111,18 +113,18 @@ it('stops a signed-out device\'s remember me cookie signing it back in', functio
         ->for($user)
         ->create();
 
-    $other = DeviceSession::factory()
+    $otherSession = DeviceSession::factory()
         ->for($user)
         ->create();
 
     $oldToken = $user->remember_token;
 
-    App::make(AccountSecurityService::class)->signOutDevice($user, $other, $current);
+    App::make(AccountSecurityService::class)->signOutDevice($user, $otherSession, $current);
 
     expect($user->fresh()?->remember_token)->not->toBe($oldToken);
 });
 
-it('renews the remember me cookie of the browser doing the sign-out', function () {
+it('renews the remember me cookie of the browser doing the sign-out', function (): void {
     $user = User::factory()
         ->create();
 
@@ -137,6 +139,7 @@ it('renews the remember me cookie of the browser doing the sign-out', function (
     $recaller = Auth::guard()->getRecallerName();
 
     Auth::login($user);
+
     Request::instance()->cookies->set($recaller, 'old');
 
     App::make(AccountSecurityService::class)->signOutOtherDevices($user, $current, SignOutReason::SignedOut);
@@ -144,11 +147,12 @@ it('renews the remember me cookie of the browser doing the sign-out', function (
     expect(Cookie::queued($recaller)?->getValue())->toStartWith($user->getKey().'|'.$user->fresh()?->remember_token.'|');
 });
 
-it('records the device straight away on signing in', function () {
+it('records the device straight away on signing in', function (): void {
     $user = User::factory()
         ->create();
 
     $request = Request::instance();
+
     $request->setLaravelSession(Session::driver());
 
     App::make(SignInService::class)->signInWithoutChallenge($user, false, $request);
@@ -162,7 +166,7 @@ it('records the device straight away on signing in', function () {
     ]);
 });
 
-it('signs out every request of a session with a sign-out notice until the session would expire', function () {
+it('signs out every request of a session with a sign-out notice until the session would expire', function (): void {
     $signOutNoticeService = App::make(SignOutNoticeService::class);
 
     $signOutNoticeService->record('signed-out-session', SignOutReason::SignedOut);
@@ -177,10 +181,10 @@ it('signs out every request of a session with a sign-out notice until the sessio
     expect($signOutNoticeService->forSession('signed-out-session'))->toBeNull();
 });
 
-it('names the signed-out devices by identifier in the sign-out broadcast, never by session', function () {
+it('names the signed-out devices by identifier in the sign-out broadcast, never by session', function (): void {
     $announced = [];
 
-    App::bind(SignOutBroadcast::class, function ($app, array $parameters) use (&$announced): SignOutBroadcast {
+    App::bind(SignOutBroadcast::class, function (Application $application, array $parameters) use (&$announced): SignOutBroadcast {
         return $announced[] = new SignOutBroadcast(...$parameters);
     });
 
@@ -195,24 +199,26 @@ it('names the signed-out devices by identifier in the sign-out broadcast, never 
         ->for($user)
         ->create();
 
-    $other = DeviceSession::factory()
+    $otherSession = DeviceSession::factory()
         ->for($user)
         ->create();
 
     $accountSecurityService = App::make(AccountSecurityService::class);
+
     $accountSecurityService->signOutDevice($user, $lost->identifier(), $current);
+
     $accountSecurityService->signOutOtherDevices($user, $current, SignOutReason::SignedOut);
 
     expect(array_map(fn (SignOutBroadcast $event): array => $event->broadcastWith(), $announced))
         ->toBe([
             ['devices' => [$lost->identifier()]],
-            ['devices' => [$other->identifier()]],
+            ['devices' => [$otherSession->identifier()]],
         ])
         ->and(json_encode($announced))
         ->not->toContain($lost->session_id);
 });
 
-it('knows which device a user is using now', function () {
+it('knows which device a user is using now', function (): void {
     $user = User::factory()
         ->create();
 
@@ -229,7 +235,7 @@ it('knows which device a user is using now', function () {
     expect($user->currentDevice()?->is($current))->toBeTrue();
 });
 
-it('stops remember cookies on signing out other devices, even when no other device is listed', function () {
+it('stops remember cookies on signing out other devices, even when no other device is listed', function (): void {
     $user = User::factory()
         ->create();
 
@@ -244,11 +250,9 @@ it('stops remember cookies on signing out other devices, even when no other devi
     expect($user->fresh()?->remember_token)->not->toBe($oldToken);
 });
 
-it('leaves the remember token alone when a device is signed out from elsewhere', function () {
+it('leaves the remember token alone when a device is signed out from elsewhere', function (): void {
     $user = User::factory()
-        ->create();
-
-    $user->forceFill(['remember_token' => 'shared-token'])->save();
+        ->create(['remember_token' => 'shared-token']);
 
     Auth::login($user);
 
@@ -260,13 +264,13 @@ it('leaves the remember token alone when a device is signed out from elsewhere',
         ->toBeFalse();
 });
 
-it('still signs the session out with a sign-out notice of an unknown reason', function () {
+it('still signs the session out with a sign-out notice of an unknown reason', function (): void {
     Cache::put('remote-sign-out.session.old-session', ['reason' => 'no_longer_a_reason', 'note' => null], Date::now()->addHour());
 
     expect(App::make(SignOutNoticeService::class)->forSession('old-session')['reason'] ?? null)->toBe(SignOutReason::SignedOut);
 });
 
-it('hides a device\'s session when it\'s turned into JSON', function () {
+it('hides a device\'s session when it\'s turned into JSON', function (): void {
     $device = DeviceSession::factory()
         ->for(User::factory())
         ->create();
@@ -274,7 +278,7 @@ it('hides a device\'s session when it\'s turned into JSON', function () {
     expect($device->toArray())->not->toHaveKeys(['session_id', 'user_id']);
 });
 
-it('ends someone\'s remember cookies when signing them out everywhere without device sessions', function () {
+it('ends someone\'s remember cookies when signing them out everywhere without device sessions', function (): void {
     Config::set('haztakki-auth.features.device_sessions', false);
 
     $user = User::factory()->create(['remember_token' => 'old-token']);
@@ -284,7 +288,7 @@ it('ends someone\'s remember cookies when signing them out everywhere without de
     expect($user->fresh()?->remember_token)->not->toBe('old-token');
 });
 
-it('ends every session with a notice when signing someone out everywhere', function () {
+it('ends every session with a notice when signing someone out everywhere', function (): void {
     $user = User::factory()->create(['remember_token' => 'old-token']);
 
     $sessions = DeviceSession::factory()
@@ -306,7 +310,7 @@ it('ends every session with a notice when signing someone out everywhere', funct
         ->toBeTrue();
 });
 
-it('signs a device signed out from elsewhere out on its next request, with its note', function () {
+it('signs a device signed out from elsewhere out on its next request, with its note', function (): void {
     Route::middleware(['web', HandleRemoteSignOut::class])->get('/dashboard', fn (): string => (string) Session::getId());
 
     $user = User::factory()
@@ -330,7 +334,7 @@ it('signs a device signed out from elsewhere out on its next request, with its n
         ->toBeFalse();
 });
 
-it('lets a request carry on when there is no sign-out notice', function () {
+it('lets a request carry on when there is no sign-out notice', function (): void {
     Route::middleware(['web', HandleRemoteSignOut::class])->get('/dashboard', fn (): string => 'dashboard');
 
     $this->actingAs(User::factory()->create())
@@ -339,9 +343,11 @@ it('lets a request carry on when there is no sign-out notice', function () {
         ->assertSee('dashboard');
 });
 
-it('only writes a device\'s last activity again after the refresh interval', function () {
+it('only writes a device\'s last activity again after the refresh interval', function (): void {
     Config::set('haztakki-auth.device_sessions.refresh_interval_in_seconds', 60);
+
     $user = User::factory()->create();
+
     $deviceSessionService = App::make(DeviceSessionService::class);
 
     $deviceSessionService->touch($user, 'session-a', '127.0.0.1', 'Agent');
@@ -351,6 +357,7 @@ it('only writes a device\'s last activity again after the refresh interval', fun
         ->value('last_activity');
 
     Date::setTestNow(Date::now()->addSeconds(30));
+
     $deviceSessionService->touch($user, 'session-a', '127.0.0.1', 'Agent');
 
     expect(
@@ -360,6 +367,7 @@ it('only writes a device\'s last activity again after the refresh interval', fun
     )->toBe($first);
 
     Date::setTestNow(Date::now()->addSeconds(31));
+
     $deviceSessionService->touch($user, 'session-a', '127.0.0.1', 'Agent');
 
     expect(
@@ -369,9 +377,11 @@ it('only writes a device\'s last activity again after the refresh interval', fun
     )->toBeGreaterThan($first);
 });
 
-it('ends the person\'s expired devices on recording a device, and the rest on pruning, as expired', function () {
+it('ends the person\'s expired devices on recording a device, and the rest on pruning, as expired', function (): void {
     Event::fake([DeviceSessionEnded::class]);
+
     Config::set('session.lifetime', '120');
+
     $user = User::factory()->create();
 
     $expired = DeviceSession::factory()
@@ -402,11 +412,13 @@ it('ends the person\'s expired devices on recording a device, and the rest on pr
         ->toBeFalse();
 
     Event::assertDispatchedTimes(DeviceSessionEnded::class, 2);
+
     Event::assertDispatched(DeviceSessionEnded::class, fn (DeviceSessionEnded $event): bool => $event->reason === DeviceSessionEndReason::Expired);
 });
 
-it('ends this device as signed out on signing out here', function () {
+it('ends this device as signed out on signing out here', function (): void {
     Event::fake([DeviceSessionEnded::class]);
+
     $user = User::factory()->create();
 
     DeviceSession::factory()

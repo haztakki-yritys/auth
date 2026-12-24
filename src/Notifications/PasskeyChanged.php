@@ -21,7 +21,7 @@ class PasskeyChanged extends QueuedMailNotification
         return (new UnbrandedMailMessage)
             ->notice($this->change->subject())
             ->details([
-                Lang::get('Passkey') => $this->name,
+                Lang::get('haztakki-auth::emails.passkey_changed.passkey') => $this->name,
             ])
             ->reviewSecurityAction();
     }

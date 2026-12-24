@@ -20,15 +20,17 @@ Every security event Auth fires itself implements `SecurityActivity`, so one lis
 ```php
 <?php
 
+declare(strict_types=1);
+
 namespace App\Listeners;
 
 use Haztakki\Auth\Events\SecurityActivity;
 
-class NotifySecurityTeam
+final class NotifySecurityTeam
 {
     public function handle(SecurityActivity $event): void
     {
-        // $event->user(), $event->type() and $event->details()
+        // $event->user(), $event->type(), and $event->details()
     }
 }
 ```
@@ -63,6 +65,8 @@ Some things the log records come from Laravel's or laravel/passkeys' own events 
 | `TwoFactorResetRequested` | Someone asked for a [two-factor reset](two-factor-authentication.md#two-factor-reset) | `availableAt` |
 | `TwoFactorResetCancelled` | That request was cancelled | |
 | `TwoFactorResetCompleted` | A two-factor reset turned two-factor off | |
+| `SocialAccountLinked` | A [provider](social-sign-in.md) was added to the account, including by the sign-in that made it | `provider` |
+| `SocialAccountUnlinked` | A provider was removed from the account | `provider` |
 | `DeviceTrusted` | The person chose to [skip codes on this device](two-factor-authentication.md#trusted-devices) | `days` |
 | `DevicesSignedOutRemotely` | Devices were [signed out](devices.md#signing-devices-out) from elsewhere | `devices`, `reason` |
 | `DeviceTokenIssued` | An [application](api-clients.md) signed in and got a token | `device`, a `DeviceSession` |
@@ -74,8 +78,8 @@ Some things the log records come from Laravel's or laravel/passkeys' own events 
 | `InvitationAccepted` | The invited person set up their account | |
 | `AccountDeletionScheduled` | The person asked to [delete their account](account-deletion.md) | `deletesAt` |
 | `AccountDeletionCancelled` | They kept it | |
-| `ImpersonationStarted` | An admin started [acting as the person](impersonation.md) | `impersonator` |
-| `ImpersonationEnded` | The admin switched back | `impersonator` |
+| `ImpersonationStarted` | An administrator started [acting as the person](impersonation.md) | `impersonator` |
+| `ImpersonationEnded` | The administrator switched back | `impersonator` |
 
 Each has a `user` property with the person whose account it was.
 
@@ -96,15 +100,18 @@ Fired once for each device that's signed out or expires, so you can tidy up anyt
 ```php
 <?php
 
+declare(strict_types=1);
+
 namespace App\Listeners;
 
 use Haztakki\Auth\Events\DeviceSessionEnded;
+use Illuminate\Support\Facades\Cache;
 
-class ForgetDeviceSessionData
+final class ForgetDeviceSessionData
 {
     public function handle(DeviceSessionEnded $event): void
     {
-        cache()->forget("device-session:{$event->deviceSession->identifier()}");
+        Cache::forget("device-session:{$event->deviceSession->identifier()}");
     }
 }
 ```

@@ -39,10 +39,11 @@ Email and password sign-in, registration, password resets, and email changes are
     'trusted_devices' => false,
     'new_device_verification' => false,
     'impersonation' => false,
+    'social_sign_in' => false,
 ],
 ```
 
-`two_factor_reset`, `trusted_devices`, `new_device_verification`, and `impersonation` change how signing in works for everyone, or give admins more power, so they're off until you switch them on.
+`two_factor_reset`, `trusted_devices`, `new_device_verification`, `impersonation`, and `social_sign_in` change how signing in works for everyone, or give administrators more power, so they're off until you switch them on.
 
 A switched-off feature registers no listeners or emails, and with `passkeys` off, laravel/passkeys registers no routes. Calling one of its actions, such as `trust()` or `sendEmailCode()`, throws a `Haztakki\Auth\Exceptions\FeatureDisabledException`.
 
@@ -130,6 +131,7 @@ Only secrets and per-deployment values come from the environment. Set everything
 | `identifier` | [Identifiers](identifiers.md) |
 | `routes`, `home` | [Routes](routes.md) |
 | `passkeys` | [Passkeys](passkeys.md) |
+| `social` | [Signing in with a provider](social-sign-in.md) |
 | `notifications`, `mail` | [Emails](emails.md) |
 | `email_verification`, `email_changes` | [Profile](profile.md) |
 | `sign_in` | [Signing in](signing-in.md) |

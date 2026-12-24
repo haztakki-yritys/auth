@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Closure;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\FirstFactor;
 use Haztakki\Auth\Enums\SignInResult;
 use Haztakki\Auth\Enums\SignOutReason;
@@ -48,9 +48,9 @@ class PasswordService
     {
         $this->throttleService->hit('password_reset_links', RequestDetails::throttleAddress($request->ip()), 'email');
 
-        App::make(Timebox::class)->call(fn (): string => Password::broker(AuthConfig::passwordBroker())->sendResetLink([
-            'email' => AuthConfig::userModel()::normaliseEmail($email),
-        ]), AuthConfig::integer('sign_in.timebox_in_microseconds'));
+        App::make(Timebox::class)->call(fn (): string => Password::broker(AuthConfiguration::passwordBroker())->sendResetLink([
+            'email' => AuthConfiguration::userModel()::normaliseEmail($email),
+        ]), AuthConfiguration::integer('sign_in.timebox_in_microseconds'));
     }
 
     /**
@@ -70,14 +70,13 @@ class PasswordService
     }
 
     /**
-     * Resets the password from an application, which is signed in with a token unless two-factor is still needed.
-     *
      * @param  array{email: string, password: string, password_confirmation: string, token: string}  $credentials
      * @param  list<string>|null  $abilities
      */
     public function resetForClient(#[SensitiveParameter] array $credentials, Client $client, bool|string|null $remember, Request $request, ?array $abilities = null): ClientSignIn
     {
         $clientSignIn = $this->signInService->forClient($client, $abilities);
+
         $clientSignIn->ensureCanSignIn($request);
 
         $this->rememberService->resolve($remember);
@@ -97,11 +96,11 @@ class PasswordService
      */
     protected function resetPassword(#[SensitiveParameter] array $credentials, Request $request, Closure $signIn): void
     {
-        $credentials['email'] = AuthConfig::userModel()::normaliseEmail($credentials['email']);
+        $credentials['email'] = AuthConfiguration::userModel()::normaliseEmail($credentials['email']);
 
         $this->throttleService->hit('password_resets', RequestDetails::throttleAddress($request->ip()), 'email');
 
-        $status = Password::broker(AuthConfig::passwordBroker())->reset($credentials, function (User $user, string $password) use ($signIn): void {
+        $status = Password::broker(AuthConfiguration::passwordBroker())->reset($credentials, function (User $user, string $password) use ($signIn): void {
             $this->completeReset($user, $password);
 
             // Every other device is signed out before signing in, so nothing that fails while signing in can leave them signed in.

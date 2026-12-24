@@ -27,7 +27,7 @@ use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 
-it('signs in with a password without a device record or a country lookup', function () {
+it('signs in with a password without a device record or a country lookup', function (): void {
     Notification::fake();
 
     $user = User::factory()
@@ -43,13 +43,14 @@ it('signs in with a password without a device record or a country lookup', funct
     Notification::assertNothingSent();
 });
 
-it('signs out and changes the password without device sessions', function () {
+it('signs out and changes the password without device sessions', function (): void {
     Notification::fake();
 
     $user = User::factory()
         ->create();
 
     Auth::login($user);
+
     Auth::logout();
 
     App::make(AccountSecurityService::class)->passwordChanged($user, null, SignOutReason::PasswordChanged);
@@ -57,7 +58,7 @@ it('signs out and changes the password without device sessions', function () {
     Notification::assertSentTo($user, PasswordChanged::class);
 });
 
-it('leaves the phone number alone on a profile save', function () {
+it('leaves the phone number alone on a profile save', function (): void {
     $user = User::factory()
         ->withPhone()
         ->create();
@@ -74,30 +75,30 @@ it('leaves the phone number alone on a profile save', function () {
         ->pending_phone_removal->toBeFalse();
 });
 
-it('refuses to run a switched-off feature', function (Closure $call) {
+it('refuses to run a switched-off feature', function (Closure $call): void {
     $call(User::factory()->create());
 })
     ->with([
-        'two-factor' => fn (User $user) => App::make(TwoFactorService::class)->enable($user),
-        'phone sign-in' => fn () => App::make(SignInService::class)->sendPhoneCode('+358401234567'),
-        'phone verification' => fn (User $user) => App::make(ProfileService::class)->verifyPhone($user, '123456'),
-        'device sessions' => fn (User $user) => App::make(DeviceSessionService::class)->active($user),
-        'remote sign-out' => fn (User $user) => App::make(AccountSecurityService::class)->signOutDevice($user, 'abc'),
-        'email verification' => fn (User $user) => App::make(ProfileService::class)->resendEmailVerification($user),
-        'app sign-in' => fn () => App::make(SignInService::class)->forClient(new Client('App', dpopJkt: str_repeat('a', 43))),
-        'app tokens' => fn (User $user) => App::make(DeviceTokenService::class)->issue($user, Request::instance(), new Client('App', dpopJkt: str_repeat('a', 43))),
+        'two-factor' => fn (User $user): mixed => App::make(TwoFactorService::class)->enable($user),
+        'phone sign-in' => fn (): mixed => App::make(SignInService::class)->sendPhoneCode('+358401234567'),
+        'phone verification' => fn (User $user): mixed => App::make(ProfileService::class)->verifyPhone($user, '123456'),
+        'device sessions' => fn (User $user): mixed => App::make(DeviceSessionService::class)->active($user),
+        'remote sign-out' => fn (User $user): mixed => App::make(AccountSecurityService::class)->signOutDevice($user, 'abc'),
+        'email verification' => fn (User $user): mixed => App::make(ProfileService::class)->resendEmailVerification($user),
+        'application sign-in' => fn (): mixed => App::make(SignInService::class)->forClient(new Client('App', dpopJkt: str_repeat('a', 43))),
+        'application tokens' => fn (User $user): mixed => App::make(DeviceTokenService::class)->issue($user, Request::instance(), new Client('App', dpopJkt: str_repeat('a', 43))),
     ])
     ->throws(FeatureDisabledException::class);
 
-it('doesn\'t register passkey routes', function () {
+it('doesn\'t register passkey routes', function (): void {
     expect(Route::has('passkey.login'))->toBeFalse();
 });
 
-it('still publishes every migration', function () {
+it('still publishes every migration', function (): void {
     expect(ServiceProvider::pathsToPublish(AuthServiceProvider::class, 'haztakki-auth-migrations'))->toHaveKey(dirname(__DIR__, 2).'/database/migrations');
 });
 
-it('lets requests through the device middleware when device sessions are off', function () {
+it('lets requests through the device middleware when device sessions are off', function (): void {
     Route::middleware(['web', TrackDeviceSession::class])
         ->get('/tracked', fn (): string => 'ok');
 
@@ -106,7 +107,7 @@ it('lets requests through the device middleware when device sessions are off', f
         ->assertOk();
 });
 
-it('sends no verification email on registering, and still verifies the address on a password reset', function () {
+it('sends no verification email on registering, and still verifies the address on a password reset', function (): void {
     Notification::fake();
 
     $user = App::make(RegistrationService::class)->register([
@@ -129,8 +130,8 @@ it('sends no verification email on registering, and still verifies the address o
     expect($user->fresh()?->hasVerifiedEmail())->toBeTrue();
 });
 
-it('finds no user on a token guard and ignores a bearer header without application tokens', function () {
-    Route::get('/api/me', fn (Illuminate\Http\Request $request) => ['id' => $request->user()?->getKey()]);
+it('finds no user on a token guard and ignores a bearer header without application tokens', function (): void {
+    Route::get('/api/me', fn (Illuminate\Http\Request $request): array => ['id' => $request->user()?->getKey()]);
 
     $this->getJson('/api/me', ['Authorization' => 'Bearer hzt_'.str_repeat('a', 49)])
         ->assertOk()

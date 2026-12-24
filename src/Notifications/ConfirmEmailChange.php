@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Notifications;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Notifications\Messages\UnbrandedMailMessage;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Lang;
@@ -16,12 +16,12 @@ class ConfirmEmailChange extends QueuedMailNotification
     public function toMail(object $notifiable): MailMessage
     {
         return (new UnbrandedMailMessage)
-            ->subject(Lang::get('Confirm your new email address'))
-            ->line(Lang::get('Confirm that you want to use :email for your account.', [
+            ->subject(Lang::get('haztakki-auth::emails.confirm_email_change.subject'))
+            ->line(Lang::get('haztakki-auth::emails.confirm_email_change.address', [
                 'email' => $this->email,
             ]))
-            ->action(Lang::get('Confirm your new email address'), $this->url)
-            ->linkExpiresIn(AuthConfig::integer('email_changes.expiry_in_minutes'))
-            ->line(Lang::get('If you didn\'t ask for this, you can ignore this email.'));
+            ->action(Lang::get('haztakki-auth::emails.confirm_email_change.action'), $this->url)
+            ->linkExpiresIn(AuthConfiguration::integer('email_changes.expiry_in_minutes'))
+            ->line(Lang::get('haztakki-auth::emails.ignore'));
     }
 }

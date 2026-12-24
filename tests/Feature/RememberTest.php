@@ -21,13 +21,12 @@ use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Testing\TestResponse;
 use Illuminate\Validation\ValidationException;
-use PragmaRX\Google2FA\Google2FA;
 use Symfony\Component\HttpFoundation\Cookie;
 
-beforeEach(function () {
+beforeEach(function (): void {
     Date::setTestNow(Date::now()->startOfSecond());
 
-    Route::middleware(['web', TrackDeviceSession::class])->group(function () {
+    Route::middleware(['web', TrackDeviceSession::class])->group(function (): void {
         Route::post('/sign-in', function (Request $request, SignInService $signInService): string {
             return $signInService->attemptPassword($request->string('email')->toString(), 'password', $request->input('remember'), $request)->name;
         });
@@ -63,6 +62,7 @@ function newSession(array $cookies): void
     Auth::forgetGuards();
 
     test()->flushHeaders();
+
     test()->withCookies($cookies);
 }
 
@@ -84,7 +84,7 @@ function minutesUntilExpiry(?Cookie $cookie): int
     return (int) round(($cookie?->getExpiresTime() - Date::now()->getTimestamp()) / 60);
 }
 
-it('remembers a sign-in for the chosen time', function () {
+it('remembers a sign-in for the chosen time', function (): void {
     $response = $this->postJson('/sign-in', [
         'email' => $this->user->email,
         'remember' => 'week',
@@ -112,14 +112,14 @@ it('remembers a sign-in for the chosen time', function () {
         );
 });
 
-it('remembers with the default choice when given true', function () {
+it('remembers with the default choice when given true', function (): void {
     $response = $this->postJson('/sign-in', [
         'email' => $this->user->email,
         'remember' => true,
     ]);
 
     expect(minutesUntilExpiry($response->getCookie(Auth::guard()->getRecallerName(), false)))
-        ->toBe(UserCookie::BROWSER_COOKIE_LIMIT_IN_MINUTES)
+        ->toBe(UserCookie::browserCookieLimitInMinutes())
         ->and(
             DeviceSession::query()
                 ->sole()
@@ -128,7 +128,7 @@ it('remembers with the default choice when given true', function () {
         ->toBeTrue();
 });
 
-it('does not remember when given false', function () {
+it('does not remember when given false', function (): void {
     $response = $this->postJson('/sign-in', [
         'email' => $this->user->email,
         'remember' => false,
@@ -146,12 +146,12 @@ it('does not remember when given false', function () {
         ->toBeFalse();
 });
 
-it('refuses a choice that is not configured', function () {
+it('refuses a choice that is not configured', function (): void {
     App::make(RememberService::class)->resolve('year');
 })
     ->throws(ValidationException::class);
 
-it('signs a remembered browser back in until its choice ends', function () {
+it('signs a remembered browser back in until its choice ends', function (): void {
     Date::setTestNow('2026-12-01 09:00');
 
     $cookies = rememberCookies($this->postJson('/sign-in', [
@@ -160,6 +160,7 @@ it('signs a remembered browser back in until its choice ends', function () {
     ]));
 
     Date::setTestNow('2026-12-07 09:00');
+
     newSession($cookies);
 
     $this->get('/who')->assertSee((string) $this->user->getKey());
@@ -171,12 +172,13 @@ it('signs a remembered browser back in until its choice ends', function () {
     )->toBe('week');
 
     Date::setTestNow('2026-12-08 09:01');
+
     newSession($cookies);
 
     $this->get('/who')->assertSee('guest');
 });
 
-it('leaves other devices remembered when signing a browser out for an expired choice', function () {
+it('leaves other devices remembered when signing a browser out for an expired choice', function (): void {
     Date::setTestNow('2026-12-01 09:00');
 
     $cookies = rememberCookies($this->postJson('/sign-in', [
@@ -187,6 +189,7 @@ it('leaves other devices remembered when signing a browser out for an expired ch
     $token = $this->user->fresh()?->getRememberToken();
 
     Date::setTestNow('2026-12-03 09:00');
+
     newSession($cookies);
 
     $this->get('/who')->assertSee('guest');
@@ -194,7 +197,7 @@ it('leaves other devices remembered when signing a browser out for an expired ch
     expect($this->user->fresh()?->getRememberToken())->toBe($token);
 });
 
-it('does not sign a remember cookie without its choice back in', function () {
+it('does not sign a remember cookie without its choice back in', function (): void {
     $cookies = rememberCookies($this->postJson('/sign-in', [
         'email' => $this->user->email,
         'remember' => 'week',
@@ -207,8 +210,8 @@ it('does not sign a remember cookie without its choice back in', function () {
     $this->get('/who')->assertSee('guest');
 });
 
-it('does not accept a choice made for another account', function () {
-    $other = User::factory()
+it('does not accept a choice made for another account', function (): void {
+    $otherUser = User::factory()
         ->create();
 
     $ours = rememberCookies($this->postJson('/sign-in', [
@@ -219,7 +222,7 @@ it('does not accept a choice made for another account', function () {
     newSession([]);
 
     $theirs = rememberCookies($this->postJson('/sign-in', [
-        'email' => $other->email,
+        'email' => $otherUser->email,
         'remember' => 'week',
     ]));
 
@@ -231,7 +234,7 @@ it('does not accept a choice made for another account', function () {
     $this->get('/who')->assertSee('guest');
 });
 
-it('renews a forever choice each time it signs the browser back in', function () {
+it('renews a forever choice each time it signs the browser back in', function (): void {
     Date::setTestNow('2026-01-01 09:00');
 
     $cookies = rememberCookies($this->postJson('/sign-in', [
@@ -240,17 +243,18 @@ it('renews a forever choice each time it signs the browser back in', function ()
     ]));
 
     Date::setTestNow('2026-11-01 09:00');
+
     newSession($cookies);
 
     $response = $this->get('/who')->assertSee((string) $this->user->getKey());
 
     expect(minutesUntilExpiry($response->getCookie(Auth::guard()->getRecallerName(), false)))
-        ->toBe(UserCookie::BROWSER_COOKIE_LIMIT_IN_MINUTES)
+        ->toBe(UserCookie::browserCookieLimitInMinutes())
         ->and(minutesUntilExpiry($response->getCookie('remember_choice', false)))
-        ->toBe(UserCookie::BROWSER_COOKIE_LIMIT_IN_MINUTES);
+        ->toBe(UserCookie::browserCookieLimitInMinutes());
 });
 
-it('keeps the choice through the two-factor challenge', function () {
+it('keeps the choice through the two-factor challenge', function (): void {
     $user = User::factory()
         ->withTwoFactor('TESTSECRET234567')
         ->create();
@@ -262,14 +266,14 @@ it('keeps the choice through the two-factor challenge', function () {
         ->assertSee('TwoFactorRequired');
 
     $response = $this->postJson('/two-factor', [
-        'code' => (new Google2FA)->getCurrentOtp('TESTSECRET234567'),
+        'code' => currentOtp(),
     ])
         ->assertSee('signed in');
 
     expect(minutesUntilExpiry($response->getCookie(Auth::guard()->getRecallerName(), false)))->toBe(60 * 24 * 30);
 });
 
-it('keeps the time this browser had left when signing out other devices', function () {
+it('keeps the time this browser had left when signing out other devices', function (): void {
     Date::setTestNow('2026-12-01 09:00');
 
     $this->postJson('/sign-in', [
@@ -284,7 +288,7 @@ it('keeps the time this browser had left when signing out other devices', functi
     expect(minutesUntilExpiry($response->getCookie(Auth::guard()->getRecallerName(), false)))->toBe(60 * 24 * 5);
 });
 
-it('gives a sign-in the package did not make the default choice', function () {
+it('gives a sign-in the package did not make the default choice', function (): void {
     Config::set('haztakki-auth.remember.default', 'day');
 
     Route::middleware('web')->post('/other-sign-in', function (): string {
@@ -306,7 +310,7 @@ it('gives a sign-in the package did not make the default choice', function () {
         ]);
 });
 
-it('accepts only configured choices in the rule', function (mixed $value, bool $passes) {
+it('accepts only configured choices in the rule', function (mixed $value, bool $passes): void {
     expect(Validator::make(['remember' => $value], ['remember' => [new RememberChoice]])->passes())->toBe($passes);
 })
     ->with([
@@ -316,7 +320,7 @@ it('accepts only configured choices in the rule', function (mixed $value, bool $
         'a boolean' => [true, false],
     ]);
 
-it('needs remember choices to be minutes above zero or null', function () {
+it('needs remember choices to be minutes above zero or null', function (): void {
     Config::set('haztakki-auth.remember.choices_in_minutes', [
         'never' => 0,
     ]);
@@ -325,7 +329,7 @@ it('needs remember choices to be minutes above zero or null', function () {
 })
     ->throws(LogicException::class);
 
-it('forgets the remember choice when signing out', function () {
+it('forgets the remember choice when signing out', function (): void {
     $this->postJson('/sign-in', [
         'email' => $this->user->email,
         'remember' => 'week',
@@ -342,7 +346,7 @@ it('forgets the remember choice when signing out', function () {
     expect($response->getCookie('remember_choice', false)?->getExpiresTime())->toBeLessThan(Date::now()->getTimestamp());
 });
 
-it('logs neither a sign-in nor a sign-out for a refused remember cookie', function () {
+it('logs neither a sign-in nor a sign-out for a refused remember cookie', function (): void {
     Date::setTestNow('2026-12-01 09:00');
 
     $cookies = rememberCookies($this->postJson('/sign-in', [
@@ -351,6 +355,7 @@ it('logs neither a sign-in nor a sign-out for a refused remember cookie', functi
     ]));
 
     Date::setTestNow('2026-12-03 09:00');
+
     newSession($cookies);
 
     $this->get('/who')->assertSee('guest');
@@ -369,12 +374,15 @@ it('logs neither a sign-in nor a sign-out for a refused remember cookie', functi
         ->toBeFalse();
 });
 
-it('still signs in after a refused remember cookie in the same request', function () {
+it('still signs in after a refused remember cookie in the same request', function (): void {
     $this->user->setRememberToken('stale-token');
+
     $this->user->save();
 
     App::make('request')->setLaravelSession(App::make('session')->driver());
+
     App::make('request')->cookies->set(Auth::guard()->getRecallerName(), $this->user->getKey().'|stale-token|'.$this->user->getAuthPassword());
+
     Auth::forgetGuards();
 
     expect(Auth::check())->toBeFalse();
@@ -397,15 +405,21 @@ it('still signs in after a refused remember cookie in the same request', functio
     )->not->toHaveKey('by_remember_cookie');
 });
 
-it('keeps the remember choice when Octane serves the request from a copy of the application', function () {
+it('keeps the remember choice when Octane serves the request from a copy of the application', function (): void {
     $user = User::factory()->create();
+
     Session::start();
 
     $sandbox = clone App::getFacadeRoot();
+
     $sandbox->instance('app', $sandbox);
+
     $sandbox->instance(Container::class, $sandbox);
+
     Container::setInstance($sandbox);
+
     Facade::clearResolvedInstances();
+
     Facade::setFacadeApplication($sandbox);
 
     $sandbox->make(SignInService::class)->attemptPassword($user->email, 'password', 'day', $sandbox->make(Request::class));

@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Rules;
 
 use Closure;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\CurrentGuard;
 use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Database\Eloquent\Builder;
 
 readonly class NotTakenByAnotherUser implements ValidationRule
 {
@@ -35,8 +36,8 @@ readonly class NotTakenByAnotherUser implements ValidationRule
 
         match ($taken) {
             null => null,
-            'email' => $fail('That email address already has an account.')->translate(),
-            'phone' => $fail('That phone number is already in use.')->translate(),
+            'email' => $fail('haztakki-auth::profile.email_taken')->translate(),
+            'phone' => $fail('haztakki-auth::profile.phone_taken')->translate(),
             default => $fail('validation.unique')->translate(),
         };
     }
@@ -44,7 +45,8 @@ readonly class NotTakenByAnotherUser implements ValidationRule
     protected function takenColumn(string $value): ?string
     {
         $ignored = $this->ignoredKey();
-        $model = AuthConfig::userModel();
+
+        $model = AuthConfiguration::userModel();
 
         if (in_array('email', $this->columns, true) && $model::emailIsInUse($value, $ignored)) {
             return 'email';
@@ -53,7 +55,7 @@ readonly class NotTakenByAnotherUser implements ValidationRule
         foreach (array_diff($this->columns, ['email']) as $column) {
             $taken = $model::query()
                 ->where($column, $value)
-                ->when($ignored !== null, fn ($query) => $query->whereKeyNot($ignored))
+                ->when($ignored !== null, fn (Builder $query): Builder => $query->whereKeyNot($ignored))
                 ->exists();
 
             if ($taken) {

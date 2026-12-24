@@ -8,6 +8,7 @@ use Haztakki\Auth\AuthServiceProvider;
 use Haztakki\Auth\Testing\InteractsWithAuth;
 use Haztakki\Auth\Tests\Fixtures\User;
 use Illuminate\Contracts\Config\Repository;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
 use Laravel\Passkeys\PasskeysServiceProvider;
@@ -20,15 +21,13 @@ abstract class TestCase extends BaseTestCase
     use RefreshDatabase;
 
     /**
-     * Settings a test needs before the providers boot, applied by bootWith().
-     *
      * @var array<string, mixed>
      */
     protected array $bootSettings = [];
 
+    // A provider reads some settings only while it boots, so a test
+    // changing one boots the application again with it in place.
     /**
-     * Boots the application again with these settings, for what's only read while booting.
-     *
      * @param  array<string, mixed>  $settings
      */
     public function bootWith(array $settings): void
@@ -38,10 +37,11 @@ abstract class TestCase extends BaseTestCase
         $this->refreshApplication();
     }
 
+    // Testbench leaves these parameters untyped, so only mixed can type them.
     /**
      * @return list<class-string>
      */
-    protected function getPackageProviders($app): array
+    protected function getPackageProviders(mixed $application): array
     {
         return [
             SqidsServiceProvider::class,
@@ -50,9 +50,12 @@ abstract class TestCase extends BaseTestCase
         ];
     }
 
-    protected function defineEnvironment($app): void
+    /**
+     * @param  Application  $application
+     */
+    protected function defineEnvironment(mixed $application): void
     {
-        $app->make(Repository::class)->set([
+        $application->make(Repository::class)->set([
             'auth.providers.users.model' => User::class,
             'auth.guards.token' => [
                 'driver' => 'haztakki-token',
@@ -64,16 +67,17 @@ abstract class TestCase extends BaseTestCase
             'haztakki-auth.tokens.key' => 'base64:'.base64_encode(str_repeat("\x07", 32)),
         ]);
 
-        $app->make(Repository::class)->set($this->bootSettings);
+        $application->make(Repository::class)->set($this->bootSettings);
     }
 
     protected function defineDatabaseMigrations(): void
     {
-        $this->loadMigrationsFrom(__DIR__.'/Fixtures/database');
+        $this->loadMigrationsFrom(__DIR__.'/Fixtures/database/migrations');
+
         $this->loadMigrationsFrom(dirname(__DIR__).'/database/migrations');
     }
 
-    protected function defineRoutes($router): void
+    protected function defineRoutes(mixed $router): void
     {
         foreach ([
             'login' => '/login',

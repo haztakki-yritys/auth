@@ -13,7 +13,7 @@ readonly class InternationalPhone implements ValidationRule
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
         if (! PhoneNumber::isValid($value)) {
-            $fail('Enter a phone number in international format, such as +358401234567.')->translate();
+            $fail('haztakki-auth::profile.phone_format')->translate();
         }
     }
 }

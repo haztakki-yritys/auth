@@ -8,7 +8,7 @@
 
 ## Introduction
 
-Invitations are for accounts made for someone else, such as by an admin or a teammate. The person gets a link, by email or SMS, to choose their password. Following it proves they have that mailbox or phone, so that address or number is marked as verified.
+Invitations are for accounts made for someone else, such as by an administrator or a teammate. The person gets a link, by email or SMS, to choose their password. Following it proves they have that mailbox or phone, so that address or number is marked as verified.
 
 Requires the `invitations` [feature](configuration.md#features), which is on by default.
 
@@ -18,16 +18,16 @@ Requires the `invitations` [feature](configuration.md#features), which is on by 
 use Haztakki\Auth\Rules\NotTakenByAnotherUser;
 use Haztakki\Auth\Services\InvitationService;
 
-public function store(Request $request, InvitationService $invitationService): RedirectResponse
+public function store(Request $request, #[CurrentUser] User $inviter, InvitationService $invitationService): RedirectResponse
 {
     $input = $request->validate([
         'name' => ['required', 'string', 'max:255'],
         'email' => ['required', 'string', 'email', 'max:255', NotTakenByAnotherUser::ignoringNobody(['email'])],
     ]);
 
-    $invitationService->invite($input, invitedBy: $request->user());
+    $invitationService->invite($input, invitedBy: $inviter);
 
-    return back()->with('status', 'Invitation sent.');
+    return Redirect::back()->with('status', 'Invitation sent.');
 }
 ```
 
@@ -57,7 +57,7 @@ $user = $invitationService->invite([
     'name' => $request->string('name')->toString(),
     'email' => $request->string('email')->toString(),
     'phone' => $request->string('phone')->toString(),
-], invitedBy: $request->user(), via: InvitationMethod::Sms);
+], invitedBy: $inviter, via: InvitationMethod::Sms);
 ```
 
 The account still needs an email address. The number must be in international format, such as `+358401234567`, and not belong to another account. Validate it in your form with `new InternationalPhone` and `NotTakenByAnotherUser::ignoringNobody(['phone'])`.
@@ -80,7 +80,7 @@ The link opens your `invitation.accept` route. Protect it with Laravel's `signed
 ```php
 use App\Http\Controllers\Auth\AcceptInvitationController;
 
-Route::middleware('signed')->group(function () {
+Route::middleware('signed')->group(function (): void {
     Route::get('/invitation/{user}', [AcceptInvitationController::class, 'show'])->name('invitation.accept');
     Route::post('/invitation/{user}', [AcceptInvitationController::class, 'store']);
 });
@@ -89,21 +89,25 @@ Route::middleware('signed')->group(function () {
 ```php
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers\Auth;
 
 use App\Models\User;
 use Haztakki\Auth\Rules\DefaultPassword;
 use Haztakki\Auth\Services\InvitationService;
 use Haztakki\Auth\Services\SignInRedirectService;
+use Illuminate\Contracts\View\View as ViewContract;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\View\View;
+use Illuminate\Support\Facades\Redirect;
+use Illuminate\Support\Facades\View;
 
-class AcceptInvitationController
+final class AcceptInvitationController
 {
-    public function show(Request $request, User $user): View
+    public function show(Request $request, User $user): ViewContract
     {
-        return view('auth.accept-invitation', [
+        return View::make('auth.accept-invitation', [
             'user' => $user,
             'action' => $request->fullUrl(),
         ]);
@@ -117,7 +121,7 @@ class AcceptInvitationController
 
         $invitationService->accept($user, $request->string('password')->toString(), $request->boolean('remember'), $request);
 
-        return redirect()->to($signInRedirectService->home());
+        return Redirect::to($signInRedirectService->home());
     }
 }
 ```
@@ -129,7 +133,7 @@ class AcceptInvitationController
 Auth only makes the account. Anything else, such as adding the person to a team, is up to your application. `invite()` returns the new user, so do it straight after:
 
 ```php
-$user = $invitationService->invite($input, invitedBy: $request->user());
+$user = $invitationService->invite($input, invitedBy: $inviter);
 
 $team->members()->attach($user);
 ```

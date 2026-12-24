@@ -8,9 +8,7 @@ use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
 use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 
-/**
- * Dispatched once the sign-in is saved, so listeners never hear of one that failed part-way.
- */
+// Dispatched once the sign-in is saved, so listeners never hear of one that failed part-way.
 class DeviceTokenIssued extends SecurityActivityEvent implements ShouldDispatchAfterCommit
 {
     public function __construct(

@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Support;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * @internal
@@ -14,21 +15,21 @@ class PhoneNumber
 {
     public static function isValid(mixed $phone): bool
     {
-        return is_string($phone) && preg_match(AuthConfig::string('phone.pattern'), $phone) === 1;
+        return is_string($phone) && preg_match(AuthConfiguration::string('phone.pattern'), $phone) === 1;
     }
 
     public static function ensureValid(string $phone): void
     {
         if (! static::isValid($phone)) {
-            throw Errors::on('phone', 'Enter a phone number in international format, such as +358401234567.');
+            throw Errors::on('phone', 'haztakki-auth::profile.phone_format');
         }
     }
 
     public static function belongsToAnotherUser(string $phone, ?User $user = null): bool
     {
-        return AuthConfig::userModel()::query()
-            ->where('phone', $phone)
-            ->when($user !== null, fn ($query) => $query->whereKeyNot($user?->getKey()))
+        return AuthConfiguration::userModel()::query()
+            ->withPhone($phone)
+            ->when($user !== null, fn (Builder $query): Builder => $query->whereKeyNot($user?->getKey()))
             ->exists();
     }
 

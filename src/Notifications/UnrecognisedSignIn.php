@@ -23,39 +23,41 @@ class UnrecognisedSignIn extends QueuedMailNotification
         public ?string $ip,
         public ?string $userAgent,
         public ?string $country,
+        public ?string $provider = null,
     ) {}
 
     public function toMail(object $notifiable): MailMessage
     {
         return (new UnbrandedMailMessage)
             ->notice($this->summary())
-            ->details($this->details())
-            ->resetPasswordAction(Lang::get('If this wasn\'t you, reset your password now.'));
+            ->details($this->details($notifiable))
+            ->resetPasswordAction(Lang::get('haztakki-auth::emails.unrecognised_sign_in.warning'));
     }
 
     protected function summary(): string
     {
-        return $this->reason === UnrecognisedSignInReason::Location && $this->location() !== null
-            ? Lang::get('New sign-in from a new country')
-            : Lang::get('New sign-in from a new device');
+        return Lang::get($this->reason === UnrecognisedSignInReason::Location && $this->location() !== null
+            ? 'haztakki-auth::emails.unrecognised_sign_in.subjects.country'
+            : 'haztakki-auth::emails.unrecognised_sign_in.subjects.device');
     }
 
     /**
      * @return array<string, string>
      */
-    protected function details(): array
+    protected function details(object $notifiable): array
     {
         return array_filter([
-            Lang::get('Time') => $this->time(),
-            Lang::get('IP address') => $this->ip,
-            Lang::get('Device') => DeviceName::fromUserAgent($this->userAgent),
-            Lang::get('Location') => $this->location(),
+            Lang::get('haztakki-auth::emails.unrecognised_sign_in.details.time') => $this->time($notifiable),
+            Lang::get('haztakki-auth::emails.unrecognised_sign_in.details.ip_address') => $this->ip,
+            Lang::get('haztakki-auth::emails.unrecognised_sign_in.details.device') => DeviceName::fromUserAgent($this->userAgent),
+            Lang::get('haztakki-auth::emails.unrecognised_sign_in.details.location') => $this->location(),
+            Lang::get('haztakki-auth::emails.unrecognised_sign_in.details.provider') => $this->provider,
         ], is_string(...));
     }
 
-    protected function time(): string
+    protected function time(object $notifiable): string
     {
-        return MailTime::format($this->signedInAt);
+        return MailTime::format($this->signedInAt, $notifiable);
     }
 
     protected function location(): ?string

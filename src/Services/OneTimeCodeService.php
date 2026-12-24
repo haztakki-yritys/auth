@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\OneTimeCodePurpose;
 use Haztakki\Auth\Exceptions\CodeRecentlySentException;
@@ -38,9 +38,12 @@ class OneTimeCodeService
         PhoneNumber::ensureValid($phone);
 
         $this->throttleService->hit('one_time_code_requests', RequestDetails::throttleAddress(Request::ip()), 'phone');
+
         $this->ensureNoRecentSms($phone, OneTimeCodePurpose::SmsSignIn);
 
-        App::make(Timebox::class)->call(fn () => $this->issueSmsSignInCode($phone), AuthConfig::integer('sign_in.timebox_in_microseconds'));
+        App::make(Timebox::class)->call(function () use ($phone): void {
+            $this->issueSmsSignInCode($phone);
+        }, AuthConfiguration::integer('sign_in.timebox_in_microseconds'));
     }
 
     /**
@@ -51,6 +54,7 @@ class OneTimeCodeService
         Feature::Phone->ensureEnabled();
 
         $this->ensureNoRecentSms($phone, OneTimeCodePurpose::VerifyPhone);
+
         $this->issueSms($phone, OneTimeCodePurpose::VerifyPhone, $user);
     }
 
@@ -62,6 +66,7 @@ class OneTimeCodeService
         Feature::Phone->ensureEnabled();
 
         $this->ensureNoRecentSms($phone, OneTimeCodePurpose::RemovePhone);
+
         $this->issueSms($phone, OneTimeCodePurpose::RemovePhone, $user);
     }
 
@@ -82,18 +87,19 @@ class OneTimeCodeService
     {
         Feature::EmailSignIn->ensureEnabled();
 
-        $email = AuthConfig::userModel()::normaliseEmail($email);
+        $email = AuthConfiguration::userModel()::normaliseEmail($email);
 
         $this->throttleService->hit('one_time_code_requests', RequestDetails::throttleAddress(Request::ip()), 'email');
+
         $this->ensureNoRecentEmailCode($email, OneTimeCodePurpose::EmailSignIn);
 
         App::make(Timebox::class)->call(function () use ($email): void {
-            $user = AuthConfig::userModel()::findByEmail($email);
+            $user = AuthConfiguration::userModel()::findByEmail($email);
 
             if ($user instanceof User && $user->hasVerifiedEmail()) {
                 $this->issueEmail($user, OneTimeCodePurpose::EmailSignIn);
             }
-        }, AuthConfig::integer('sign_in.timebox_in_microseconds'));
+        }, AuthConfiguration::integer('sign_in.timebox_in_microseconds'));
     }
 
     /**
@@ -102,6 +108,7 @@ class OneTimeCodeService
     public function sendNewDeviceCode(User $user): void
     {
         $this->ensureNoRecentEmailCode($user->email, OneTimeCodePurpose::NewDevice);
+
         $this->issueEmail($user, OneTimeCodePurpose::NewDevice);
     }
 
@@ -110,7 +117,7 @@ class OneTimeCodeService
      */
     public function verifyEmail(string $email, OneTimeCodePurpose $purpose, string $code, ?User $user = null): ?OneTimeCode
     {
-        return $this->check('email', AuthConfig::userModel()::normaliseEmail($email), $purpose, $code, $user);
+        return $this->check('email', AuthConfiguration::userModel()::normaliseEmail($email), $purpose, $code, $user);
     }
 
     /**
@@ -131,7 +138,7 @@ class OneTimeCodeService
 
         $this->storeCode($user, 'email', $user->email, $purpose, $code);
 
-        $user->notify(AuthConfig::notification('sign_in_code', $purpose, $code));
+        $user->notify(AuthConfiguration::notification('sign_in_code', $purpose, $code));
     }
 
     protected function issueSmsSignInCode(string $phone): void
@@ -148,13 +155,13 @@ class OneTimeCodeService
      */
     protected function query(): Builder
     {
-        return AuthConfig::oneTimeCodeModel()::query();
+        return AuthConfiguration::oneTimeCodeModel()::query();
     }
 
     protected function verifiedPhoneOwner(string $phone): ?User
     {
-        $user = AuthConfig::userModel()::query()
-            ->where('phone', $phone)
+        $user = AuthConfiguration::userModel()::query()
+            ->withPhone($phone)
             ->first();
 
         return $user?->ownsVerifiedPhone($phone) === true ? $user : null;
@@ -174,6 +181,7 @@ class OneTimeCodeService
     protected function ensureNoRecentSms(string $phone, OneTimeCodePurpose $purpose): void
     {
         $this->throttleService->hitSmsFromThisAddress();
+
         $this->ensureCanSend($phone, $purpose, 'phone', 'sms_per_number');
     }
 
@@ -197,17 +205,17 @@ class OneTimeCodeService
 
     protected function resendKey(string $destination, OneTimeCodePurpose $purpose): string
     {
-        return AuthConfig::string('one_time_codes.cache_prefix').'.'.$purpose->value.'.'.hash('sha256', $destination);
+        return AuthConfiguration::string('one_time_codes.cache_prefix').'.'.$purpose->value.'.'.hash('sha256', $destination);
     }
 
     protected function waitMessage(int $seconds): string
     {
-        return Lang::choice('Please wait :count second before asking for another code.|Please wait :count seconds before asking for another code.', $seconds);
+        return Lang::choice('haztakki-auth::one_time_codes.resend_wait', $seconds);
     }
 
     protected function resendWaitInSeconds(): int
     {
-        return AuthConfig::integer('one_time_codes.resend_wait_in_seconds');
+        return AuthConfiguration::integer('one_time_codes.resend_wait_in_seconds');
     }
 
     protected function generateCode(): string
@@ -219,7 +227,7 @@ class OneTimeCodeService
 
     protected function digits(): int
     {
-        return AuthConfig::integer('one_time_codes.digits');
+        return AuthConfiguration::integer('one_time_codes.digits');
     }
 
     protected function storeCode(User $user, string $column, string $destination, OneTimeCodePurpose $purpose, string $code): void
@@ -237,7 +245,7 @@ class OneTimeCodeService
 
     protected function codeLifetimeInMinutes(): int
     {
-        return AuthConfig::integer('one_time_codes.expiry_in_minutes');
+        return AuthConfiguration::integer('one_time_codes.expiry_in_minutes');
     }
 
     /**
@@ -252,7 +260,7 @@ class OneTimeCodeService
 
     protected function maxAttempts(): int
     {
-        return AuthConfig::integer('one_time_codes.max_attempts');
+        return AuthConfiguration::integer('one_time_codes.max_attempts');
     }
 
     protected function check(string $column, string $destination, OneTimeCodePurpose $purpose, string $code, ?User $user): ?OneTimeCode
@@ -296,7 +304,7 @@ class OneTimeCodeService
     {
         return $this->unusedCode($record)
             ->where('attempts', '<', $this->maxAttempts())
-            ->where('expires_at', '>', Date::now())
+            ->unexpired()
             ->increment('attempts') === 1;
     }
 
@@ -311,6 +319,7 @@ class OneTimeCodeService
 
         if ($consumed) {
             $record->consumed_at = $consumedAt;
+
             $record->syncOriginalAttribute('consumed_at');
         }
 

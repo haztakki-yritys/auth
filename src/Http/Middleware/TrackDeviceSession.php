@@ -40,11 +40,8 @@ class TrackDeviceSession
         return $response;
     }
 
-    /**
-     * Keeps up with a session the application gave a new ID, as a player signing
-     * in does. A sign-out sent to the old ID during this request happens now.
-     * The row moves first, so a sign-out the check misses finds it moved.
-     */
+    // A player signing in gives the session a new ID. A sign-out sent to the old ID during this
+    // request happens now. The row moves first, so a sign-out the check misses finds it moved.
     protected function followSession(Request $request, string $previousId): void
     {
         $user = CurrentGuard::user();

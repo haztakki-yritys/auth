@@ -11,13 +11,18 @@ use Haztakki\Auth\Services\TwoFactorService;
 use Haztakki\Auth\Support\CurrentGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Redirect;
 use Laravel\Passkeys\Contracts\PasskeyLoginResponse as PasskeyLoginResponseContract;
 use Symfony\Component\HttpFoundation\Response;
 
 class PasskeyLoginResponse implements PasskeyLoginResponseContract
 {
+    public function __construct(
+        protected readonly TwoFactorService $twoFactorService,
+        protected readonly SignInService $signInService,
+        protected readonly SignInRedirectService $signInRedirectService,
+    ) {}
+
     /**
      * @param  Request  $request
      */
@@ -26,11 +31,12 @@ class PasskeyLoginResponse implements PasskeyLoginResponseContract
         $user = CurrentGuard::user();
 
         if ($user instanceof User) {
-            App::make(TwoFactorService::class)->secondFactorProven($user);
-            App::make(SignInService::class)->recordSignIn($user, $request);
+            $this->twoFactorService->secondFactorProven($user);
+
+            $this->signInService->recordSignIn($user, $request);
         }
 
-        $destination = App::make(SignInRedirectService::class)->destination();
+        $destination = $this->signInRedirectService->destination();
 
         if ($request->wantsJson()) {
             return new JsonResponse([

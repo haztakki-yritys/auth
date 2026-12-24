@@ -6,7 +6,7 @@ namespace Haztakki\Auth\Guards;
 
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
-use Haztakki\Auth\Services\TokenAuthenticator;
+use Haztakki\Auth\Services\TokenAuthenticationService;
 use Haztakki\Auth\Support\CurrentDevice;
 use Illuminate\Auth\GuardHelpers;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -14,14 +14,9 @@ use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Contracts\Auth\UserProvider;
 use Illuminate\Http\Request;
 
-/**
- * The "haztakki-token" authentication driver: an application's token, and its DPoP proof when the token is bound.
- */
 class TokenGuard implements Guard
 {
     use GuardHelpers;
-
-    public const string DRIVER = 'haztakki-token';
 
     protected bool $checked = false;
 
@@ -31,9 +26,14 @@ class TokenGuard implements Guard
         protected string $name,
         UserProvider $provider,
         protected Request $request,
-        protected TokenAuthenticator $tokenAuthenticator,
+        protected TokenAuthenticationService $tokenAuthenticationService,
     ) {
         $this->provider = $provider;
+    }
+
+    public static function driver(): string
+    {
+        return 'haztakki-token';
     }
 
     public function user(): ?Authenticatable
@@ -44,7 +44,7 @@ class TokenGuard implements Guard
 
         $this->checked = true;
 
-        $device = $this->tokenAuthenticator->authenticate($this->request);
+        $device = $this->tokenAuthenticationService->authenticate($this->request);
 
         if (! $device instanceof DeviceSession) {
             return null;
@@ -66,9 +66,8 @@ class TokenGuard implements Guard
         return $this->user = $user;
     }
 
+    // Tokens can't be checked with credentials. An application signs in through SignInService::forClient().
     /**
-     * Tokens can't be checked with credentials. An application signs in through SignInService::forClient().
-     *
      * @param  array<string, mixed>  $credentials
      */
     public function validate(array $credentials = []): bool
@@ -81,33 +80,29 @@ class TokenGuard implements Guard
         return $this->name;
     }
 
-    /**
-     * The device the user was authenticated by, for this request.
-     */
     public function device(): ?DeviceSession
     {
         return $this->user() !== null ? CurrentDevice::token($this->request) : null;
     }
 
-    /**
-     * Forgets the user after its token was revoked, without reading the token again in this request.
-     */
+    // The token was revoked, so it isn't read again in this request.
     public function signedOut(): static
     {
         $this->user = null;
+
         $this->checked = true;
+
         $this->fromToken = false;
 
         return $this;
     }
 
-    /**
-     * Forgets the user, so the next call reads the token again.
-     */
     public function forgetUser(): static
     {
         $this->user = null;
+
         $this->checked = false;
+
         $this->fromToken = false;
 
         return $this;
@@ -117,11 +112,13 @@ class TokenGuard implements Guard
     {
         if ($request !== $this->request) {
             $this->request = $request;
+
             $this->checked = false;
 
             // A user read from the last request's token goes with it. One set by hand, as in tests, stays.
             if ($this->fromToken) {
                 $this->user = null;
+
                 $this->fromToken = false;
             }
         }

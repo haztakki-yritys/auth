@@ -23,13 +23,13 @@ Put the recovery code routes behind `RequireSecondFactor`, since a password isn'
 ```php
 use Haztakki\Auth\Http\Middleware\RequireSecondFactor;
 
-Route::middleware(['auth', 'password.confirm'])->group(function () {
+Route::middleware(['auth', 'password.confirm'])->group(function (): void {
     Route::post('/two-factor', [TwoFactorController::class, 'store']);
     Route::get('/two-factor/confirm', [TwoFactorController::class, 'show'])->name('two-factor.confirm');
     Route::post('/two-factor/confirm', [TwoFactorController::class, 'confirm']);
 });
 
-Route::middleware(['auth', RequireSecondFactor::class])->group(function () {
+Route::middleware(['auth', RequireSecondFactor::class])->group(function (): void {
     Route::get('/two-factor/recovery-codes', [TwoFactorController::class, 'codes'])->name('two-factor.recovery-codes');
     Route::post('/two-factor/recovery-codes', [TwoFactorController::class, 'regenerate']);
 });
@@ -38,17 +38,21 @@ Route::middleware(['auth', RequireSecondFactor::class])->group(function () {
 First, create a secret and show the QR code:
 
 ```php
-public function store(Request $request): RedirectResponse
-{
-    $request->user()->enableTwoFactor();
+use Illuminate\Contracts\View\View as ViewContract;
+use Illuminate\Support\Facades\Redirect;
+use Illuminate\Support\Facades\View;
 
-    return redirect()->route('two-factor.confirm');
+public function store(#[CurrentUser] User $user): RedirectResponse
+{
+    $user->enableTwoFactor();
+
+    return Redirect::route('two-factor.confirm');
 }
 
-public function show(Request $request): View
+public function show(#[CurrentUser] User $user): ViewContract
 {
-    return view('auth.two-factor-confirm', [
-        'qrCode' => $request->user()->twoFactorQrCodeSvg(),
+    return View::make('auth.two-factor-confirm', [
+        'qrCode' => $user->twoFactorQrCodeSvg(),
     ]);
 }
 ```
@@ -56,13 +60,13 @@ public function show(Request $request): View
 Then confirm it with a two-factor code:
 
 ```php
-public function confirm(Request $request): RedirectResponse
+public function confirm(Request $request, #[CurrentUser] User $user): RedirectResponse
 {
     $request->validate(['code' => ['required', 'string']]);
 
-    $request->user()->confirmTwoFactor($request->string('code')->toString());
+    $user->confirmTwoFactor($request->string('code')->toString());
 
-    return redirect()->route('two-factor.recovery-codes');
+    return Redirect::route('two-factor.recovery-codes');
 }
 ```
 
@@ -70,14 +74,14 @@ Two-factor authentication isn't on until `confirmTwoFactor()` gets a valid code.
 
 `enableTwoFactor()` keeps an unconfirmed secret if there is one, so reloading the page doesn't change the QR code. Calling it from another session replaces the unconfirmed secret, since the secret only works from the session that created it. Pass `force: true` to start again with a new secret. Once two-factor is on, `enableTwoFactor()` throws a `LogicException`, so call `disableTwoFactor()` first.
 
-To draw your own QR code, use `twoFactorQrCodeUrl()` for the `otpauth://` address, or `twoFactorSecret()` for the secret on its own. `twoFactorQrCodeSvg()`, `twoFactorQrCodeUrl()` and `twoFactorSecret()` only work during setup, from the session that started it. Once two-factor is on, the secret is never shown again.
+To draw your own QR code, use `twoFactorQrCodeUrl()` for the `otpauth://` address, or `twoFactorSecret()` for the secret on its own. `twoFactorQrCodeSvg()`, `twoFactorQrCodeUrl()`, and `twoFactorSecret()` only work during setup, from the session that started it. Once two-factor is on, the secret is never shown again.
 
 ## Recovery codes
 
 ```php
-$codes = $request->user()->twoFactorRecoveryCodes();
+$codes = $user->twoFactorRecoveryCodes();
 
-$request->user()->regenerateTwoFactorRecoveryCodes();
+$user->regenerateTwoFactorRecoveryCodes();
 ```
 
 Recovery codes only exist once two-factor is confirmed. Each works once, in place of a two-factor code. Seeing the codes, and making new ones, need a recent [identity confirmation with a second factor](confirming-identity.md#requiring-a-second-factor). Without one, both throw a `ValidationException` on `code`.
@@ -87,9 +91,9 @@ To check a code yourself, `verifyTwoFactorCode($code)` and `verifyTwoFactorRecov
 ## Turning it off
 
 ```php
-$request->user()->hasTwoFactorEnabled();
+$user->hasTwoFactorEnabled();
 
-$request->user()->disableTwoFactor();
+$user->disableTwoFactor();
 ```
 
 Turning it off needs a recent [identity confirmation with a second factor](confirming-identity.md#requiring-a-second-factor), such as a two-factor code, a recovery code, or a passkey. Put the route behind `RequireSecondFactor`. Without one, `disableTwoFactor()` throws a `ValidationException` on `code`. Someone who has lost their application uses a recovery code, or a [two-factor reset](#two-factor-reset).
@@ -106,10 +110,10 @@ $signInService->completeTwoFactorChallenge($request->string('code')->toString(),
 
 With the feature off, `trustDevice` is ignored. `TrustedDeviceService::isTrusted($user, $request)` says whether the device in use is trusted.
 
-Other devices stop being trusted when the password changes, two-factor authentication is turned on again, or devices are signed out. The device in use stays trusted. An application gets a new trust key for that, see [Keeping a trust key](api-clients.md#keeping-a-trust-key). Turning two-factor authentication off forgets every device, including the one in use. To ask every device for a code again:
+Other devices stop being trusted when the password changes, two-factor authentication is turned on again, or devices are signed out. The device in use stays trusted. An application gets a new trust key for that, as [Keeping a trust key](api-clients.md#keeping-a-trust-key) shows. Turning two-factor authentication off forgets every device, including the one in use. To ask every device for a code again:
 
 ```php
-$request->user()->forgetTrustedDevices();
+$user->forgetTrustedDevices();
 ```
 
 ## Two-factor reset
@@ -123,28 +127,31 @@ A reset is only offered to someone who reached the [two-factor challenge](signin
 ```php
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers\Auth;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Services\TwoFactorResetService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Redirect;
 
-class TwoFactorResetController
+final class TwoFactorResetController
 {
     public function store(TwoFactorResetService $twoFactorResetService): RedirectResponse
     {
         $availableAt = $twoFactorResetService->request();
 
-        $when = $availableAt->setTimezone(AuthConfig::mailTimezone())->toDayDateTimeString();
+        $when = $availableAt->setTimezone(AuthConfiguration::mailTimezone())->toDayDateTimeString();
 
-        return back()->with('status', "You can turn off two-factor authentication after {$when}.");
+        return Redirect::back()->with('status', "You can turn off two-factor authentication after {$when}.");
     }
 
     public function update(TwoFactorResetService $twoFactorResetService): RedirectResponse
     {
         $twoFactorResetService->sendCompletionLink();
 
-        return back()->with('status', 'Check your email for a link to turn off two-factor authentication.');
+        return Redirect::back()->with('status', 'Check your email for a link to turn off two-factor authentication.');
     }
 }
 ```
@@ -173,7 +180,7 @@ use Haztakki\Auth\Services\TwoFactorResetService;
 use Haztakki\Auth\Support\Client;
 use Illuminate\Http\Request;
 
-Route::post('/api/two-factor-resets', function (Request $request, TwoFactorResetService $twoFactorResetService) {
+Route::post('/api/two-factor-resets', function (Request $request, TwoFactorResetService $twoFactorResetService): array {
     $request->validate([...Client::rules(), 'challenge' => ['required', 'string']]);
 
     return ['available_at' => $twoFactorResetService->requestForClient($request->input('challenge'), Client::fromRequest($request))];

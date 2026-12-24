@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\InvitationMethod;
 use Haztakki\Auth\Events\InvitationAccepted;
@@ -49,21 +49,22 @@ class InvitationService
             Feature::Phone->ensureEnabled();
         }
 
-        AuthConfig::userModel()::ensureEmailAvailable($attributes['email']);
+        AuthConfiguration::userModel()::ensureEmailAvailable($attributes['email']);
 
         $this->ensurePhoneUsable($phone, $via);
+
         $this->throttle($attributes['email'], $phone, $via);
 
-        return AuthConfig::userModel()::query()
+        return AuthConfiguration::userModel()::query()
             ->getConnection()
             ->transaction(function () use ($attributes, $phone, $invitedBy, $via): User {
-                $user = AuthConfig::userModel()::query()->make([
+                $user = AuthConfiguration::userModel()::query()->make([
                     'name' => $attributes['name'],
                     'email' => $attributes['email'],
                 ]);
 
                 $user->forceFill([
-                    'password' => Str::random(64),
+                    'password' => $this->unusablePassword(),
                     'pending_phone' => $phone,
                     'invited_at' => Date::now(),
                     'invited_via' => $via,
@@ -100,7 +101,7 @@ class InvitationService
 
         $user->getConnection()->transaction(function () use ($user, $via): void {
             $user->forceFill([
-                'password' => Str::random(64),
+                'password' => $this->unusablePassword(),
                 'invited_at' => Date::now(),
                 'invited_via' => $via,
             ])
@@ -137,8 +138,6 @@ class InvitationService
     }
 
     /**
-     * Accepts the invitation in an application, which is signed in with a token.
-     *
      * @param  list<string>|null  $abilities
      */
     public function acceptForClient(User $user, #[SensitiveParameter] string $password, Client $client, bool|string|null $remember, Request $request, ?array $abilities = null): ClientSignIn
@@ -146,6 +145,7 @@ class InvitationService
         Feature::Invitations->ensureEnabled();
 
         $clientSignIn = $this->signInService->forClient($client, $abilities);
+
         $clientSignIn->ensureCanSignIn($request);
 
         $this->rememberService->resolve($remember);
@@ -167,11 +167,10 @@ class InvitationService
 
     protected function acceptInvitation(User $user, #[SensitiveParameter] string $password, Request $request): void
     {
-        if (! $user->hasUnacceptedInvitation() || $this->isExpired($user) || ! $this->linkMatches($user, $request) || $user->hasTwoFactorEnabled()) {
-            throw Errors::on('password', 'This invitation has expired or was already used.');
-        }
+        $this->ensureInvitationUsable($user, $request);
 
         $byEmail = $user->invited_via !== InvitationMethod::Sms;
+
         $phone = Strings::filled($user->pending_phone);
 
         $user->forceFill([
@@ -193,6 +192,19 @@ class InvitationService
         }
 
         InvitationAccepted::dispatch($user);
+    }
+
+    protected function ensureInvitationUsable(User $user, Request $request): void
+    {
+        if (! $user->hasUnacceptedInvitation() || $this->isExpired($user) || ! $this->linkMatches($user, $request) || $user->hasTwoFactorEnabled()) {
+            throw Errors::on('password', 'haztakki-auth::invitations.expired');
+        }
+    }
+
+    // A random password that nobody knows keeps the account closed until its invitation is accepted.
+    protected function unusablePassword(): string
+    {
+        return Str::random(64);
     }
 
     protected function url(User $user): string
@@ -224,10 +236,11 @@ class InvitationService
     {
         $bySms = $via === InvitationMethod::Sms;
 
-        $this->throttleService->hit('invitations', AuthConfig::userModel()::normaliseEmail($email), $bySms ? 'phone' : 'email');
+        $this->throttleService->hit('invitations', AuthConfiguration::userModel()::normaliseEmail($email), $bySms ? 'phone' : 'email');
 
         if ($bySms && $phone !== null) {
             $this->throttleService->hitSmsFromThisAddress();
+
             $this->throttleService->hit('sms_per_number', 'invitation|'.$phone, 'phone');
         }
     }
@@ -237,7 +250,7 @@ class InvitationService
         $phone = Strings::filled($user->pending_phone);
 
         if ($user->invited_via === InvitationMethod::Sms && $phone !== null) {
-            SendSms::dispatch($phone, Lang::get('You\'ve been invited to :app. Set up your account at :url', [
+            SendSms::dispatch($phone, Lang::get('haztakki-auth::sms.invitation', [
                 'app' => Config::string('app.name'),
                 'url' => $this->url($user),
             ], RecipientLocale::forSomeoneElse($user)));
@@ -245,14 +258,14 @@ class InvitationService
             return;
         }
 
-        $user->notify(AuthConfig::notification('invitation', $this->url($user))->locale(RecipientLocale::forSomeoneElse($user)));
+        $user->notify(AuthConfiguration::notification('invitation', $this->url($user))->locale(RecipientLocale::forSomeoneElse($user)));
     }
 
     protected function ensurePhoneUsable(?string $phone, InvitationMethod $via, ?User $user = null): void
     {
         if ($phone === null) {
             if ($via === InvitationMethod::Sms) {
-                throw Errors::on('phone', 'Enter a phone number to send the invitation to.');
+                throw Errors::on('phone', 'haztakki-auth::invitations.phone_required');
             }
 
             return;
@@ -267,6 +280,6 @@ class InvitationService
 
     protected function linkExpiresAt(User $user): CarbonInterface
     {
-        return ($user->invited_at ?? Date::now())->copy()->addDays(AuthConfig::integer('invitations.expiry_in_days'));
+        return ($user->invited_at ?? Date::now())->copy()->addDays(AuthConfiguration::integer('invitations.expiry_in_days'));
     }
 }

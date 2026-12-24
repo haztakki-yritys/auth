@@ -12,6 +12,7 @@ use Haztakki\Auth\Http\Controllers\ConfirmEmailChangeController;
 use Haztakki\Auth\Http\Controllers\ReclaimAccountController;
 use Haztakki\Auth\Http\Controllers\VerifyEmailController;
 use Haztakki\Auth\Models\DeviceSession;
+use Haztakki\Auth\Models\Passkey;
 use Haztakki\Auth\Notifications\AccountReclaimed;
 use Haztakki\Auth\Notifications\ConfirmEmailChange;
 use Haztakki\Auth\Notifications\EmailChangeCancelled;
@@ -45,10 +46,10 @@ use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Mockery\MockInterface;
 
-it('creates the account, fires Registered, and signs in on registering', function () {
+it('creates the account, fires Registered, and signs in on registering', function (): void {
     Event::fake([
         Registered::class,
     ]);
@@ -69,7 +70,7 @@ it('creates the account, fires Registered, and signs in on registering', functio
     Event::assertDispatched(Registered::class);
 });
 
-it('sends an email change to the new address for confirmation, then verifies it', function () {
+it('sends an email change to the new address for confirmation, then verifies it', function (): void {
     Notification::fake();
 
     $user = User::factory()
@@ -90,6 +91,7 @@ it('sends an email change to the new address for confirmation, then verifies it'
     expect($user->fresh()?->email)->toBe('old@example.com');
 
     Notification::assertSentTo(new AnonymousNotifiable, ConfirmEmailChange::class, fn (ConfirmEmailChange $notification, array $channels, AnonymousNotifiable $notifiable): bool => $notifiable->routes['mail'] === 'new@example.com');
+
     Notification::assertNotSentTo($user, ConfirmEmailChange::class);
 
     expect($profileService->confirmEmailChange($user, 'new@example.com'))
@@ -100,23 +102,24 @@ it('sends an email change to the new address for confirmation, then verifies it'
         ->toBeTrue();
 
     Notification::assertSentTo(new AnonymousNotifiable, EmailChanged::class, fn (EmailChanged $notification, array $channels, AnonymousNotifiable $notifiable): bool => $notifiable->routes['mail'] === 'old@example.com' && $notification->reclaimUrl !== null);
+
     Notification::assertNotSentTo($user, VerifyEmail::class);
 });
 
-it('needs a recent identity confirmation to change the email address', function () {
+it('needs a recent identity confirmation to change the email address', function (): void {
     Notification::fake();
 
     $user = User::factory()->create(['email' => 'old@example.com']);
 
-    expect(fn () => App::make(ProfileService::class)->update($user, ['name' => $user->name, 'email' => 'new@example.com']))
-        ->toThrow(ValidationException::class, 'Confirm it\'s you before changing your email address.');
+    expect(fn (): mixed => App::make(ProfileService::class)->update($user, ['name' => $user->name, 'email' => 'new@example.com']))
+        ->toThrow(ValidationException::class, 'Confirm it’s you before changing your email address.');
 
     expect($user->fresh()?->pending_email)->toBeNull();
 
     Notification::assertNothingSent();
 });
 
-it('applies the change from the email change link', function () {
+it('applies the change from the email change link', function (): void {
     $user = User::factory()
         ->create([
             'pending_email' => 'new@example.com',
@@ -137,7 +140,7 @@ it('applies the change from the email change link', function () {
     expect($user->fresh()?->email)->toBe('new@example.com');
 });
 
-it('sends a guest from the email change link to sign in and changes nothing', function () {
+it('sends a guest from the email change link to sign in and changes nothing', function (): void {
     $user = User::factory()
         ->create([
             'pending_email' => 'new@example.com',
@@ -155,7 +158,7 @@ it('sends a guest from the email change link to sign in and changes nothing', fu
     expect($user->fresh()?->email)->not->toBe('new@example.com');
 });
 
-it('changes nothing from the email change link when another account is signed in', function () {
+it('changes nothing from the email change link when another account is signed in', function (): void {
     $user = User::factory()
         ->create([
             'pending_email' => 'new@example.com',
@@ -175,7 +178,7 @@ it('changes nothing from the email change link when another account is signed in
     expect($user->fresh()?->email)->not->toBe('new@example.com');
 });
 
-it('refuses the email change link without a valid signature, even on an unsigned route', function () {
+it('refuses the email change link without a valid signature, even on an unsigned route', function (): void {
     $user = User::factory()
         ->create([
             'pending_email' => 'new@example.com',
@@ -193,7 +196,7 @@ it('refuses the email change link without a valid signature, even on an unsigned
     expect($user->fresh()?->email)->not->toBe('new@example.com');
 });
 
-it('refuses the verify email link without a valid signature, even on an unsigned route', function () {
+it('refuses the verify email link without a valid signature, even on an unsigned route', function (): void {
     $user = User::factory()
         ->unverified()
         ->create();
@@ -212,8 +215,9 @@ it('refuses the verify email link without a valid signature, even on an unsigned
     expect($user->fresh()?->hasVerifiedEmail())->toBeFalse();
 });
 
-it('lets the owner verify a number left pending on another account', function () {
+it('lets the owner verify a number left pending on another account', function (): void {
     Notification::fake();
+
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
 
     User::factory()
@@ -225,6 +229,7 @@ it('lets the owner verify a number left pending on another account', function ()
         ->create();
 
     $profileService = App::make(ProfileService::class);
+
     $this->confirmIdentity($owner, ConfirmationMethod::Password);
 
     $profileService->update($owner, [
@@ -238,7 +243,7 @@ it('lets the owner verify a number left pending on another account', function ()
     expect($owner->fresh()?->phone)->toBe('+358401234567');
 });
 
-it('sends no verification email when the sign-up is rolled back', function () {
+it('sends no verification email when the sign-up is rolled back', function (): void {
     Notification::fake();
 
     $user = User::factory()
@@ -261,10 +266,9 @@ function changeEmailAndGetReclaimUrl(User $user): string
 {
     Notification::fake();
 
-    $user->forceFill([
+    updateColumns($user, [
         'pending_email' => 'new@example.com',
-    ])
-        ->save();
+    ]);
 
     App::make(ProfileService::class)->confirmEmailChange($user, 'new@example.com');
 
@@ -281,7 +285,7 @@ function changeEmailAndGetReclaimUrl(User $user): string
     return (string) $reclaimUrl;
 }
 
-it('gives only the old address a link to reclaim the account', function () {
+it('gives only the old address a link to reclaim the account', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -290,10 +294,11 @@ it('gives only the old address a link to reclaim the account', function () {
     changeEmailAndGetReclaimUrl($user);
 
     Notification::assertSentTo(new AnonymousNotifiable, EmailChanged::class, fn (EmailChanged $notification): bool => $notification->reclaimUrl !== null);
+
     Notification::assertSentTo($user, EmailChanged::class, fn (EmailChanged $notification): bool => $notification->reclaimUrl === null);
 });
 
-it('keeps the owner\'s two-factor with new recovery codes on reclaiming, and removes passkeys and the phone', function () {
+it('keeps the owner\'s two-factor with new recovery codes on reclaiming, and removes passkeys and the phone', function (): void {
     Date::setTestNow(Date::now()->subDay());
 
     $user = User::factory()
@@ -307,16 +312,14 @@ it('keeps the owner\'s two-factor with new recovery codes on reclaiming, and rem
         ->for($user)
         ->create();
 
-    DB::table('passkeys')->insert([
-        'ulid' => (string) Str::ulid(),
-        'user_id' => $user->getKey(),
-        'name' => 'The owner\'s',
-        'credential_id' => 'credential',
-        'credential' => '{}',
-        'created_at' => Date::now(),
-    ]);
+    Passkey::factory()
+        ->for($user)
+        ->create([
+            'name' => 'The owner\'s',
+        ]);
 
     $rememberToken = $user->remember_token;
+
     $recoveryCodes = $user->two_factor_recovery_codes;
 
     Date::setTestNow(Date::now()->addDay());
@@ -355,7 +358,7 @@ it('keeps the owner\'s two-factor with new recovery codes on reclaiming, and rem
         ->toBeFalse();
 });
 
-it('removes what was added after the change when the account is reclaimed', function () {
+it('removes what was added after the change when the account is reclaimed', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -365,23 +368,18 @@ it('removes what was added after the change when the account is reclaimed', func
 
     Date::setTestNow(Date::now()->addMinute());
 
-    $user->fresh()
-        ?->forceFill([
-            'phone' => '+358401234567',
-            'phone_verified_at' => Date::now(),
-            'two_factor_secret' => Crypt::encryptString('TESTSECRET234567'),
-            'two_factor_confirmed_at' => Date::now(),
-        ])
-        ->save();
-
-    DB::table('passkeys')->insert([
-        'ulid' => (string) Str::ulid(),
-        'user_id' => $user->getKey(),
-        'name' => 'Added by someone else',
-        'credential_id' => 'credential',
-        'credential' => '{}',
-        'created_at' => Date::now(),
+    updateColumns($user->fresh(), [
+        'phone' => '+358401234567',
+        'phone_verified_at' => Date::now(),
+        'two_factor_secret' => Crypt::encryptString('TESTSECRET234567'),
+        'two_factor_confirmed_at' => Date::now(),
     ]);
+
+    Passkey::factory()
+        ->for($user)
+        ->create([
+            'name' => 'Added by someone else',
+        ]);
 
     Event::fake([AccountReclaimedEvent::class]);
 
@@ -400,7 +398,7 @@ it('removes what was added after the change when the account is reclaimed', func
     Event::assertDispatched(AccountReclaimedEvent::class, fn (AccountReclaimedEvent $event): bool => $event->removed === ['phone', 'two_factor', 'passkeys']);
 });
 
-it('says when two-factor was turned off while someone else had the account on reclaiming', function () {
+it('says when two-factor was turned off while someone else had the account on reclaiming', function (): void {
     $user = User::factory()
         ->withTwoFactor()
         ->create([
@@ -410,6 +408,7 @@ it('says when two-factor was turned off while someone else had the account on re
     $reclaimUrl = changeEmailAndGetReclaimUrl($user);
 
     Date::setTestNow(Date::now()->addMinute());
+
     App::make(TwoFactorService::class)->forceDisable($user->fresh());
 
     $this->post($reclaimUrl)
@@ -419,7 +418,7 @@ it('says when two-factor was turned off while someone else had the account on re
         ]));
 });
 
-it('still accepts a reclaim link after a second email change', function () {
+it('still accepts a reclaim link after a second email change', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -427,10 +426,9 @@ it('still accepts a reclaim link after a second email change', function () {
 
     $reclaimUrl = changeEmailAndGetReclaimUrl($user);
 
-    $user->forceFill([
+    updateColumns($user, [
         'email' => 'newer@example.com',
-    ])
-        ->save();
+    ]);
 
     $this->post($reclaimUrl)
         ->assertRedirect(URL::route('password.request', [
@@ -440,7 +438,7 @@ it('still accepts a reclaim link after a second email change', function () {
     expect($user->fresh()?->email)->toBe('old@example.com');
 });
 
-it('doesn\'t reclaim an account when another account has the old address', function () {
+it('doesn\'t reclaim an account when another account has the old address', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -461,7 +459,7 @@ it('doesn\'t reclaim an account when another account has the old address', funct
     expect($user->fresh()?->email)->toBe('new@example.com');
 });
 
-it('refuses the reclaim link without a valid signature', function () {
+it('refuses the reclaim link without a valid signature', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -475,7 +473,7 @@ it('refuses the reclaim link without a valid signature', function () {
     expect($user->fresh()?->email)->toBe('new@example.com');
 });
 
-it('counts an email address in another case as taken', function () {
+it('counts an email address in another case as taken', function (): void {
     $taken = User::factory()
         ->create([
             'email' => 'aino@example.fi',
@@ -495,7 +493,7 @@ it('counts an email address in another case as taken', function () {
         ->toBe('aino@example.fi');
 });
 
-it('cancels a deletion scheduled meanwhile on reclaiming the account, and tells the replaced address', function () {
+it('cancels a deletion scheduled meanwhile on reclaiming the account, and tells the replaced address', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -509,10 +507,10 @@ it('cancels a deletion scheduled meanwhile on reclaiming the account, and tells 
 
     expect($user->fresh()?->deletion_scheduled_at)->toBeNull();
 
-    Notification::assertSentTo(new AnonymousNotifiable, AccountReclaimed::class, fn ($notification, array $channels, AnonymousNotifiable $notifiable): bool => $notifiable->routes['mail'] === 'new@example.com');
+    Notification::assertSentTo(new AnonymousNotifiable, AccountReclaimed::class, fn (AccountReclaimed $notification, array $channels, AnonymousNotifiable $notifiable): bool => $notifiable->routes['mail'] === 'new@example.com');
 });
 
-it('changes nothing when a reclaim link is used again', function () {
+it('changes nothing when a reclaim link is used again', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -522,9 +520,7 @@ it('changes nothing when a reclaim link is used again', function () {
 
     $this->post($reclaimUrl);
 
-    $user->fresh()
-        ?->forceFill(['password' => 'chosen-after-reclaiming'])
-        ->save();
+    updateColumns($user->fresh(), ['password' => 'chosen-after-reclaiming']);
 
     $this->actingAs($user->fresh());
 
@@ -537,7 +533,7 @@ it('changes nothing when a reclaim link is used again', function () {
         ->toBeTrue();
 });
 
-it('refuses a phone number not in international format on a profile save', function () {
+it('refuses a phone number not in international format on a profile save', function (): void {
     $user = User::factory()
         ->create();
 
@@ -549,25 +545,26 @@ it('refuses a phone number not in international format on a profile save', funct
 })
     ->throws(ValidationException::class, 'international format');
 
-it('lets NotTakenByAnotherUser ignore a given account, or nobody', function () {
-    $admin = User::factory()->create(['email' => 'admin@example.com']);
-    $other = User::factory()->create(['email' => 'other@example.com']);
+it('lets NotTakenByAnotherUser ignore a given account, or nobody', function (): void {
+    $administrator = User::factory()->create(['email' => 'administrator@example.com']);
 
-    Auth::login($admin);
+    $otherUser = User::factory()->create(['email' => 'other@example.com']);
+
+    Auth::login($administrator);
 
     $passes = fn (string $email, NotTakenByAnotherUser $rule): bool => Validator::make(['email' => $email], ['email' => [$rule]])->passes();
 
-    expect($passes('admin@example.com', new NotTakenByAnotherUser(['email'])))
+    expect($passes('administrator@example.com', new NotTakenByAnotherUser(['email'])))
         ->toBeTrue()
-        ->and($passes('admin@example.com', NotTakenByAnotherUser::ignoringNobody(['email'])))
+        ->and($passes('administrator@example.com', NotTakenByAnotherUser::ignoringNobody(['email'])))
         ->toBeFalse()
-        ->and($passes('other@example.com', new NotTakenByAnotherUser(['email'], ignore: $other)))
+        ->and($passes('other@example.com', new NotTakenByAnotherUser(['email'], ignore: $otherUser)))
         ->toBeTrue()
-        ->and($passes('admin@example.com', new NotTakenByAnotherUser(['email'], ignore: $other)))
+        ->and($passes('administrator@example.com', new NotTakenByAnotherUser(['email'], ignore: $otherUser)))
         ->toBeFalse();
 });
 
-it('still secures the account on reclaiming when the address was changed back first', function () {
+it('still secures the account on reclaiming when the address was changed back first', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -575,9 +572,7 @@ it('still secures the account on reclaiming when the address was changed back fi
 
     $reclaimUrl = changeEmailAndGetReclaimUrl($user);
 
-    $user->fresh()
-        ?->forceFill(['pending_email' => 'old@example.com'])
-        ->save();
+    updateColumns($user->fresh(), ['pending_email' => 'old@example.com']);
 
     App::make(ProfileService::class)->confirmEmailChange($user->fresh(), 'old@example.com');
 
@@ -591,7 +586,7 @@ it('still secures the account on reclaiming when the address was changed back fi
         ->toBeTrue();
 });
 
-it('keeps the old address for the account until the reclaim link expires', function () {
+it('keeps the old address for the account until the reclaim link expires', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -609,7 +604,7 @@ it('keeps the old address for the account until the reclaim link expires', funct
     expect(User::emailIsInUse('old@example.com'))->toBeFalse();
 });
 
-it('refuses registering with an address kept for a reclaim', function () {
+it('refuses registering with an address kept for a reclaim', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -625,7 +620,7 @@ it('refuses registering with an address kept for a reclaim', function () {
 })
     ->throws(ValidationException::class, 'already has an account');
 
-it('changes nothing from a reclaim link whose address is no longer kept for the account', function () {
+it('changes nothing from a reclaim link whose address is no longer kept for the account', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -641,7 +636,7 @@ it('changes nothing from a reclaim link whose address is no longer kept for the 
     expect(Hash::check('password', (string) $user->fresh()?->password))->toBeTrue();
 });
 
-it('ends the links of addresses the account moved to afterwards on reclaiming', function () {
+it('ends the links of addresses the account moved to afterwards on reclaiming', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'a@example.com',
@@ -650,8 +645,11 @@ it('ends the links of addresses the account moved to afterwards on reclaiming', 
     $linkA = changeEmailAndGetReclaimUrl($user);
 
     $user = $user->fresh();
-    $user->forceFill(['pending_email' => 'c@example.com'])->save();
+
+    updateColumns($user, ['pending_email' => 'c@example.com']);
+
     Notification::fake();
+
     App::make(ProfileService::class)->confirmEmailChange($user, 'c@example.com');
 
     $linkB = null;
@@ -672,22 +670,20 @@ it('ends the links of addresses the account moved to afterwards on reclaiming', 
     expect($user->fresh()?->email)->toBe('a@example.com');
 });
 
-it('lets NotTakenByAnotherUser pass an empty value', function () {
+it('lets NotTakenByAnotherUser pass an empty value', function (): void {
     User::factory()->create(['phone' => null]);
 
     expect(Validator::make(['phone' => null], ['phone' => [new NotTakenByAnotherUser(['phone'])]])->passes())->toBeTrue();
 });
 
-it('removes passkeys when securing an account, even with passkeys switched off', function () {
+it('removes passkeys when securing an account, even with passkeys switched off', function (): void {
     $user = User::factory()->create();
 
-    DB::table('passkeys')->insert([
-        'ulid' => (string) Str::ulid(),
-        'user_id' => $user->getKey(),
-        'name' => 'Added by someone else',
-        'credential_id' => 'credential',
-        'credential' => '{}',
-    ]);
+    Passkey::factory()
+        ->for($user)
+        ->create([
+            'name' => 'Added by someone else',
+        ]);
 
     Config::set('haztakki-auth.features.passkeys', false);
 
@@ -700,7 +696,7 @@ it('removes passkeys when securing an account, even with passkeys switched off',
     )->toBeFalse();
 });
 
-it('needs a recent identity confirmation to add a phone number', function () {
+it('needs a recent identity confirmation to add a phone number', function (): void {
     $user = User::factory()->create();
 
     App::make(ProfileService::class)->update($user, [
@@ -711,14 +707,12 @@ it('needs a recent identity confirmation to add a phone number', function () {
 })
     ->throws(ValidationException::class, 'Confirm it');
 
-it('gives each address an account is changed away from a link and keeps it', function () {
+it('gives each address an account is changed away from a link and keeps it', function (): void {
     $user = User::factory()->create(['email' => 'first@example.com']);
 
     changeEmailAndGetReclaimUrl($user);
 
-    $user->fresh()
-        ?->forceFill(['pending_email' => 'third@example.com'])
-        ->save();
+    updateColumns($user->fresh(), ['pending_email' => 'third@example.com']);
 
     App::make(ProfileService::class)->confirmEmailChange($user->fresh(), 'third@example.com');
 
@@ -730,13 +724,13 @@ it('gives each address an account is changed away from a link and keeps it', fun
         ->toBeTrue();
 });
 
-it('needs a phone number to remove one', function () {
+it('needs a phone number to remove one', function (): void {
     App::make(ProfileService::class)->requestPhoneRemoval(User::factory()->create());
 })
     ->throws(ValidationException::class, 'no phone number to remove');
 
-it('creates no account when registering with a remember choice that isn\'t configured', function () {
-    expect(fn () => App::make(RegistrationService::class)->register([
+it('creates no account when registering with a remember choice that isn\'t configured', function (): void {
+    expect(fn (): mixed => App::make(RegistrationService::class)->register([
         'name' => 'Ada Lovelace',
         'email' => 'ada@example.com',
         'password' => 'password',
@@ -749,7 +743,7 @@ it('creates no account when registering with a remember choice that isn\'t confi
     )->toBeFalse();
 });
 
-it('finishes a reclaim that failed part-way from the same link', function () {
+it('finishes a reclaim that failed part-way from the same link', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -759,16 +753,17 @@ it('finishes a reclaim that failed part-way from the same link', function () {
 
     $this->partialMock(
         AccountSecurityService::class,
-        fn ($mock) => $mock->shouldReceive('secureReclaimedAccount')
+        fn (MockInterface $mock): mixed => $mock->shouldReceive('secureReclaimedAccount')
             ->once()
             ->andThrow(new RuntimeException('Cache is down')),
     );
 
     $this->withoutExceptionHandling();
 
-    expect(fn () => $this->post($reclaimUrl))->toThrow(RuntimeException::class);
+    expect(fn (): mixed => $this->post($reclaimUrl))->toThrow(RuntimeException::class);
 
     App::forgetInstance(AccountSecurityService::class);
+
     App::forgetInstance(ProfileService::class);
 
     $this->post($reclaimUrl)->assertRedirect();
@@ -776,8 +771,9 @@ it('finishes a reclaim that failed part-way from the same link', function () {
     expect(Hash::check('password', (string) $user->fresh()?->password))->toBeFalse();
 });
 
-it('removes a phone number with the code sent to it and says so', function () {
+it('removes a phone number with the code sent to it and says so', function (): void {
     Notification::fake();
+
     $sms = $this->fakeSms();
 
     $user = User::factory()
@@ -797,10 +793,10 @@ it('removes a phone number with the code sent to it and says so', function () {
         ->and($user->fresh()?->pending_phone_removal)
         ->toBeFalse();
 
-    Notification::assertSentTo($user, PhoneChanged::class, fn ($notification): bool => $notification->change === PhoneChange::Removed);
+    Notification::assertSentTo($user, PhoneChanged::class, fn (PhoneChanged $notification): bool => $notification->change === PhoneChange::Removed);
 });
 
-it('cancels a pending email or phone change', function () {
+it('cancels a pending email or phone change', function (): void {
     Notification::fake();
 
     $user = User::factory()
@@ -823,10 +819,11 @@ it('cancels a pending email or phone change', function () {
         ->toBeFalse();
 
     Notification::assertSentTo($user, EmailChangeCancelled::class);
+
     Notification::assertSentTo($user, PhoneChangeCancelled::class);
 });
 
-it('verifies only the account a verify email link is for', function (string $case) {
+it('verifies only the account a verify email link is for', function (string $case): void {
     Event::fake([Verified::class]);
 
     $user = User::factory()
@@ -849,6 +846,7 @@ it('verifies only the account a verify email link is for', function (string $cas
             ->assertRedirect();
 
         expect($user->fresh()?->hasVerifiedEmail())->toBeTrue();
+
         Event::assertDispatched(Verified::class);
 
         return;
@@ -863,7 +861,7 @@ it('verifies only the account a verify email link is for', function (string $cas
             ->get($url)
             ->assertForbidden();
     } else {
-        $user->forceFill(['email' => 'changed@example.com'])->save();
+        updateColumns($user, ['email' => 'changed@example.com']);
 
         $this->actingAs($user->fresh())
             ->get($url)
@@ -874,24 +872,22 @@ it('verifies only the account a verify email link is for', function (string $cas
 })
     ->with(['own', 'another account', 'address changed since']);
 
-it('removes a passkey and phone added before the email change on reclaiming', function () {
+it('removes a passkey and phone added before the email change on reclaiming', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
         ]);
 
-    $user->forceFill(['phone' => '+358401234567', 'phone_verified_at' => Date::now()])->save();
+    updateColumns($user, ['phone' => '+358401234567', 'phone_verified_at' => Date::now()]);
 
-    DB::table('passkeys')->insert([
-        'ulid' => (string) Str::ulid(),
-        'user_id' => $user->getKey(),
-        'name' => 'Added before the change',
-        'credential_id' => 'credential',
-        'credential' => '{}',
-        'created_at' => Date::now(),
-    ]);
+    Passkey::factory()
+        ->for($user)
+        ->create([
+            'name' => 'Added before the change',
+        ]);
 
     Date::setTestNow(Date::now()->addMinute());
+
     $reclaimUrl = changeEmailAndGetReclaimUrl($user->fresh());
 
     $this->post($reclaimUrl)->assertRedirect();
@@ -906,7 +902,7 @@ it('removes a passkey and phone added before the email change on reclaiming', fu
         ->toBeFalse();
 });
 
-it('doesn\'t say two-factor was turned off on reclaiming when the account never had it', function () {
+it('doesn\'t say two-factor was turned off on reclaiming when the account never had it', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -916,12 +912,10 @@ it('doesn\'t say two-factor was turned off on reclaiming when the account never 
 
     Date::setTestNow(Date::now()->addMinute());
 
-    $user->fresh()
-        ?->forceFill([
-            'two_factor_secret' => Crypt::encryptString('TESTSECRET234567'),
-            'two_factor_confirmed_at' => Date::now(),
-        ])
-        ->save();
+    updateColumns($user->fresh(), [
+        'two_factor_secret' => Crypt::encryptString('TESTSECRET234567'),
+        'two_factor_confirmed_at' => Date::now(),
+    ]);
 
     App::make(TwoFactorService::class)->forceDisable($user->fresh());
 
@@ -931,7 +925,7 @@ it('doesn\'t say two-factor was turned off on reclaiming when the account never 
         ]));
 });
 
-it('says it\'s already done when a second reclaim with the same link comes from a copy loaded before the first', function () {
+it('says it\'s already done when a second reclaim with the same link comes from a copy loaded before the first', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'old@example.com',
@@ -940,6 +934,7 @@ it('says it\'s already done when a second reclaim with the same link comes from 
     changeEmailAndGetReclaimUrl($user);
 
     $first = $user->fresh();
+
     $second = $user->fresh();
 
     expect(App::make(ProfileService::class)->reclaimAccount($first, 'old@example.com'))
@@ -948,7 +943,7 @@ it('says it\'s already done when a second reclaim with the same link comes from 
         ->toBe(ReclaimResult::AlreadyReclaimed);
 });
 
-it('sends nothing to an address that was never verified when changing away from it, and keeps nothing for it', function () {
+it('sends nothing to an address that was never verified when changing away from it, and keeps nothing for it', function (): void {
     Notification::fake();
 
     $user = User::factory()
@@ -956,6 +951,7 @@ it('sends nothing to an address that was never verified when changing away from 
         ->create(['email' => 'jon@gmial.com']);
 
     $this->confirmIdentity($user, ConfirmationMethod::Password);
+
     App::make(ProfileService::class)->update($user, ['name' => $user->name, 'email' => 'jon@gmail.com']);
 
     expect($user->fresh())
@@ -976,20 +972,22 @@ it('sends nothing to an address that was never verified when changing away from 
         ->toBeFalse();
 
     Notification::assertNotSentTo(new AnonymousNotifiable, EmailChanged::class);
+
     Notification::assertSentTo($user, EmailChanged::class);
 });
 
-it('counts the signed-in person too with NotTakenByAnotherUser::ignoringNobody', function () {
-    $admin = User::factory()->create(['email' => 'admin@example.com']);
-    $this->actingAs($admin);
+it('counts the signed-in person too with NotTakenByAnotherUser::ignoringNobody', function (): void {
+    $administrator = User::factory()->create(['email' => 'administrator@example.com']);
 
-    expect(Validator::make(['email' => 'admin@example.com'], ['email' => [NotTakenByAnotherUser::ignoringNobody(['email'])]])->passes())
+    $this->actingAs($administrator);
+
+    expect(Validator::make(['email' => 'administrator@example.com'], ['email' => [NotTakenByAnotherUser::ignoringNobody(['email'])]])->passes())
         ->toBeFalse()
-        ->and(Validator::make(['email' => 'admin@example.com'], ['email' => [new NotTakenByAnotherUser(['email'])]])->passes())
+        ->and(Validator::make(['email' => 'administrator@example.com'], ['email' => [new NotTakenByAnotherUser(['email'])]])->passes())
         ->toBeTrue();
 });
 
-it('never lets a profile save loaded before a reclaim put its own address back on the account', function () {
+it('never lets a profile save loaded before a reclaim put its own address back on the account', function (): void {
     $user = User::factory()->create(['email' => 'old@example.com']);
 
     changeEmailAndGetReclaimUrl($user);
@@ -999,6 +997,7 @@ it('never lets a profile save loaded before a reclaim put its own address back o
     App::make(ProfileService::class)->reclaimAccount($user->fresh(), 'old@example.com');
 
     $this->confirmIdentity($stale, ConfirmationMethod::Password);
+
     App::make(ProfileService::class)->update($stale, ['name' => $stale->name, 'email' => 'attacker@example.com']);
 
     expect($user->fresh())
@@ -1006,14 +1005,12 @@ it('never lets a profile save loaded before a reclaim put its own address back o
         ->pending_email->toBe('attacker@example.com');
 });
 
-it('changes nothing when an email change is confirmed on a copy loaded before a reclaim', function () {
+it('changes nothing when an email change is confirmed on a copy loaded before a reclaim', function (): void {
     $user = User::factory()->create(['email' => 'old@example.com']);
 
     changeEmailAndGetReclaimUrl($user);
 
-    $user->fresh()
-        ?->forceFill(['pending_email' => 'attacker@example.com'])
-        ->save();
+    updateColumns($user->fresh(), ['pending_email' => 'attacker@example.com']);
 
     $stale = $user->fresh();
 
@@ -1025,89 +1022,95 @@ it('changes nothing when an email change is confirmed on a copy loaded before a 
         ->toBe('old@example.com');
 });
 
-it('adds nothing when a phone code is checked on a copy loaded before a reclaim', function () {
+it('adds nothing when a phone code is checked on a copy loaded before a reclaim', function (): void {
     Notification::fake();
+
     $sms = $this->fakeSms();
+
     $user = User::factory()->create(['email' => 'old@example.com']);
 
     changeEmailAndGetReclaimUrl($user);
 
     $this->confirmIdentity($user, ConfirmationMethod::Password);
+
     App::make(ProfileService::class)->update($user->fresh(), ['name' => $user->name, 'email' => 'new@example.com', 'phone' => '+358401234567']);
 
     $stale = $user->fresh();
 
     App::make(ProfileService::class)->reclaimAccount($user->fresh(), 'old@example.com');
 
-    expect(fn () => App::make(ProfileService::class)->verifyPhone($stale, (string) $sms->lastCode()))
+    expect(fn (): mixed => App::make(ProfileService::class)->verifyPhone($stale, (string) $sms->lastCode()))
         ->toThrow(ValidationException::class)
         ->and($user->fresh()?->phone)
         ->toBeNull();
 });
 
-it('still tells the replaced address when a reclaim is finished after a failed attempt', function () {
+it('still tells the replaced address when a reclaim is finished after a failed attempt', function (): void {
     $user = User::factory()->create(['email' => 'old@example.com']);
 
     $reclaimUrl = changeEmailAndGetReclaimUrl($user);
 
     $this->partialMock(
         AccountSecurityService::class,
-        fn ($mock) => $mock->shouldReceive('secureReclaimedAccount')
+        fn (MockInterface $mock): mixed => $mock->shouldReceive('secureReclaimedAccount')
             ->once()
             ->andThrow(new RuntimeException('Cache is down')),
     );
 
-    expect(fn () => App::make(ProfileService::class)->reclaimAccount($user->fresh(), 'old@example.com'))->toThrow(RuntimeException::class);
+    expect(fn (): mixed => App::make(ProfileService::class)->reclaimAccount($user->fresh(), 'old@example.com'))->toThrow(RuntimeException::class);
 
     expect($user->fresh()?->email)->toBe('new@example.com');
 
     App::forgetInstance(AccountSecurityService::class);
+
     App::forgetInstance(ProfileService::class);
+
     Event::fake([AccountReclaimedEvent::class]);
 
     App::make(ProfileService::class)->reclaimAccount($user->fresh(), 'old@example.com');
 
     Notification::assertSentTo(new AnonymousNotifiable, AccountReclaimed::class, fn (AccountReclaimed $notification, array $channels, AnonymousNotifiable $notifiable): bool => $notifiable->routes['mail'] === 'new@example.com');
+
     Event::assertDispatchedTimes(AccountReclaimedEvent::class, 1);
 });
 
-it('says two-factor was removed on reclaiming when the owner set it up after an earlier change of their own, and someone else turned it off', function () {
+it('says two-factor was removed on reclaiming when the owner set it up after an earlier change of their own, and someone else turned it off', function (): void {
     Notification::fake();
+
     $user = User::factory()->create(['email' => 'owner@example.com']);
+
     $profileService = App::make(ProfileService::class);
 
-    $user->forceFill(['pending_email' => 'second@example.com'])->save();
+    updateColumns($user, ['pending_email' => 'second@example.com']);
+
     $profileService->confirmEmailChange($user->fresh(), 'second@example.com');
 
-    $user->fresh()
-        ?->forceFill(['pending_email' => 'owner@example.com'])
-        ->save();
+    updateColumns($user->fresh(), ['pending_email' => 'owner@example.com']);
 
     $profileService->confirmEmailChange($user->fresh(), 'owner@example.com');
 
     Date::setTestNow(Date::now()->addMinute());
 
-    $user->fresh()
-        ?->forceFill([
-            'two_factor_secret' => Crypt::encryptString('TESTSECRET234567'),
-            'two_factor_confirmed_at' => Date::now(),
-        ])
-        ->save();
+    updateColumns($user->fresh(), [
+        'two_factor_secret' => Crypt::encryptString('TESTSECRET234567'),
+        'two_factor_confirmed_at' => Date::now(),
+    ]);
 
     Date::setTestNow(Date::now()->addMinute());
 
-    $user->fresh()
-        ?->forceFill(['pending_email' => 'attacker@example.com'])
-        ->save();
+    updateColumns($user->fresh(), ['pending_email' => 'attacker@example.com']);
 
     $profileService->confirmEmailChange($user->fresh(), 'attacker@example.com');
+
     App::make(TwoFactorService::class)->forceDisable($user->fresh());
 
     expect($profileService->reclaimAccount($user->fresh(), 'owner@example.com'))->toBe(ReclaimResult::ReclaimedTwoFactorRemoved);
 });
 
-it('says only what always happens in the email to a replaced address', function () {
-    $html = (string) (new AccountReclaimed('owner@example.com'))->toMail(new AnonymousNotifiable)->render();
+it('says only what always happens in the email to a replaced address', function (): void {
+    $html = (string) (new AccountReclaimed('owner@example.com'))
+        ->toMail(new AnonymousNotifiable)
+        ->render();
 
     expect($html)
         ->toContain('reclaimed by its previous email address')
@@ -1115,7 +1118,7 @@ it('says only what always happens in the email to a replaced address', function 
         ->not->toContain('two-factor');
 });
 
-it('says which kind of value is taken with NotTakenByAnotherUser', function () {
+it('says which kind of value is taken with NotTakenByAnotherUser', function (): void {
     User::factory()
         ->withPhone()
         ->create(['email' => 'taken@example.com']);
@@ -1130,15 +1133,16 @@ it('says which kind of value is taken with NotTakenByAnotherUser', function () {
         ->toBe(['That phone number is already in use.']);
 });
 
-it('refuses a phone number with a trailing newline', function () {
+it('refuses a phone number with a trailing newline', function (): void {
     expect(PhoneNumber::isValid("+358401234567\n"))
         ->toBeFalse()
         ->and(PhoneNumber::isValid('+358401234567'))
         ->toBeTrue();
 });
 
-it('returns the person from profile changes, changed in place, with no need to refresh them', function () {
+it('returns the person from profile changes, changed in place, with no need to refresh them', function (): void {
     Notification::fake();
+
     $sms = $this->fakeSms();
 
     $user = User::factory()

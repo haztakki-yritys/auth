@@ -12,9 +12,6 @@ use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Response;
 use RuntimeException;
 
-/**
- * A sign-in step whose DPoP proof is missing or wrong. Answered with a 400 the application can act on.
- */
 // Anyone can send a bad proof, so it's an answer for the application, never an error for the logs.
 class DpopException extends RuntimeException implements ShouldntReport
 {
@@ -28,21 +25,21 @@ class DpopException extends RuntimeException implements ShouldntReport
 
     public static function required(): self
     {
-        return new self(Lang::get('This application must sign its requests with its key (DPoP).'), 'invalid_dpop_proof', [
+        return new self(Lang::get('haztakki-auth::tokens.dpop.required'), 'invalid_dpop_proof', [
             'WWW-Authenticate' => 'DPoP algs="ES256"',
         ]);
     }
 
     public static function invalid(string $reason): self
     {
-        return new self(Lang::get('The DPoP proof is not valid.'), 'invalid_dpop_proof', [
+        return new self(Lang::get('haztakki-auth::tokens.dpop.invalid'), 'invalid_dpop_proof', [
             'WWW-Authenticate' => sprintf('DPoP algs="ES256", error="invalid_dpop_proof", error_description="%s"', $reason),
         ]);
     }
 
     public static function useNonce(string $nonce): self
     {
-        return new self(Lang::get('Sign the request again with the server\'s nonce.'), 'use_dpop_nonce', [
+        return new self(Lang::get('haztakki-auth::tokens.dpop.use_nonce'), 'use_dpop_nonce', [
             'WWW-Authenticate' => 'DPoP algs="ES256", error="use_dpop_nonce", error_description="Use the nonce in the DPoP-Nonce header"',
             'DPoP-Nonce' => $nonce,
         ]);
@@ -50,7 +47,7 @@ class DpopException extends RuntimeException implements ShouldntReport
 
     public static function keyChanged(): self
     {
-        return new self(Lang::get('This sign-in was started with another key. Please sign in again.'), 'invalid_dpop_proof', [
+        return new self(Lang::get('haztakki-auth::tokens.dpop.key_changed'), 'invalid_dpop_proof', [
             'WWW-Authenticate' => 'DPoP algs="ES256", error="invalid_dpop_proof", error_description="The key does not match"',
         ]);
     }

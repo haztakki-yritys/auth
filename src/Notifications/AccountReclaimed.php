@@ -15,10 +15,10 @@ class AccountReclaimed extends QueuedMailNotification
     public function toMail(object $notifiable): MailMessage
     {
         return (new UnbrandedMailMessage)
-            ->notice(Lang::get('Your account was reclaimed by its previous email address'))
+            ->notice(Lang::get('haztakki-auth::emails.account_reclaimed.subject'))
             ->details([
-                Lang::get('Address now on the account') => $this->email,
+                Lang::get('haztakki-auth::emails.account_reclaimed.address') => $this->email,
             ])
-            ->line(Lang::get('The account was signed out everywhere and its password was replaced.'));
+            ->line(Lang::get('haztakki-auth::emails.account_reclaimed.signed_out'));
     }
 }

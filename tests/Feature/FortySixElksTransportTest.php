@@ -7,7 +7,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 
-beforeEach(function () {
+beforeEach(function (): void {
     Http::fake();
 
     Config::set([
@@ -17,8 +17,8 @@ beforeEach(function () {
     ]);
 });
 
-it('sends an SMS from the configured sender', function (array $config, string $sender) {
-    Config::set($config);
+it('sends an SMS from the configured sender', function (array $configuration, string $sender): void {
+    Config::set($configuration);
 
     (new FortySixElksTransport)->send('+358401234567', 'Your code is 123456');
 
@@ -31,7 +31,7 @@ it('sends an SMS from the configured sender', function (array $config, string $s
         'the app name' => [['haztakki-auth.sms.sender' => null], 'Example'],
     ]);
 
-it('never sends an SMS without credentials', function () {
+it('never sends an SMS without credentials', function (): void {
     Config::set('haztakki-auth.sms.46elks.password', null);
 
     (new FortySixElksTransport)->send('+358401234567', 'Your code is 123456');

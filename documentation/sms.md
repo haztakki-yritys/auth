@@ -36,19 +36,22 @@ Implement `Haztakki\Auth\Contracts\SmsTransport`:
 ```php
 <?php
 
+declare(strict_types=1);
+
 namespace App\Sms;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Contracts\SmsTransport;
+use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
 
-class ExampleTransport implements SmsTransport
+final class ExampleTransport implements SmsTransport
 {
     public function send(string $to, string $message): void
     {
-        Http::withToken(config('services.example.token'))
+        Http::withToken(Config::string('services.example.token'))
             ->post('https://api.example.com/messages', [
-                'from' => AuthConfig::smsSender(),
+                'from' => AuthConfiguration::smsSender(),
                 'to' => $to,
                 'body' => $message,
             ])
@@ -57,7 +60,7 @@ class ExampleTransport implements SmsTransport
 }
 ```
 
-`AuthConfig::smsSender()` returns the sender you set with `HAZTAKKI_AUTH_SMS_SENDER`, or your application's name. Throw an exception when sending fails, so the queued job fails and can be retried.
+`AuthConfiguration::smsSender()` returns the sender you set with `HAZTAKKI_AUTH_SMS_SENDER`, or your application's name. Throw an exception when sending fails, so the queued job fails and can be retried.
 
 Then set it in the configuration:
 
@@ -74,3 +77,4 @@ Then set it in the configuration:
 - Each code works once, even when two requests use it at the same moment.
 - SMS messages to each number are [rate limited](rate-limiting.md) per day.
 - A message is written in the recipient's language when your user model implements Laravel's `HasLocalePreference`, as emails are. Otherwise a code comes in the language of the request that asked for it, and an [invitation](invitations.md#inviting-by-sms) in your application's `app.locale`, never the inviter's.
+- Messages come from `sms.php` in the package's [language files](customising.md#language-files), such as `haztakki-auth::sms.invitation`, where you can translate them or change their English.

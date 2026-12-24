@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Events\ImpersonationEnded;
 use Haztakki\Auth\Events\ImpersonationStarted;
@@ -19,31 +19,21 @@ use LogicException;
 
 class ImpersonationService
 {
-    protected const string SESSION_KEY = 'haztakki-auth.impersonator';
-
-    protected const string PASSWORD_KEY = 'haztakki-auth.impersonator_password';
-
-    public function __construct(protected ConfirmationSession $confirmationSession) {}
+    public function __construct(protected ConfirmationSessionService $confirmationSessionService) {}
 
     public function start(User $impersonator, User $user): void
     {
         Feature::Impersonation->ensureEnabled();
 
-        if (CurrentDevice::isToken()) {
-            throw ImpersonationException::notWithTokens();
-        }
+        $this->ensureNotWithToken();
 
-        if ($this->isImpersonating()) {
-            throw ImpersonationException::alreadyImpersonating();
-        }
+        $this->ensureNotImpersonating();
 
-        if ($impersonator->is($user)) {
-            throw ImpersonationException::cannotImpersonateSelf();
-        }
+        $this->ensureNotSelf($impersonator, $user);
 
         Session::put([
-            static::SESSION_KEY => $impersonator->getKey(),
-            static::PASSWORD_KEY => PasswordFingerprint::of($impersonator),
+            $this->sessionKey() => $impersonator->getKey(),
+            $this->passwordKey() => PasswordFingerprint::of($impersonator),
         ]);
 
         $this->switchTo($user);
@@ -53,7 +43,7 @@ class ImpersonationService
 
     public function stop(): ?User
     {
-        if (! $this->isImpersonating() || $this->endIfAdminChanged()) {
+        if (! $this->isImpersonating() || $this->endIfAdministratorChanged()) {
             return null;
         }
 
@@ -65,7 +55,7 @@ class ImpersonationService
 
         $this->announceEnd($impersonator);
 
-        Session::forget([static::SESSION_KEY, static::PASSWORD_KEY]);
+        Session::forget([$this->sessionKey(), $this->passwordKey()]);
 
         $this->switchTo($impersonator);
 
@@ -75,7 +65,7 @@ class ImpersonationService
     /**
      * @internal
      */
-    public function endIfAdminChanged(): bool
+    public function endIfAdministratorChanged(): bool
     {
         if (! $this->isImpersonating()) {
             return false;
@@ -98,7 +88,7 @@ class ImpersonationService
 
     public function isImpersonating(): bool
     {
-        return Session::has(static::SESSION_KEY);
+        return Session::has($this->sessionKey());
     }
 
     public function impersonator(): ?User
@@ -107,10 +97,10 @@ class ImpersonationService
             return null;
         }
 
-        $id = Session::get(static::SESSION_KEY);
+        $id = Session::get($this->sessionKey());
 
         return is_int($id) || is_string($id)
-            ? AuthConfig::userModel()::query()
+            ? AuthConfiguration::userModel()::query()
                 ->whereKey($id)
                 ->first()
             : null;
@@ -130,8 +120,11 @@ class ImpersonationService
         $guard = $this->guard();
 
         Session::put($guard->getName(), $user->getAuthIdentifier());
+
         Session::forget('password_hash_'.CurrentGuard::name());
-        $this->confirmationSession->forget();
+
+        $this->confirmationSessionService->forget();
+
         Session::regenerateToken();
 
         $guard->setUser($user);
@@ -139,11 +132,42 @@ class ImpersonationService
 
     protected function passwordUnchanged(User $impersonator): bool
     {
-        return PasswordFingerprint::matches($impersonator, Session::get(static::PASSWORD_KEY));
+        return PasswordFingerprint::matches($impersonator, Session::get($this->passwordKey()));
     }
 
     protected function guard(): SessionGuard
     {
         return CurrentGuard::session() ?? throw new LogicException('Impersonation needs a session guard.');
+    }
+
+    protected function ensureNotWithToken(): void
+    {
+        if (CurrentDevice::isToken()) {
+            throw ImpersonationException::notWithTokens();
+        }
+    }
+
+    protected function ensureNotImpersonating(): void
+    {
+        if ($this->isImpersonating()) {
+            throw ImpersonationException::alreadyImpersonating();
+        }
+    }
+
+    protected function ensureNotSelf(User $impersonator, User $user): void
+    {
+        if ($user->is($impersonator)) {
+            throw ImpersonationException::cannotImpersonateSelf();
+        }
+    }
+
+    protected function sessionKey(): string
+    {
+        return 'haztakki-auth.impersonator';
+    }
+
+    protected function passwordKey(): string
+    {
+        return 'haztakki-auth.impersonator_password';
     }
 }

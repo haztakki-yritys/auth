@@ -12,6 +12,7 @@ class RequestDetails
     public static function throttleAddress(?string $ip): string
     {
         $ip = static::unmapped($ip);
+
         $packed = static::packedIpv6($ip);
 
         if ($packed === null) {

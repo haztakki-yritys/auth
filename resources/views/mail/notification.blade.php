@@ -35,7 +35,7 @@
 
             @isset($actionText)
                 <p style="margin: 32px 0 0; color: #a1a1aa; font-size: 12px;">
-                    {{ Lang::get('If the button doesn\'t work, copy this link into your browser:') }}
+                    {{ Lang::get('haztakki-auth::emails.button_fallback') }}
                     <a href="{{ $actionUrl }}" style="color: #a1a1aa; word-break: break-all;">{{ $displayableActionUrl }}</a>
                 </p>
             @endisset

@@ -54,7 +54,7 @@ $result = $signInService->attemptPassword(
 );
 ```
 
-To list the choices in your form, use `Haztakki\Auth\AuthConfig::rememberChoices()`. It returns each choice's minutes keyed by name, with `null` for forever.
+To list the choices in your form, use `Haztakki\Auth\AuthConfiguration::rememberChoices()`. It returns each choice's minutes keyed by name, with `null` for forever.
 
 `RememberService::current()` gives this session's choice and when it ends, and `remainingMinutes()` how long its cookie has left.
 

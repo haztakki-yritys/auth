@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\FirstFactor;
 use Haztakki\Auth\Events\TwoFactorResetCompleted;
@@ -40,9 +40,6 @@ class TwoFactorResetService
             && $this->refusal($user, $this->signInService->challengeFirstFactor()) === null;
     }
 
-    /**
-     * Whether an application at the two-factor step of its sign-in can ask for a reset.
-     */
     public function canRequestForClient(#[SensitiveParameter] string $challenge, Client $client): bool
     {
         if (! Feature::TwoFactorReset->isEnabled()) {
@@ -65,10 +62,7 @@ class TwoFactorResetService
         return $this->requestFor($this->passwordChallengedUserOrFail());
     }
 
-    /**
-     * request() for an application, with the challenge its password sign-in returned. The challenge
-     * stays usable, so the application can still finish signing in if they find their device.
-     */
+    // The challenge stays usable, so the application can still finish signing in if they find their device.
     public function requestForClient(#[SensitiveParameter] string $challenge, Client $client): CarbonInterface
     {
         Feature::TwoFactorReset->ensureEnabled();
@@ -83,9 +77,6 @@ class TwoFactorResetService
         $this->sendCompletionLinkTo($this->passwordChallengedUserOrFail());
     }
 
-    /**
-     * sendCompletionLink() for an application, with the challenge from signing in again once the wait is over.
-     */
     public function sendCompletionLinkForClient(#[SensitiveParameter] string $challenge, Client $client): void
     {
         Feature::TwoFactorReset->ensureEnabled();
@@ -110,7 +101,7 @@ class TwoFactorResetService
                 $user->two_factor_reset_requested_at?->getTimestamp() !== $requestedAt
                 || ! $this->isPending($user)
                 || $this->availableAt($user)->isFuture()
-                || $user->password_reset_at !== null
+                || $user->wasPasswordResetByEmail()
             ) {
                 return false;
             }
@@ -197,7 +188,7 @@ class TwoFactorResetService
 
         $availableAt = $this->availableAt($user);
 
-        $user->notify(AuthConfig::notification('two_factor_reset_requested', $availableAt, $this->cancelUrl($user)));
+        $user->notify(AuthConfiguration::notification('two_factor_reset_requested', $availableAt, $this->cancelUrl($user)));
 
         TwoFactorResetRequested::dispatch($user, $availableAt);
 
@@ -206,21 +197,31 @@ class TwoFactorResetService
 
     protected function sendCompletionLinkTo(User $user): void
     {
-        if (! $this->isPending($user)) {
-            throw Errors::on('code', 'Ask to turn off two-factor authentication first.');
-        }
+        $this->ensureIsPending($user);
 
-        $availableAt = $this->availableAt($user);
-
-        if ($availableAt->isFuture()) {
-            throw Errors::on('code', 'You can turn off two-factor authentication after :time.', [
-                'time' => MailTime::format($availableAt),
-            ]);
-        }
+        $this->ensureIsAvailable($user);
 
         $this->throttleService->hit('two_factor_reset', (string) $user->getKey(), 'code');
 
-        $user->notify(AuthConfig::notification('two_factor_reset_ready', $this->lapsesAt($user), $this->completeUrl($user)));
+        $user->notify(AuthConfiguration::notification('two_factor_reset_ready', $this->lapsesAt($user), $this->completeUrl($user)));
+    }
+
+    protected function ensureIsPending(User $user): void
+    {
+        if (! $this->isPending($user)) {
+            throw Errors::on('code', 'haztakki-auth::two_factor.reset.not_requested');
+        }
+    }
+
+    protected function ensureIsAvailable(User $user): void
+    {
+        $availableAt = $this->availableAt($user);
+
+        if ($availableAt->isFuture()) {
+            throw Errors::on('code', 'haztakki-auth::two_factor.reset.not_yet_available', [
+                'time' => MailTime::format($availableAt, $user),
+            ]);
+        }
     }
 
     protected function passwordChallengedUserOrFail(): User
@@ -251,8 +252,8 @@ class TwoFactorResetService
     protected function refusal(User $user, ?FirstFactor $firstFactor): ?string
     {
         return match (true) {
-            $firstFactor !== FirstFactor::Password => 'Sign in with your password to turn off two-factor authentication.',
-            $user->password_reset_at !== null => 'Your password was reset by email, so two-factor authentication can\'t be turned off by email.',
+            $firstFactor !== FirstFactor::Password => 'haztakki-auth::two_factor.reset.needs_password',
+            $user->wasPasswordResetByEmail() => 'haztakki-auth::two_factor.reset.password_reset_by_email',
             default => null,
         };
     }

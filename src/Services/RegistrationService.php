@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\Client;
 use Haztakki\Auth\Support\ClientSignIn;
@@ -27,7 +27,7 @@ class RegistrationService
     {
         $this->rememberService->resolve($remember);
 
-        $user = AuthConfig::userModel()::query()
+        $user = AuthConfiguration::userModel()::query()
             ->getConnection()
             ->transaction(fn (): User => $this->createAccount($input));
 
@@ -37,19 +37,18 @@ class RegistrationService
     }
 
     /**
-     * Registers from an application, which is signed in with a token.
-     *
      * @param  array{name: string, email: string, password: string}  $input
      * @param  list<string>|null  $abilities
      */
     public function registerForClient(#[SensitiveParameter] array $input, Client $client, bool|string|null $remember, Request $request, ?array $abilities = null): ClientSignIn
     {
         $clientSignIn = $this->signInService->forClient($client, $abilities);
+
         $clientSignIn->ensureCanSignIn($request);
 
         $this->rememberService->resolve($remember);
 
-        $user = AuthConfig::userModel()::query()
+        $user = AuthConfiguration::userModel()::query()
             ->getConnection()
             ->transaction(fn (): User => $this->createAccount($input));
 
@@ -61,9 +60,9 @@ class RegistrationService
      */
     protected function createAccount(#[SensitiveParameter] array $input): User
     {
-        AuthConfig::userModel()::ensureEmailAvailable($input['email']);
+        AuthConfiguration::userModel()::ensureEmailAvailable($input['email']);
 
-        $user = AuthConfig::userModel()::query()
+        $user = AuthConfiguration::userModel()::query()
             ->create([
                 'name' => $input['name'],
                 'email' => $input['email'],

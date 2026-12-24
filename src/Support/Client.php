@@ -8,9 +8,6 @@ use Haztakki\Auth\Enums\DpopMode;
 use Illuminate\Http\Request;
 use SensitiveParameter;
 
-/**
- * An application signing in for a token: what it calls itself, and the values it was given to keep.
- */
 readonly class Client
 {
     public function __construct(
@@ -39,16 +36,14 @@ readonly class Client
         ];
     }
 
-    /**
-     * Reads a request validated with rules(). The key thumbprint comes from the request's checked DPoP proof, never its input.
-     */
+    // The key thumbprint comes from the request's checked DPoP proof, never its input.
     public static function fromRequest(Request $request): self
     {
         return new self(
-            name: static::clean($request->input('client_name'), 100) ?? 'App',
-            platform: static::clean($request->input('client_platform'), 50),
-            version: static::clean($request->input('client_version'), 50),
-            deviceName: static::clean($request->input('device_name'), 100),
+            name: static::clean($request->input('client_name'), static::nameLength()) ?? 'App',
+            platform: static::clean($request->input('client_platform'), static::versionLength()),
+            version: static::clean($request->input('client_version'), static::versionLength()),
+            deviceName: static::clean($request->input('device_name'), static::nameLength()),
             deviceKey: static::secret($request->input('device_key')),
             trustKey: static::secret($request->input('trust_key')),
             // With DPoP off, a proof is ignored, so no token is bound to a key the server won't ask for.
@@ -62,12 +57,12 @@ readonly class Client
     public static function rules(): array
     {
         return [
-            'client_name' => ['required', 'string', 'max:100'],
-            'client_platform' => ['nullable', 'string', 'max:50'],
-            'client_version' => ['nullable', 'string', 'max:50'],
-            'device_name' => ['nullable', 'string', 'max:100'],
-            'device_key' => ['nullable', 'string', 'max:100'],
-            'trust_key' => ['nullable', 'string', 'max:1000'],
+            'client_name' => ['required', 'string', 'max:'.static::nameLength()],
+            'client_platform' => ['nullable', 'string', 'max:'.static::versionLength()],
+            'client_version' => ['nullable', 'string', 'max:'.static::versionLength()],
+            'device_name' => ['nullable', 'string', 'max:'.static::nameLength()],
+            'device_key' => ['nullable', 'string', 'max:'.static::deviceKeyLength()],
+            'trust_key' => ['nullable', 'string', 'max:'.static::secretLength()],
         ];
     }
 
@@ -94,6 +89,26 @@ readonly class Client
 
     protected static function secret(#[SensitiveParameter] mixed $value): ?string
     {
-        return is_string($value) && $value !== '' && strlen($value) <= 1000 ? $value : null;
+        return is_string($value) && $value !== '' && strlen($value) <= static::secretLength() ? $value : null;
+    }
+
+    protected static function nameLength(): int
+    {
+        return 100;
+    }
+
+    protected static function versionLength(): int
+    {
+        return 50;
+    }
+
+    protected static function deviceKeyLength(): int
+    {
+        return 100;
+    }
+
+    protected static function secretLength(): int
+    {
+        return 1000;
     }
 }

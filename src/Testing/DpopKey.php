@@ -11,9 +11,6 @@ use LogicException;
 use OpenSSLAsymmetricKey;
 use SensitiveParameter;
 
-/**
- * A P-256 key that signs DPoP proofs, as an application's Keystore key would. For tests.
- */
 class DpopKey
 {
     protected OpenSSLAsymmetricKey $key;
@@ -49,12 +46,16 @@ class DpopKey
     public static function rawSignature(string $der): string
     {
         $offset = 2;
+
         $raw = '';
 
-        for ($i = 0; $i < 2; $i++) {
+        foreach (['r', 's'] as $part) {
             $length = ord($der[$offset + 1]);
+
             $integer = substr($der, $offset + 2, $length);
+
             $raw .= str_pad(ltrim($integer, "\x00"), 32, "\x00", STR_PAD_LEFT);
+
             $offset += 2 + $length;
         }
 
@@ -74,11 +75,11 @@ class DpopKey
         return $this->jwk;
     }
 
+    // Pass the access token once there is one. The claims and the
+    // header given are added to the usual ones, or replace them.
     /**
-     * A proof for one request. Pass the access token once there is one, and the server's nonce.
-     *
-     * @param  array<string, mixed>  $claims  added to, or replacing, the usual claims
-     * @param  array<string, mixed>  $header  added to, or replacing, the usual header
+     * @param  array<string, mixed>  $claims
+     * @param  array<string, mixed>  $header
      */
     public function proof(string $method, string $url, ?string $nonce = null, #[SensitiveParameter] ?string $accessToken = null, array $claims = [], array $header = [], ?int $issuedAt = null): string
     {
@@ -104,12 +105,10 @@ class DpopKey
         return $signed.'.'.Dpop::base64UrlEncode($this->sign($signed));
     }
 
-    /**
-     * Signs as ES256 does: r and s, 32 bytes each.
-     */
-    public function sign(string $data): string
+    // ES256 signs with r and s, 32 bytes each.
+    public function sign(string $signed): string
     {
-        openssl_sign($data, $der, $this->key, OPENSSL_ALGO_SHA256);
+        openssl_sign($signed, $der, $this->key, OPENSSL_ALGO_SHA256);
 
         return static::rawSignature((string) $der);
     }

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Identifiers\ColumnIdentifier;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
@@ -12,16 +12,16 @@ return new class extends Migration
 {
     public function up(): void
     {
-        $identifier = AuthConfig::identifier();
+        $identifier = AuthConfiguration::identifier();
 
-        Schema::create(AuthConfig::table('device_sessions'), function (Blueprint $table) use ($identifier): void {
+        Schema::create(AuthConfiguration::table('device_sessions'), function (Blueprint $table) use ($identifier): void {
             $table->id();
 
             if ($identifier instanceof ColumnIdentifier) {
                 $identifier->defineColumn($table);
             }
 
-            $table->foreignIdFor(AuthConfig::userModel(), 'user_id')->constrained()->cascadeOnDelete();
+            $table->foreignIdFor(AuthConfiguration::userModel(), 'user_id')->constrained()->cascadeOnDelete();
 
             $table->string('session_id')->unique();
             $table->string('ip_address', 45)->nullable();

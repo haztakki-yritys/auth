@@ -26,6 +26,8 @@ Each takes a `$remember` argument too. See [Remember me](remember-me.md).
 ```php
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers\Auth;
 
 use Haztakki\Auth\Enums\SignInResult;
@@ -33,8 +35,9 @@ use Haztakki\Auth\Services\SignInRedirectService;
 use Haztakki\Auth\Services\SignInService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Redirect;
 
-class SignInController
+final class SignInController
 {
     public function store(Request $request, SignInService $signInService, SignInRedirectService $signInRedirectService): RedirectResponse
     {
@@ -51,9 +54,9 @@ class SignInController
         );
 
         return match ($result) {
-            SignInResult::SignedIn => redirect()->to($signInRedirectService->destination()),
-            SignInResult::TwoFactorRequired => redirect()->route('two-factor.challenge'),
-            SignInResult::DeviceVerificationRequired => redirect()->route('login.device'),
+            SignInResult::SignedIn => Redirect::to($signInRedirectService->destination()),
+            SignInResult::TwoFactorRequired => Redirect::route('two-factor.challenge'),
+            SignInResult::DeviceVerificationRequired => Redirect::route('login.device'),
         };
     }
 }
@@ -84,7 +87,7 @@ public function send(Request $request, SignInService $signInService): RedirectRe
 
     $signInService->sendPhoneCode($request->string('phone')->toString());
 
-    return back()->with('status', "If that number has an account, we've sent it a code by SMS.");
+    return Redirect::back()->with('status', "If that number has an account, we've sent it a code by SMS.");
 }
 
 public function verify(Request $request, SignInService $signInService, SignInRedirectService $signInRedirectService): RedirectResponse
@@ -102,9 +105,9 @@ public function verify(Request $request, SignInService $signInService, SignInRed
     );
 
     return match ($result) {
-        SignInResult::SignedIn => redirect()->to($signInRedirectService->destination()),
-        SignInResult::TwoFactorRequired => redirect()->route('two-factor.challenge'),
-        SignInResult::DeviceVerificationRequired => redirect()->route('login.device'),
+        SignInResult::SignedIn => Redirect::to($signInRedirectService->destination()),
+        SignInResult::TwoFactorRequired => Redirect::route('two-factor.challenge'),
+        SignInResult::DeviceVerificationRequired => Redirect::route('login.device'),
     };
 }
 ```
@@ -124,7 +127,7 @@ public function send(Request $request, SignInService $signInService): RedirectRe
 
     $signInService->sendEmailCode($request->string('email')->toString());
 
-    return back()->with('status', "If that address has an account, we've emailed it a code.");
+    return Redirect::back()->with('status', "If that address has an account, we've emailed it a code.");
 }
 
 public function verify(Request $request, SignInService $signInService, SignInRedirectService $signInRedirectService): RedirectResponse
@@ -142,9 +145,9 @@ public function verify(Request $request, SignInService $signInService, SignInRed
     );
 
     return match ($result) {
-        SignInResult::SignedIn => redirect()->to($signInRedirectService->destination()),
-        SignInResult::TwoFactorRequired => redirect()->route('two-factor.challenge'),
-        SignInResult::DeviceVerificationRequired => redirect()->route('login.device'),
+        SignInResult::SignedIn => Redirect::to($signInRedirectService->destination()),
+        SignInResult::TwoFactorRequired => Redirect::route('two-factor.challenge'),
+        SignInResult::DeviceVerificationRequired => Redirect::route('login.device'),
     };
 }
 ```
@@ -170,7 +173,7 @@ public function store(Request $request, SignInService $signInService, SignInRedi
         trustDevice: $request->boolean('trust_device'),
     );
 
-    return redirect()->to($signInRedirectService->destination());
+    return Redirect::to($signInRedirectService->destination());
 }
 ```
 
@@ -193,7 +196,7 @@ public function store(Request $request, SignInService $signInService, SignInRedi
 
     $signInService->completeDeviceVerification($request->string('code')->toString(), $request);
 
-    return redirect()->to($signInRedirectService->destination());
+    return Redirect::to($signInRedirectService->destination());
 }
 ```
 

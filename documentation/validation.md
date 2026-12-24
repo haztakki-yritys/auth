@@ -53,7 +53,7 @@ use Haztakki\Auth\Rules\NotTakenByAnotherUser;
 'phone' => ['nullable', new NotTakenByAnotherUser(['phone'])],
 ```
 
-When an admin edits another user, pass that user as `ignore`. When nobody should be ignored, such as when [inviting someone](invitations.md), use `ignoringNobody()`:
+When an administrator edits another user, pass that user as `ignore`. When nobody should be ignored, such as when [inviting someone](invitations.md), use `ignoringNobody()`:
 
 ```php
 new NotTakenByAnotherUser(['email'], ignore: $user);

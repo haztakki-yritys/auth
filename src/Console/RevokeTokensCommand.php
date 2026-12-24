@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Console;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Services\DeviceTokenService;
 use Illuminate\Console\Attributes\Description;
@@ -20,10 +20,11 @@ class RevokeTokensCommand extends Command
     public function handle(DeviceTokenService $deviceTokenService): int
     {
         $identifier = $this->argument('user');
+
         $user = null;
 
         if (is_string($identifier) && $identifier !== '') {
-            $user = AuthConfig::userModel()::findByIdentifier($identifier);
+            $user = AuthConfiguration::userModel()::findByIdentifier($identifier);
 
             if (! $user instanceof User) {
                 $this->components->error(sprintf('No user has the identifier [%s].', $identifier));

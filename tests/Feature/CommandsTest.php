@@ -8,18 +8,15 @@ use Haztakki\Auth\Tests\Fixtures\User;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
 
-it('prunes what the package no longer needs', function () {
+it('prunes what the package no longer needs', function (): void {
     $user = User::factory()
         ->create();
 
-    OneTimeCode::query()->create([
-        'user_id' => $user->getKey(),
-        'purpose' => 'sms_sign_in',
-        'phone' => '+358401234567',
-        'code_hash' => 'x',
-        'attempts' => 0,
-        'expires_at' => Date::now()->subDays(2),
-    ]);
+    OneTimeCode::factory()
+        ->for($user)
+        ->create([
+            'expires_at' => Date::now()->subDays(2),
+        ]);
 
     DeviceSession::factory()
         ->for($user)
@@ -48,7 +45,7 @@ it('prunes what the package no longer needs', function () {
     )->toBeTrue();
 });
 
-it('says when the feature is off and deletes nothing in delete-accounts', function () {
+it('says when the feature is off and deletes nothing in delete-accounts', function (): void {
     Config::set('haztakki-auth.features.account_deletion', false);
 
     $user = User::factory()->create(['deletion_scheduled_at' => Date::now()->subDay()]);

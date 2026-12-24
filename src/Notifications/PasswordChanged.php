@@ -17,8 +17,8 @@ class PasswordChanged extends QueuedMailNotification
     public function toMail(object $notifiable): MailMessage
     {
         return (new UnbrandedMailMessage)
-            ->notice($this->wasReset() ? Lang::get('Your password was reset') : Lang::get('Your password was changed'))
-            ->when(Feature::DeviceSessions->isEnabled(), fn (UnbrandedMailMessage $message): UnbrandedMailMessage => $message->line(Lang::get('Your other devices were signed out.')))
+            ->notice(Lang::get($this->wasReset() ? 'haztakki-auth::emails.password_changed.subjects.reset' : 'haztakki-auth::emails.password_changed.subjects.changed'))
+            ->when(Feature::DeviceSessions->isEnabled(), fn (UnbrandedMailMessage $message): UnbrandedMailMessage => $message->line(Lang::get('haztakki-auth::emails.password_changed.signed_out')))
             ->resetPasswordAction();
     }
 

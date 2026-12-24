@@ -22,7 +22,7 @@ class PhoneChanged extends QueuedMailNotification
         return (new UnbrandedMailMessage)
             ->notice($this->change->subject())
             ->details([
-                Lang::get('Phone number') => PhoneNumber::masked($this->phone),
+                Lang::get('haztakki-auth::emails.phone_changed.number') => PhoneNumber::masked($this->phone),
             ])
             ->resetPasswordAction();
     }

@@ -14,7 +14,7 @@ Sign-ins, codes, links, and SMS messages are rate limited inside the package, so
 
 | Limiter | Counts | Default |
 |---|---|---|
-| `sign_in` | Password attempts, per email address and IP address | 5 a minute |
+| `sign_in` | Password attempts, per email address and IP address, and [provider](social-sign-in.md) sign-ins that fail, per provider and IP address | 5 a minute |
 | `sign_in_account` | Password attempts per email address, from any IP address | 20 every 10 minutes |
 | `two_factor` | Two-factor and recovery codes, per account and IP address | 5 a minute |
 | `two_factor_account` | Two-factor and recovery codes, per account | 20 a minute |
@@ -60,7 +60,7 @@ Change a limit in the `throttle` configuration. Each limit is counted over `deca
 
 ## Answering applications
 
-A request your application answers with JSON, such as an [application's](api-clients.md) sign-in, gets a `429` with a `Retry-After` header in seconds. That's any request your exception handler renders as JSON: one that sends `Accept: application/json`, or one your `shouldRenderJsonWhen()` picks, such as every `api/*` route. The body keeps the message and the field it's on, and adds a `code`:
+A request your application answers with JSON, such as an [application's](api-clients.md) sign-in, gets a `429` with a `Retry-After` header in seconds. That's any request your exception handler renders as JSON, which is one that sends `Accept: application/json` or one your `shouldRenderJsonWhen()` picks, such as every `api/*` route. The body keeps the message and the field it's on, and adds a `code`:
 
 ```json
 {
@@ -70,9 +70,9 @@ A request your application answers with JSON, such as an [application's](api-cli
 }
 ```
 
-The `code` is `code_recently_sent` when another code was asked for within `one_time_codes.resend_wait_in_seconds`. The exception holds the wait as `$retryAfter`, and its code as `CODE`.
+The `code` is `code_recently_sent` when another code was asked for within `one_time_codes.resend_wait_in_seconds`. The exception holds the wait in `$retryAfter`, and `errorCode()` returns its code.
 
-laravel/passkeys' routes, and any `throttle` middleware of your own, answer with Laravel's own `429` instead: a `Retry-After` header, but no `code` and no `errors`. To give every `429` one shape, change the response in `withExceptions()`:
+laravel/passkeys' routes, and any `throttle` middleware of your own, answer with Laravel's own `429` instead, which has a `Retry-After` header but no `code` and no `errors`. To give every `429` one shape, change the response in `withExceptions()`:
 
 ```php
 use Haztakki\Auth\Exceptions\TooManyAttemptsException;
@@ -80,14 +80,14 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-$exceptions->respond(function (Response $response, Throwable $exception, Request $request) {
+$exceptions->respond(function (Response $response, Throwable $exception, Request $request): Response {
     if (! $response instanceof JsonResponse || $response->getStatusCode() !== 429) {
         return $response;
     }
 
-    return response()->json([
+    return new JsonResponse([
         'message' => $exception->getMessage(),
-        'code' => $exception instanceof TooManyAttemptsException ? $exception::CODE : 'too_many_attempts',
+        'code' => $exception instanceof TooManyAttemptsException ? $exception->errorCode() : 'too_many_attempts',
     ], 429, ['Retry-After' => $response->headers->get('Retry-After')]);
 });
 ```

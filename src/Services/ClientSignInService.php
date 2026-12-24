@@ -5,8 +5,9 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Contracts\ChallengeStore;
+use Haztakki\Auth\Contracts\SocialProvider;
 use Haztakki\Auth\Enums\ChallengeType;
 use Haztakki\Auth\Enums\DpopMode;
 use Haztakki\Auth\Enums\Feature;
@@ -19,28 +20,27 @@ use Haztakki\Auth\Exceptions\DpopException;
 use Haztakki\Auth\Exceptions\ImpersonationException;
 use Haztakki\Auth\Exceptions\InsecureRequestException;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Social\SocialIdentity;
 use Haztakki\Auth\Support\Client;
 use Haztakki\Auth\Support\ClientSignIn;
 use Haztakki\Auth\Support\Errors;
 use Haztakki\Auth\Support\PasskeyOptions;
 use Haztakki\Auth\Support\PasswordFingerprint;
 use Haztakki\Auth\Support\RequestDetails;
+use Haztakki\Auth\Support\SignInRequest;
 use Haztakki\Auth\Support\TokenKeys;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Validation\ValidationException;
 use Laravel\Passkeys\Actions\GenerateVerificationOptions;
 use Laravel\Passkeys\Exceptions\InvalidPasskeyException;
 use Laravel\Passkeys\Passkeys;
 use SensitiveParameter;
 
-/**
- * Signs an application in for a token. It follows the browser's sign-in step for step, with two-factor and
- * new device checks, but keeps the part-way sign-in in a challenge store and finishes by issuing a token.
- *
- * Get one from SignInService::forClient().
- */
+// An application has no session, so its part-way sign-in waits in a challenge
+// store. SignInService::forClient() makes one, as each is for one client.
 class ClientSignInService
 {
     /**
@@ -73,6 +73,7 @@ class ClientSignInService
         $this->ensureCanSignIn($request);
 
         $remember = $this->rememberService->resolve($remember);
+
         $user = $this->signInService->passwordOwner($email, $password, $request);
 
         return $this->beginSignIn($user, $remember, $request, FirstFactor::Password);
@@ -90,6 +91,7 @@ class ClientSignInService
         $this->ensureCanSignIn($request);
 
         $remember = $this->rememberService->resolve($remember);
+
         $user = $this->signInService->phoneCodeOwnerOrFail($phone, $code);
 
         return $this->beginSignIn($user, $remember, $request, FirstFactor::SmsCode);
@@ -107,17 +109,16 @@ class ClientSignInService
         $this->ensureCanSignIn($request);
 
         $remember = $this->rememberService->resolve($remember);
+
         $user = $this->signInService->emailCodeOwnerOrFail($email, $code);
 
         return $this->beginSignIn($user, $remember, $request, FirstFactor::EmailCode);
     }
 
-    /**
-     * The first step of a passkey sign-in: options for Credential Manager, and a challenge to send back with its response.
-     */
     public function passkeyOptions(): PasskeyOptions
     {
         $this->ensureCanSignIn();
+
         Feature::Passkeys->ensureEnabled();
 
         return $this->passkeyService->startCeremony(ChallengeType::Passkey, App::make(GenerateVerificationOptions::class)(), [
@@ -126,27 +127,31 @@ class ClientSignInService
         ]);
     }
 
+    // A passkey is a second factor in itself, so it signs the application in, as a browser's passkey sign-in does.
     /**
-     * The second step. A passkey is a second factor in itself, so this signs the application in, as a browser's passkey sign-in does.
-     *
      * @param  array<array-key, mixed>  $credential
      */
     public function attemptPasskey(#[SensitiveParameter] string $challenge, array $credential, bool|string|null $remember, Request $request): ClientSignIn
     {
         $this->ensureCanSignIn($request);
+
         Feature::Passkeys->ensureEnabled();
 
         $remember = $this->rememberService->resolve($remember);
-        [$options, $data] = $this->passkeyService->takeCeremony($challenge, ChallengeType::Passkey, fn (array $data) => $this->ensureSameKey($data['dpop_jkt'] ?? null));
+
+        [$options, $ceremony] = $this->passkeyService->takeCeremony($challenge, ChallengeType::Passkey, function (array $ceremony): void {
+            $this->ensureSameKey($ceremony['dpop_jkt'] ?? null);
+        });
 
         $passkey = $this->passkeyService->verify($options, $credential);
+
         $user = $passkey->user;
 
         if (! $user instanceof User || ! Passkeys::allowsLogin($request, $passkey)) {
-            throw InvalidPasskeyException::make('Unable to sign in with this account.');
+            throw InvalidPasskeyException::make(Lang::get('haztakki-auth::passkeys.account_unavailable'));
         }
 
-        $this->abilities = $this->storedAbilities($data);
+        $this->abilities = $this->storedAbilities($ceremony);
 
         $signIn = $this->finish($user, $remember, $request);
 
@@ -155,9 +160,30 @@ class ClientSignInService
         return $signIn;
     }
 
-    /**
-     * Use after checking the first factor yourself, as SignInService::beginSignIn() is for browsers.
-     */
+    public function attemptSocial(string $provider, #[SensitiveParameter] string $token, #[SensitiveParameter] ?string $nonce, bool|string|null $remember, Request $request): ClientSignIn
+    {
+        $this->ensureCanSignIn($request);
+
+        Feature::SocialSignIn->ensureEnabled();
+
+        $remember = $this->rememberService->resolve($remember);
+
+        $socialSignIn = App::make(SocialSignInService::class);
+
+        $identity = $socialSignIn->identity($provider, $request, fn (SocialProvider $socialProvider): SocialIdentity => $socialProvider->identityFromToken($token, $nonce));
+
+        [$user, $isNew] = $socialSignIn->owner($identity);
+
+        SignInRequest::signInWith($identity->provider);
+
+        if ($isNew) {
+            return $this->finish($user, $remember, $request, alert: false);
+        }
+
+        return $this->beginSignIn($user, $remember, $request, $socialSignIn->firstFactor($user, $identity));
+    }
+
+    // For an application that checked the first factor itself, as SignInService::beginSignIn() is for browsers.
     public function beginSignIn(User $user, bool|string|null $remember, Request $request, FirstFactor $firstFactor = FirstFactor::Custom): ClientSignIn
     {
         $this->ensureCanSignIn($request);
@@ -183,7 +209,7 @@ class ClientSignInService
     {
         $this->ensureCanSignIn($request);
 
-        [$user, $data] = $this->pendingOrFail($challenge, ChallengeType::TwoFactor);
+        [$user, $stored] = $this->pendingOrFail($challenge, ChallengeType::TwoFactor);
 
         if (! $this->twoFactorService->verifyCodeOrRecoveryCode($user, $code)) {
             TwoFactorChallengeFailed::dispatch($user);
@@ -193,7 +219,7 @@ class ClientSignInService
             throw Errors::codeIncorrect();
         }
 
-        $signIn = $this->finishChallenge($challenge, $user, $data, $request);
+        $signIn = $this->finishChallenge($challenge, $user, $stored, $request);
 
         if (! $trustDevice || ! Feature::TrustedDevices->isEnabled()) {
             return $signIn;
@@ -206,7 +232,7 @@ class ClientSignInService
     {
         $this->ensureCanSignIn($request);
 
-        [$user, $data] = $this->pendingOrFail($challenge, ChallengeType::Device);
+        [$user, $stored] = $this->pendingOrFail($challenge, ChallengeType::Device);
 
         if ($this->oneTimeCodeService->verifyEmail($user->email, OneTimeCodePurpose::NewDevice, $code, $user) === null) {
             $this->countFailure($challenge);
@@ -214,7 +240,7 @@ class ClientSignInService
             throw Errors::codeIncorrectOrExpired();
         }
 
-        return $this->finishChallenge($challenge, $user, $data, $request);
+        return $this->finishChallenge($challenge, $user, $stored, $request);
     }
 
     public function resendDeviceVerification(#[SensitiveParameter] string $challenge): void
@@ -229,23 +255,19 @@ class ClientSignInService
     /**
      * @internal
      *
-     * The person a two-factor challenge is for, and how they began, without using it up.
-     *
      * @return array{0: User, 1: FirstFactor|null}
      */
     public function twoFactorChallengeOrFail(#[SensitiveParameter] string $challenge): array
     {
         $this->ensureCanSignIn();
 
-        [$user, $data] = $this->pendingOrFail($challenge, ChallengeType::TwoFactor);
-        $firstFactor = $data['first_factor'] ?? null;
+        [$user, $stored] = $this->pendingOrFail($challenge, ChallengeType::TwoFactor);
+
+        $firstFactor = $stored['first_factor'] ?? null;
 
         return [$user, is_string($firstFactor) ? FirstFactor::tryFrom($firstFactor) : null];
     }
 
-    /**
-     * Who a challenge is for, if it's still current, without using it up.
-     */
     public function challengedUser(#[SensitiveParameter] string $challenge): ?User
     {
         $pending = $this->pending($challenge);
@@ -260,8 +282,6 @@ class ClientSignInService
 
     /**
      * @internal
-     *
-     * Signs in a person who has just proved who they are another way, as registering, accepting an invitation, or resetting a password does.
      */
     public function signInWithoutChallenge(User $user, bool|string|null $remember, Request $request, bool $alert = true): ClientSignIn
     {
@@ -276,6 +296,7 @@ class ClientSignInService
     public function ensureCanSignIn(?Request $request = null): void
     {
         Feature::ApiTokens->ensureEnabled();
+
         Feature::DeviceSessions->ensureEnabled();
 
         if ($this->impersonationService->isImpersonating()) {
@@ -287,7 +308,7 @@ class ClientSignInService
         }
 
         // A token sent over plain HTTP could be read on the way, so the sign-in stops before a code is used up or a password is changed.
-        if ($request instanceof Request && AuthConfig::boolean('tokens.require_https') && ! $request->isSecure() && ! App::environment('local')) {
+        if ($request instanceof Request && AuthConfiguration::boolean('tokens.require_https') && ! $request->isSecure() && ! App::environment('local')) {
             throw new InsecureRequestException;
         }
 
@@ -297,18 +318,19 @@ class ClientSignInService
 
     protected function challenge(User $user, ?string $remember, ChallengeType $type, FirstFactor $firstFactor): ClientSignIn
     {
-        $expiresAt = Date::now()->addMinutes(AuthConfig::integer('sign_in.challenge_expiry_in_minutes'));
+        $expiresAt = Date::now()->addMinutes(AuthConfiguration::integer('sign_in.challenge_expiry_in_minutes'));
 
         $challenge = $this->challengeStore->start([
             'challenge' => $type->value,
             'first_factor' => $firstFactor->value,
+            'provider' => SignInRequest::provider(),
             'id' => is_int($user->getKey()) || is_string($user->getKey()) ? $user->getKey() : null,
             'password' => PasswordFingerprint::of($user),
             'remember' => $remember,
             'expires_at' => $expiresAt->getTimestamp(),
             'dpop_jkt' => $this->client->dpopJkt,
             'abilities' => $this->abilities === null ? null : json_encode($this->abilities),
-        ], AuthConfig::integer('sign_in.challenge_expiry_in_minutes') * 60);
+        ], AuthConfiguration::integer('sign_in.challenge_expiry_in_minutes') * 60);
 
         return new ClientSignIn(
             $type === ChallengeType::TwoFactor ? SignInResult::TwoFactorRequired : SignInResult::DeviceVerificationRequired,
@@ -321,17 +343,18 @@ class ClientSignInService
      */
     protected function pending(#[SensitiveParameter] string $challenge, ?ChallengeType $type = null): ?array
     {
-        $data = $this->challengeStore->find($challenge);
+        $stored = $this->challengeStore->find($challenge);
 
-        $found = is_string($data['challenge'] ?? null) ? ChallengeType::tryFrom($data['challenge']) : null;
+        $found = is_string($stored['challenge'] ?? null) ? ChallengeType::tryFrom($stored['challenge']) : null;
 
         // Passkey ceremonies share the store but name no one, so they are never a pending sign-in.
         if ($found === null || ($type !== null ? $found !== $type : ! $found->awaitsCode())) {
             return null;
         }
 
-        $expiresAt = $data['expires_at'] ?? null;
-        $id = $data['id'] ?? null;
+        $expiresAt = $stored['expires_at'] ?? null;
+
+        $id = $stored['id'] ?? null;
 
         if (! is_int($expiresAt) || $expiresAt <= Date::now()->getTimestamp() || (! is_int($id) && ! is_string($id))) {
             $this->challengeStore->forget($challenge);
@@ -339,18 +362,18 @@ class ClientSignInService
             return null;
         }
 
-        $user = AuthConfig::userModel()::query()
+        $user = AuthConfiguration::userModel()::query()
             ->whereKey($id)
             ->first();
 
         // A password changed since the first step cancels the sign-in.
-        if (! $user instanceof User || ! PasswordFingerprint::matches($user, $data['password'] ?? null)) {
+        if (! $user instanceof User || ! PasswordFingerprint::matches($user, $stored['password'] ?? null)) {
             $this->challengeStore->forget($challenge);
 
             return null;
         }
 
-        return [$user, $data];
+        return [$user, $stored];
     }
 
     /**
@@ -365,9 +388,7 @@ class ClientSignInService
         return $pending;
     }
 
-    /**
-     * Every step of one sign-in is signed by the same key, so a stolen challenge is no use elsewhere.
-     */
+    // Every step of one sign-in is signed by the same key, so a stolen challenge is no use elsewhere.
     protected function ensureSameKey(mixed $startedWith): void
     {
         if (! is_string($startedWith) ? $this->client->dpopJkt !== null : ($this->client->dpopJkt === null || ! hash_equals($startedWith, $this->client->dpopJkt))) {
@@ -376,27 +397,27 @@ class ClientSignInService
     }
 
     /**
-     * @param  array<string, scalar|null>  $data
+     * @param  array<string, scalar|null>  $stored
      * @return list<string>|null
      */
-    protected function storedAbilities(array $data): ?array
+    protected function storedAbilities(array $stored): ?array
     {
-        $abilities = is_string($data['abilities'] ?? null) ? json_decode($data['abilities'], true) : null;
+        $abilities = is_string($stored['abilities'] ?? null) ? json_decode($stored['abilities'], true) : null;
 
         return is_array($abilities) ? array_values(array_filter($abilities, is_string(...))) : null;
     }
 
     protected function countFailure(#[SensitiveParameter] string $challenge): void
     {
-        if ($this->challengeStore->failed($challenge) >= AuthConfig::integer('sign_in.challenge_max_attempts')) {
+        if ($this->challengeStore->failed($challenge) >= AuthConfiguration::integer('sign_in.challenge_max_attempts')) {
             $this->challengeStore->forget($challenge);
         }
     }
 
     /**
-     * @param  array<string, scalar|null>  $data
+     * @param  array<string, scalar|null>  $stored
      */
-    protected function finishChallenge(#[SensitiveParameter] string $challenge, User $user, array $data, Request $request): ClientSignIn
+    protected function finishChallenge(#[SensitiveParameter] string $challenge, User $user, array $stored, Request $request): ClientSignIn
     {
         if (! $this->challengeStore->claim($challenge)) {
             throw $this->challengeExpired();
@@ -404,18 +425,18 @@ class ClientSignInService
 
         $this->challengeStore->forget($challenge);
 
-        $remember = $data['remember'] ?? null;
+        $remember = $stored['remember'] ?? null;
+
+        SignInRequest::signInWith(is_string($stored['provider'] ?? null) ? $stored['provider'] : null);
 
         // The token gets the abilities chosen when the sign-in started, whichever endpoint finishes it.
-        $this->abilities = $this->storedAbilities($data);
+        $this->abilities = $this->storedAbilities($stored);
 
         return $this->finish($user, is_string($remember) && RememberService::isChoice($remember) ? $remember : null, $request);
     }
 
-    /**
-     * A password changed since it was checked, such as by a reset in another request, ends this sign-in. The row
-     * stays locked until the token is saved, so a reset that comes after waits for it, and then signs it out.
-     */
+    // A password changed since it was checked, such as by a reset in another request, ends this sign-in. The row
+    // stays locked until the token is saved, so a reset that comes after waits for it, and then signs it out.
     protected function ensurePasswordUnchanged(User $user, string $fingerprint): void
     {
         $current = $user->newQuery()
@@ -451,18 +472,16 @@ class ClientSignInService
             $this->securityLogService->record($user, 'signed_in', array_filter([
                 'remembered' => $remember !== null,
                 'app' => $this->client->name,
+                'provider' => SignInRequest::provider(),
             ]));
 
             return new ClientSignIn(SignInResult::SignedIn, token: $token, deviceKey: $deviceKey);
         });
     }
 
-    /**
-     * The remember choice is how long the token lasts. With none, or forever, it lasts until it's idle too long.
-     */
     protected function expiresAt(?string $remember): ?CarbonInterface
     {
-        $minutes = $remember === null ? null : (AuthConfig::rememberChoices()[$remember] ?? null);
+        $minutes = $remember === null ? null : (AuthConfiguration::rememberChoices()[$remember] ?? null);
 
         return $minutes === null ? null : Date::now()->addMinutes($minutes);
     }
@@ -477,6 +496,6 @@ class ClientSignInService
 
     protected function challengeExpired(): ValidationException
     {
-        return Errors::on('code', 'This sign-in has expired. Please sign in again.');
+        return Errors::on('code', 'haztakki-auth::sign_in.expired');
     }
 }

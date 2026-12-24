@@ -4,7 +4,7 @@
 - [Setting up](#setting-up)
 - [Listing devices](#listing-devices)
 - [Signing devices out](#signing-devices-out)
-- [Signing someone out as an admin](#signing-someone-out-as-an-admin)
+- [Signing someone out as an administrator](#signing-someone-out-as-an-administrator)
 - [Broadcasting sign-outs](#broadcasting-sign-outs)
 - [Without device sessions](#without-device-sessions)
 - [Configuration](#configuration)
@@ -32,11 +32,12 @@ use Haztakki\Auth\Http\Middleware\TrackDeviceSession;
 ## Listing devices
 
 ```php
-public function index(Request $request): View
-{
-    $user = $request->user();
+use Illuminate\Contracts\View\View as ViewContract;
+use Illuminate\Support\Facades\View;
 
-    return view('account.devices', [
+public function index(#[CurrentUser] User $user): ViewContract
+{
+    return View::make('account.devices', [
         'devices' => $user->activeDevices(),
         'current' => $user->currentDevice(),
     ]);
@@ -79,10 +80,10 @@ You can also bind the device in a route by its [identifier](identifiers.md):
 ```php
 use Haztakki\Auth\Models\DeviceSession;
 
-Route::delete('/account/devices/{deviceSession}', function (Request $request, DeviceSession $deviceSession) {
-    $request->user()->signOutDevice($deviceSession);
+Route::delete('/account/devices/{deviceSession}', function (#[CurrentUser] User $user, DeviceSession $deviceSession): RedirectResponse {
+    $user->signOutDevice($deviceSession);
 
-    return back();
+    return Redirect::back();
 });
 ```
 
@@ -95,9 +96,9 @@ Route::delete('/account/devices/{deviceSession}', function (Request $request, De
 
 Changing or resetting a password, and [reclaiming an account](profile.md#reclaiming-an-account), sign out other devices the same way.
 
-## Signing someone out as an admin
+## Signing someone out as an administrator
 
-`signOutDevice()` and `signOutOtherDevices()` keep the device making the request signed in, so they're for the person themselves. To sign someone else out everywhere, such as from an admin page, use `AccountSecurityService`:
+`signOutDevice()` and `signOutOtherDevices()` keep the device making the request signed in, so they're for the person themselves. To sign someone else out everywhere, such as from an administration page, use `AccountSecurityService`:
 
 ```php
 use Haztakki\Auth\Services\AccountSecurityService;
@@ -106,7 +107,7 @@ public function destroy(User $user, AccountSecurityService $accountSecurityServi
 {
     $accountSecurityService->signOutEverywhere($user);
 
-    return back();
+    return Redirect::back();
 }
 ```
 

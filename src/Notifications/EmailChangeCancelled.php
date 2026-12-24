@@ -15,9 +15,9 @@ class EmailChangeCancelled extends QueuedMailNotification
     public function toMail(object $notifiable): MailMessage
     {
         return (new UnbrandedMailMessage)
-            ->notice(Lang::get('Your email address change was cancelled'))
+            ->notice(Lang::get('haztakki-auth::emails.email_change_cancelled.subject'))
             ->details([
-                Lang::get('Requested address') => $this->email,
+                Lang::get('haztakki-auth::emails.email_change_cancelled.address') => $this->email,
             ])
             ->resetPasswordAction();
     }

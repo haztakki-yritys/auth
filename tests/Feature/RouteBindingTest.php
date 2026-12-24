@@ -2,15 +2,11 @@
 
 declare(strict_types=1);
 
-use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\Passkey;
 use Haztakki\Auth\Tests\Fixtures\User;
 use Illuminate\Routing\Middleware\SubstituteBindings;
-use Illuminate\Support\Facades\Date;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Str;
 
 dataset('identifiers', [
     'id' => ['id', 'ulid'],
@@ -19,7 +15,7 @@ dataset('identifiers', [
     'sqid' => ['sqid', 'ulid'],
 ]);
 
-it('binds a user in a route by the configured identifier', function (string $identifier, string $other) {
+it('binds a user in a route by the configured identifier', function (string $identifier, string $unusedIdentifier): void {
     useIdentifier($identifier);
 
     Route::middleware(SubstituteBindings::class)
@@ -32,12 +28,12 @@ it('binds a user in a route by the configured identifier', function (string $ide
         ->assertOk()
         ->assertSee((string) $user->getKey());
 
-    $this->get('/people/'.$user->getAttribute($other))
+    $this->get('/people/'.$user->getAttribute($unusedIdentifier))
         ->assertNotFound();
 })
     ->with('identifiers');
 
-it('binds a device session in a route by the configured identifier', function (string $identifier, string $other) {
+it('binds a device session in a route by the configured identifier', function (string $identifier, string $unusedIdentifier): void {
     useIdentifier($identifier);
 
     Route::middleware(SubstituteBindings::class)
@@ -50,43 +46,30 @@ it('binds a device session in a route by the configured identifier', function (s
         ->assertOk()
         ->assertSee((string) $deviceSession->getKey());
 
-    $this->get('/devices/'.$deviceSession->getAttribute($other))
+    $this->get('/devices/'.$deviceSession->getAttribute($unusedIdentifier))
         ->assertNotFound();
 })
     ->with('identifiers');
 
-it('binds a passkey in a route by the configured identifier', function (string $identifier, string $other) {
+it('binds a passkey in a route by the configured identifier', function (string $identifier, string $unusedIdentifier): void {
     useIdentifier($identifier);
 
     Route::middleware(SubstituteBindings::class)
         ->get('/passkeys/{passkey}', fn (Passkey $passkey): string => (string) $passkey->getKey());
 
-    $user = User::factory()
+    $passkey = Passkey::factory()
         ->create();
-
-    $id = DB::table(AuthConfig::table('passkeys'))->insertGetId([
-        'ulid' => (string) Str::ulid(),
-        'uuid' => (string) Str::uuid7(),
-        'user_id' => $user->getKey(),
-        'name' => 'Laptop',
-        'credential_id' => Str::random(32),
-        'credential' => '{}',
-        'created_at' => Date::now(),
-        'updated_at' => Date::now(),
-    ]);
-
-    $passkey = Passkey::query()->findOrFail($id);
 
     $this->get('/passkeys/'.$passkey->identifier())
         ->assertOk()
-        ->assertSee((string) $id);
+        ->assertSee((string) $passkey->getKey());
 
-    $this->get('/passkeys/'.$passkey->getAttribute($other))
+    $this->get('/passkeys/'.$passkey->getAttribute($unusedIdentifier))
         ->assertNotFound();
 })
     ->with('identifiers');
 
-it('still binds a route that names the configured identifier as its key', function (string $identifier) {
+it('still binds a route that names the configured identifier as its key', function (string $identifier): void {
     useIdentifier($identifier);
 
     Route::middleware(SubstituteBindings::class)
@@ -106,7 +89,7 @@ it('still binds a route that names the configured identifier as its key', functi
         'sqid',
     ]);
 
-it('binds a device as a scoped child of its user', function (string $identifier) {
+it('binds a device as a scoped child of its user', function (string $identifier): void {
     useIdentifier($identifier);
 
     Route::middleware(SubstituteBindings::class)

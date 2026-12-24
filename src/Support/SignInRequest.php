@@ -11,22 +11,28 @@ use Illuminate\Support\Facades\Request;
  */
 class SignInRequest
 {
-    protected const string REFUSED_RECALL = 'haztakki-auth.refused-recall';
+    public static function signInWith(?string $provider): void
+    {
+        Request::instance()->attributes->set(static::providerAttribute(), $provider);
+    }
 
-    protected const string FRESH_SIGN_IN = 'haztakki-auth.fresh-sign-in';
+    public static function provider(): ?string
+    {
+        $provider = Request::instance()->attributes->get(static::providerAttribute());
 
-    protected const string REMEMBER_CHOICE = 'haztakki-auth.remember-choice';
+        return is_string($provider) ? $provider : null;
+    }
 
     public static function chooseRemember(?string $choice): void
     {
-        Request::instance()->attributes->set(static::REMEMBER_CHOICE, $choice);
+        Request::instance()->attributes->set(static::rememberChoiceAttribute(), $choice);
     }
 
     public static function takeRememberChoice(): ?string
     {
-        $choice = Request::instance()->attributes->get(static::REMEMBER_CHOICE);
+        $choice = Request::instance()->attributes->get(static::rememberChoiceAttribute());
 
-        Request::instance()->attributes->remove(static::REMEMBER_CHOICE);
+        Request::instance()->attributes->remove(static::rememberChoiceAttribute());
 
         return is_string($choice) ? $choice : null;
     }
@@ -36,24 +42,45 @@ class SignInRequest
     {
         $afterRefusedRecall = static::refusedRecall();
 
-        Request::instance()->attributes->remove(static::REFUSED_RECALL);
-        Request::instance()->attributes->set(static::FRESH_SIGN_IN, $afterRefusedRecall);
+        Request::instance()->attributes->remove(static::refusedRecallAttribute());
+
+        Request::instance()->attributes->set(static::freshSignInAttribute(), $afterRefusedRecall);
 
         return $afterRefusedRecall;
     }
 
     public static function refuseRecall(): void
     {
-        Request::instance()->attributes->set(static::REFUSED_RECALL, true);
+        Request::instance()->attributes->set(static::refusedRecallAttribute(), true);
     }
 
     public static function refusedRecall(): bool
     {
-        return Request::instance()->attributes->get(static::REFUSED_RECALL) === true;
+        return Request::instance()->attributes->get(static::refusedRecallAttribute()) === true;
     }
 
     public static function isFreshSignIn(): bool
     {
-        return Request::instance()->attributes->get(static::FRESH_SIGN_IN) === true;
+        return Request::instance()->attributes->get(static::freshSignInAttribute()) === true;
+    }
+
+    protected static function refusedRecallAttribute(): string
+    {
+        return 'haztakki-auth.refused-recall';
+    }
+
+    protected static function freshSignInAttribute(): string
+    {
+        return 'haztakki-auth.fresh-sign-in';
+    }
+
+    protected static function rememberChoiceAttribute(): string
+    {
+        return 'haztakki-auth.remember-choice';
+    }
+
+    protected static function providerAttribute(): string
+    {
+        return 'haztakki-auth.provider';
     }
 }

@@ -10,6 +10,6 @@ use Attribute;
 readonly class Subject
 {
     public function __construct(
-        public string $text,
+        public string $key,
     ) {}
 }

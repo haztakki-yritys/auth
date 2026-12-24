@@ -21,9 +21,13 @@ class PruneCommand extends Command
     public function handle(OneTimeCodeService $oneTimeCodeService, DeviceSessionService $deviceSessionService, SignInHistoryService $signInHistoryService, SecurityLogService $securityLogService, ReclaimableEmailService $reclaimableEmailService): int
     {
         $this->reportRemoved($oneTimeCodeService->prune(), 'one-time code');
+
         $this->reportRemoved($deviceSessionService->prune(), 'device session');
+
         $this->reportRemoved($signInHistoryService->prune(), 'recognised device');
+
         $this->reportRemoved($securityLogService->prune(), 'security log entry');
+
         $this->reportRemoved($reclaimableEmailService->prune(), 'reclaimable address', 'reclaimable addresses');
 
         return self::SUCCESS;

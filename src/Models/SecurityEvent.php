@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Models;
 
-use Haztakki\Auth\AuthConfig;
-use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Haztakki\Auth\AuthConfiguration;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\Unguarded;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -22,15 +22,7 @@ use Illuminate\Support\Carbon;
  * @property array<string, mixed>|null $details
  * @property Carbon $created_at
  */
-#[Fillable([
-    'user_id',
-    'impersonator_id',
-    'type',
-    'ip_address',
-    'user_agent',
-    'details',
-    'created_at',
-])]
+#[Unguarded]
 #[Hidden([
     'user_id',
     'impersonator_id',
@@ -51,7 +43,7 @@ class SecurityEvent extends Model
 
     public function getTable(): string
     {
-        return $this->table ?? AuthConfig::table('security_events');
+        return $this->table ?? AuthConfiguration::table('security_events');
     }
 
     /**
@@ -59,7 +51,7 @@ class SecurityEvent extends Model
      */
     public function user(): BelongsTo
     {
-        return $this->belongsTo(AuthConfig::userModel(), 'user_id');
+        return $this->belongsTo(AuthConfiguration::userModel(), 'user_id');
     }
 
     /**
@@ -67,7 +59,7 @@ class SecurityEvent extends Model
      */
     public function impersonator(): BelongsTo
     {
-        return $this->belongsTo(AuthConfig::userModel(), 'impersonator_id');
+        return $this->belongsTo(AuthConfiguration::userModel(), 'impersonator_id');
     }
 
     public function wasImpersonated(): bool

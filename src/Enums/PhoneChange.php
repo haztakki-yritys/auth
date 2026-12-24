@@ -11,12 +11,12 @@ enum PhoneChange: string
 {
     use HasSubject;
 
-    #[Subject('Your phone number was added')]
+    #[Subject('haztakki-auth::emails.phone_changed.subjects.added')]
     case Added = 'added';
 
-    #[Subject('Your phone number was changed')]
+    #[Subject('haztakki-auth::emails.phone_changed.subjects.replaced')]
     case Replaced = 'replaced';
 
-    #[Subject('Your phone number was removed')]
+    #[Subject('haztakki-auth::emails.phone_changed.subjects.removed')]
     case Removed = 'removed';
 }

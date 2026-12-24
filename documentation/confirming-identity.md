@@ -11,7 +11,8 @@ Before something sensitive, such as deleting the account or turning off two-fact
 
 - their password,
 - a two-factor code or a recovery code,
-- a passkey.
+- a passkey,
+- a [provider](social-sign-in.md#confirming-its-them-with-a-provider) on their account.
 
 In an [application](api-clients.md), the confirmation is kept on the application's token, so it counts for that application only and never for the person's other devices. `RequireSecondFactor` answers an application with a `423` and `"code": "identity_confirmation_required"`, whatever it asked for.
 
@@ -20,7 +21,7 @@ In an [application](api-clients.md), the confirmation is kept on the application
 Use Laravel's own middleware:
 
 ```php
-Route::middleware(['auth', 'password.confirm'])->group(function () {
+Route::middleware(['auth', 'password.confirm'])->group(function (): void {
     Route::delete('/account', DeleteAccountController::class);
 });
 ```
@@ -34,23 +35,28 @@ On your `password.confirm` page, offer whichever methods the person has, then co
 ```php
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers\Auth;
 
+use App\Models\User;
 use Haztakki\Auth\Services\IdentityConfirmationService;
+use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Redirect;
 
-class ConfirmIdentityController
+final class ConfirmIdentityController
 {
-    public function store(Request $request, IdentityConfirmationService $identityConfirmationService): RedirectResponse
+    public function store(Request $request, #[CurrentUser] User $user, IdentityConfirmationService $identityConfirmationService): RedirectResponse
     {
         if ($request->filled('code')) {
-            $identityConfirmationService->confirmTwoFactorCode($request->user(), $request->string('code')->toString());
+            $identityConfirmationService->confirmTwoFactorCode($user, $request->string('code')->toString());
         } else {
-            $identityConfirmationService->confirmPassword($request->user(), $request->string('password')->toString());
+            $identityConfirmationService->confirmPassword($user, $request->string('password')->toString());
         }
 
-        return redirect()->intended();
+        return Redirect::intended();
     }
 }
 ```
@@ -69,13 +75,13 @@ If your application proves who the person is some other way, mark the session co
 use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Services\IdentityConfirmationService;
 
-public function store(Request $request, IdentityConfirmationService $identityConfirmationService): RedirectResponse
+public function store(#[CurrentUser] User $user, IdentityConfirmationService $identityConfirmationService): RedirectResponse
 {
-    // Check the person some other way...
+    // Check the person some other way…
 
-    $identityConfirmationService->markConfirmed($request->user(), ConfirmationMethod::Custom);
+    $identityConfirmationService->markConfirmed($user, ConfirmationMethod::Custom);
 
-    return redirect()->intended();
+    return Redirect::intended();
 }
 ```
 
@@ -86,7 +92,7 @@ A password isn't enough for turning off two-factor authentication, seeing its re
 ```php
 use Haztakki\Auth\Http\Middleware\RequireSecondFactor;
 
-Route::middleware(['auth', RequireSecondFactor::class])->group(function () {
+Route::middleware(['auth', RequireSecondFactor::class])->group(function (): void {
     Route::delete('/two-factor', [TwoFactorController::class, 'destroy']);
 });
 ```

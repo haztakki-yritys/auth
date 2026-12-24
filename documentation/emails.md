@@ -3,6 +3,7 @@
 - [Introduction](#introduction)
 - [Security emails](#security-emails)
 - [Sign-in alerts](#sign-in-alerts)
+- [Languages](#languages)
 - [Times in emails](#times-in-emails)
 - [Customising emails](#customising-emails)
 
@@ -33,7 +34,7 @@ Links in these emails are built from your `app.url`, so set `APP_URL` correctly.
 
 ## Sign-in alerts
 
-Auth emails the person when someone signs in from a device or country the account hasn't used before. The email gives the time, IP address, device, and country. Requires the `sign_in_alerts` [feature](configuration.md#features).
+Auth emails the person when someone signs in from a device or country the account hasn't used before. The email gives the time, IP address, device, and country, and the [provider](social-sign-in.md) when one was used. Requires the `sign_in_alerts` [feature](configuration.md#features).
 
 Auth tells devices apart with a long-lived cookie. The devices an account has used before are its recognised devices. Choose which alerts to send in the `recognised_devices` configuration:
 
@@ -52,17 +53,43 @@ HAZTAKKI_AUTH_COUNTRY_LOOKUP_URL=null
 
 Alerts then cover new devices only.
 
+## Languages
+
+An email is written in the recipient's language when your user model implements Laravel's `HasLocalePreference`, or in the locale given to the notification with `locale()`. Otherwise it's written in the queue worker's `app.locale`, never in the language of the request that sent it.
+
+Every line comes from the package's [language files](customising.md#language-files), most of them from `emails.php`, under keys named for the email, such as `haztakki-auth::emails.invitation.subject`. To send emails in another language, or to change their English, publish the files and add or change the strings there.
+
 ## Times in emails
 
-Emails show times in `mail.timezone`, with the zone's abbreviation, such as "Wed 15 Jul 2026, 13:07 BST". It defaults to your application's time zone. If your application runs in UTC, set the time zone your users live in:
+Emails write times and dates in their own language, in the order and with the month names that language uses, such as "Thursday, 24 December 2026 14:30 GMT" in British English and "24. joulukuuta 2026 16.30 EET" in Finnish. Carbon writes them, so any language it knows works, and one it doesn't know falls back to English. Carbon writes `en` as American English, "Thursday, December 24, 2026 2:30 PM GMT", so use the `en_GB` locale for British English.
+
+Times are shown in `mail.timezone`, with the zone's abbreviation. It defaults to your application's time zone. If your application runs in UTC, set the time zone your users live in:
 
 ```dotenv
 HAZTAKKI_AUTH_MAIL_TIMEZONE=Europe/London
 ```
 
+To show each person times in their own zone, implement `Haztakki\Auth\Contracts\HasTimezonePreference` on your user model. Its `preferredTimezone()` returns a zone PHP knows, such as `Europe/London`, or `null` to use `mail.timezone`:
+
+```php
+use Haztakki\Auth\Contracts\HasTimezonePreference;
+
+final class User extends Authenticatable implements HasTimezonePreference
+{
+    public function preferredTimezone(): ?string
+    {
+        return $this->timezone;
+    }
+}
+```
+
+A zone PHP doesn't know is passed over for `mail.timezone`, so the email is still sent. The same zone is used when a form error gives a time, such as how long a [two-factor reset](two-factor-authentication.md#two-factor-reset) still has to wait.
+
+To change the formats, set `mail.time_format` and `mail.date_format` to formats for [Carbon's `isoFormat()`](https://carbon.nesbot.com/docs/). They default to `LLLL z` and `LL`, where `LLLL` and `LL` are a time and a date as each language writes them, and `z` is the zone's abbreviation.
+
 ## Customising emails
 
-Publish the views to change the layout:
+To change an email's words, change its strings in the [language files](customising.md#language-files). Publish the views to change the layout:
 
 ```bash
 php artisan vendor:publish --tag=haztakki-auth-views
@@ -75,19 +102,23 @@ Or replace any email with your own notification class in the `notifications` con
 ```php
 <?php
 
+declare(strict_types=1);
+
 namespace App\Notifications;
 
 use Haztakki\Auth\Notifications\PasswordChanged as BasePasswordChanged;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Support\Facades\Lang;
+use Illuminate\Support\Facades\URL;
 
-class PasswordChanged extends BasePasswordChanged
+final class PasswordChanged extends BasePasswordChanged
 {
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
-            ->subject('Your password was changed')
-            ->line("If this wasn't you, reset your password now.")
-            ->action('Reset password', route('password.request'));
+            ->subject(Lang::get('haztakki-auth::emails.password_changed.subjects.changed'))
+            ->line(Lang::get('haztakki-auth::emails.reset_password_prompt.warning'))
+            ->action(Lang::get('haztakki-auth::emails.reset_password_prompt.action'), URL::route('password.request'));
     }
 }
 ```
@@ -119,7 +150,7 @@ A class of your own that doesn't extend the package's must take the same constru
 | `two_factor_changed` | `TwoFactorChanged` | `TwoFactorChange $change` |
 | `two_factor_reset_ready` | `TwoFactorResetReady` | `CarbonInterface $lapsesAt, string $completeUrl` |
 | `two_factor_reset_requested` | `TwoFactorResetRequested` | `CarbonInterface $availableAt, string $cancelUrl` |
-| `unrecognised_sign_in` | `UnrecognisedSignIn` | `UnrecognisedSignInReason $reason, CarbonInterface $signedInAt, ?string $ip, ?string $userAgent, ?string $country` |
+| `unrecognised_sign_in` | `UnrecognisedSignIn` | `UnrecognisedSignInReason $reason, CarbonInterface $signedInAt, ?string $ip, ?string $userAgent, ?string $country, ?string $provider = null` |
 
 Enums are in `Haztakki\Auth\Enums`.
 

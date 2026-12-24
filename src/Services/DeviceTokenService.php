@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\DeviceSessionEndReason;
 use Haztakki\Auth\Enums\DpopMode;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\SignOutReason;
+use Haztakki\Auth\Enums\TokenKeyUse;
 use Haztakki\Auth\Events\DeviceTokenIssued;
 use Haztakki\Auth\Events\DeviceTokenRevoked;
 use Haztakki\Auth\Exceptions\DpopException;
@@ -24,6 +25,7 @@ use Haztakki\Auth\Support\RequestDetails;
 use Haztakki\Auth\Support\TokenKeys;
 use Haztakki\Auth\Support\TokenString;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Date;
@@ -45,27 +47,22 @@ class DeviceTokenService
     {
         $this->ensureEnabled();
 
-        if ($this->impersonationService->isImpersonating()) {
-            throw ImpersonationException::notWithTokens();
-        }
+        $this->ensureNotImpersonating();
 
-        if ($client->dpopJkt === null && DpopMode::configured() === DpopMode::Required) {
-            throw DpopException::required();
-        }
+        $this->ensureBoundWhenRequired($client);
 
-        // A token sent over plain HTTP could be read on the way, even though it's refused there later.
-        if (AuthConfig::boolean('tokens.require_https') && ! $request->isSecure() && ! App::environment('local')) {
-            throw new InsecureRequestException;
-        }
+        $this->ensureSecure($request);
 
         $token = TokenString::generate();
+
         $key = TokenKeys::current();
+
         $now = Date::now();
 
         // Forced, as the token's columns are never mass assignable.
-        $device = AuthConfig::deviceSessionModel()::query()->forceCreate([
+        $device = AuthConfiguration::deviceSessionModel()::query()->forceCreate([
             'user_id' => $user->getKey(),
-            'token_hash' => TokenKeys::hash($token, TokenKeys::TOKENS, $key),
+            'token_hash' => TokenKeys::hash($token, TokenKeyUse::Tokens, $key),
             'token_key_id' => TokenKeys::id($key),
             'dpop_jkt' => $client->dpopJkt,
             'abilities' => $this->abilities($abilities),
@@ -88,8 +85,6 @@ class DeviceTokenService
     }
 
     /**
-     * Finds the device a token belongs to. A token stored under a previous key is stored again under the current one.
-     *
      * @internal
      */
     public function find(#[SensitiveParameter] string $token): ?DeviceSession
@@ -99,7 +94,7 @@ class DeviceTokenService
         }
 
         foreach (TokenKeys::all() as $index => $key) {
-            $hash = TokenKeys::hash($token, TokenKeys::TOKENS, $key);
+            $hash = TokenKeys::hash($token, TokenKeyUse::Tokens, $key);
 
             $device = $this->query()
                 ->where('token_hash', $hash)
@@ -119,9 +114,8 @@ class DeviceTokenService
         return null;
     }
 
+    // For finding what happened to a token that no longer works.
     /**
-     * The token's HMAC under each key, for finding what happened to a token that no longer works.
-     *
      * @internal
      *
      * @return list<string>
@@ -132,7 +126,7 @@ class DeviceTokenService
             return [];
         }
 
-        return array_map(fn (string $key): string => TokenKeys::hash($token, TokenKeys::TOKENS, $key), TokenKeys::all());
+        return array_map(fn (string $key): string => TokenKeys::hash($token, TokenKeyUse::Tokens, $key), TokenKeys::all());
     }
 
     /**
@@ -151,9 +145,6 @@ class DeviceTokenService
         ])->save();
     }
 
-    /**
-     * Signs out the token making this request.
-     */
     public function signOutCurrent(): bool
     {
         $device = CurrentDevice::token();
@@ -169,22 +160,21 @@ class DeviceTokenService
         return true;
     }
 
-    /**
-     * Revokes every token of the user, or of everyone, leaving browser sessions alone.
-     */
     public function revokeAll(?User $user = null): int
     {
         $revoked = 0;
 
         $this->query()
             ->whereNotNull('token_hash')
-            ->when($user instanceof User, fn (Builder $query): Builder => $query->where('user_id', $user?->getKey()))
+            ->when($user, fn (Builder $query, User $owner): Builder => $query->belongingTo($owner))
             ->with('user')
-            ->chunkById(500, function ($devices) use (&$revoked): void {
+            ->chunkById($this->revokeBatchSize(), function (EloquentCollection $devices) use (&$revoked): void {
                 foreach ($devices as $device) {
                     // So the application is told it was signed out, rather than that its token is unknown.
                     $this->signOutNoticeService->recordForToken((string) $device->token_hash, SignOutReason::SignedOut, dpopJkt: $device->dpop_jkt);
+
                     $this->revoke($device, DeviceSessionEndReason::SignedOutRemotely);
+
                     $revoked++;
                 }
             });
@@ -193,8 +183,6 @@ class DeviceTokenService
     }
 
     /**
-     * How many tokens are stored under each key ID, the current key's first.
-     *
      * @internal
      *
      * @return array{current: string, current_count: int, other_count: int}
@@ -208,7 +196,11 @@ class DeviceTokenService
         return [
             'current' => $current,
             'current_count' => (clone $tokens)->where('token_key_id', $current)->count(),
-            'other_count' => (clone $tokens)->where(fn (Builder $query) => $query->where('token_key_id', '!=', $current)->orWhereNull('token_key_id'))->count(),
+            'other_count' => (clone $tokens)
+                ->where(fn (Builder $query): Builder => $query
+                    ->where('token_key_id', '!=', $current)
+                    ->orWhereNull('token_key_id'))
+                ->count(),
         ];
     }
 
@@ -232,9 +224,32 @@ class DeviceTokenService
     protected function ensureEnabled(): void
     {
         Feature::ApiTokens->ensureEnabled();
+
         Feature::DeviceSessions->ensureEnabled();
 
         TokenKeys::current();
+    }
+
+    protected function ensureNotImpersonating(): void
+    {
+        if ($this->impersonationService->isImpersonating()) {
+            throw ImpersonationException::notWithTokens();
+        }
+    }
+
+    protected function ensureBoundWhenRequired(Client $client): void
+    {
+        if ($client->dpopJkt === null && DpopMode::configured() === DpopMode::Required) {
+            throw DpopException::required();
+        }
+    }
+
+    // A token sent over plain HTTP could be read on the way, even though it's refused there later.
+    protected function ensureSecure(Request $request): void
+    {
+        if (AuthConfiguration::boolean('tokens.require_https') && ! $request->isSecure() && ! App::environment('local')) {
+            throw new InsecureRequestException;
+        }
     }
 
     protected function restore(DeviceSession $device, #[SensitiveParameter] string $token): void
@@ -242,7 +257,7 @@ class DeviceTokenService
         $key = TokenKeys::current();
 
         $device->forceFill([
-            'token_hash' => TokenKeys::hash($token, TokenKeys::TOKENS, $key),
+            'token_hash' => TokenKeys::hash($token, TokenKeyUse::Tokens, $key),
             'token_key_id' => TokenKeys::id($key),
         ])->save();
     }
@@ -253,7 +268,7 @@ class DeviceTokenService
      */
     protected function abilities(?array $abilities): array
     {
-        $abilities ??= AuthConfig::array('tokens.abilities');
+        $abilities ??= AuthConfiguration::array('tokens.abilities');
 
         foreach ($abilities as $ability) {
             if (! is_string($ability) || preg_match('/^(\*|[a-z0-9][a-z0-9:._-]{0,99})$/', $ability) !== 1) {
@@ -266,7 +281,7 @@ class DeviceTokenService
 
     protected function expiresAt(?CarbonInterface $expiresAt): ?CarbonInterface
     {
-        $maxLifetime = AuthConfig::nullableInteger('tokens.max_lifetime_in_days');
+        $maxLifetime = AuthConfiguration::nullableInteger('tokens.max_lifetime_in_days');
 
         if ($maxLifetime === null || $maxLifetime <= 0) {
             return $expiresAt;
@@ -282,6 +297,11 @@ class DeviceTokenService
      */
     protected function query(): Builder
     {
-        return AuthConfig::deviceSessionModel()::query();
+        return AuthConfiguration::deviceSessionModel()::query();
+    }
+
+    protected function revokeBatchSize(): int
+    {
+        return 500;
     }
 }

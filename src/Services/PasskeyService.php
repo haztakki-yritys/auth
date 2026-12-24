@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Contracts\ChallengeStore;
 use Haztakki\Auth\Enums\ChallengeType;
 use Haztakki\Auth\Enums\Feature;
@@ -16,6 +16,7 @@ use Haztakki\Auth\Support\PasskeyCredential;
 use Haztakki\Auth\Support\PasskeyOptions;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Validation\ValidationException;
 use Laravel\Passkeys\Actions\DeletePasskey;
 use Laravel\Passkeys\Actions\GenerateRegistrationOptions;
@@ -32,10 +33,8 @@ use Webauthn\PublicKeyCredentialCreationOptions;
 use Webauthn\PublicKeyCredentialOptions;
 use Webauthn\PublicKeyCredentialRequestOptions;
 
-/**
- * Adds and removes passkeys for an application, which has no session to keep a ceremony
- * in between its two steps. Browsers use laravel/passkeys' own routes for the same.
- */
+// An application has no session to keep a passkey ceremony in between its two steps,
+// so it keeps them here. Browsers use the routes of laravel/passkeys for the same.
 class PasskeyService
 {
     public function __construct(
@@ -46,9 +45,6 @@ class PasskeyService
         protected DeletePasskey $deletePasskey,
     ) {}
 
-    /**
-     * The first step of adding a passkey. Only the device that asked can finish it.
-     */
     public function registrationOptions(User $user): PasskeyOptions
     {
         Feature::Passkeys->ensureEnabled();
@@ -57,8 +53,6 @@ class PasskeyService
     }
 
     /**
-     * The second step, with the challenge from registrationOptions() and the response from Credential Manager.
-     *
      * @param  array<array-key, mixed>  $credential
      */
     public function register(User $user, #[SensitiveParameter] string $challenge, string $name, array $credential): Passkey
@@ -72,7 +66,7 @@ class PasskeyService
         try {
             $passkey = ($this->storePasskey)($user, $name, $publicKeyCredential, WebAuthn::fromJson($options, PublicKeyCredentialCreationOptions::class));
         } catch (WebauthnException) {
-            throw InvalidPasskeyException::make('Unable to register passkey. Please try again.');
+            throw InvalidPasskeyException::make(Lang::get('haztakki-auth::passkeys.registration_failed'));
         }
 
         return $this->ownModel($passkey);
@@ -83,7 +77,7 @@ class PasskeyService
         Feature::Passkeys->ensureEnabled();
 
         if ((string) $passkey->user_id !== (string) $this->key($user)) {
-            throw InvalidPasskeyException::make('Passkey not recognized. It may have been removed from your account.');
+            throw InvalidPasskeyException::make(Lang::get('haztakki-auth::passkeys.not_recognised'));
         }
 
         ($this->deletePasskey)($user, $passkey);
@@ -91,8 +85,6 @@ class PasskeyService
 
     /**
      * @internal
-     *
-     * The first step of confirming it's them with a passkey. Use IdentityConfirmationService::passkeyOptions().
      */
     public function confirmationOptions(User $user): PasskeyOptions
     {
@@ -103,8 +95,6 @@ class PasskeyService
 
     /**
      * @internal
-     *
-     * The second step, which checks the passkey is one of theirs. Use IdentityConfirmationService::confirmPasskey().
      *
      * @param  array<array-key, mixed>  $credential
      */
@@ -118,45 +108,47 @@ class PasskeyService
     /**
      * @internal
      *
-     * Keeps a ceremony's options in the challenge store, with whatever finishing it must check.
-     *
-     * @param  array<string, scalar|null>  $data
+     * @param  array<string, scalar|null>  $checks
      */
-    public function startCeremony(ChallengeType $type, PublicKeyCredentialOptions $options, array $data = []): PasskeyOptions
+    public function startCeremony(ChallengeType $type, PublicKeyCredentialOptions $options, array $checks = []): PasskeyOptions
     {
-        $lifetime = AuthConfig::integer('sign_in.challenge_expiry_in_minutes') * 60;
+        $lifetime = AuthConfiguration::integer('sign_in.challenge_expiry_in_minutes') * 60;
 
         $challenge = $this->challengeStore->start([
-            ...$data,
+            ...$checks,
             'challenge' => $type->value,
             'options' => WebAuthn::toJson($options),
-            'expires_at' => Date::now()->addSeconds($lifetime)->getTimestamp(),
+            'expires_at' => Date::now()
+                ->addSeconds($lifetime)
+                ->getTimestamp(),
         ], $lifetime);
 
         return new PasskeyOptions($challenge, WebAuthn::toBrowserArray($options));
     }
 
+    // A ceremony is used up whether or not the passkey checks out, as a
+    // WebAuthn challenge is good once. Who may finish it is checked
+    // first, so a request from anyone else leaves it to its owner.
     /**
      * @internal
-     *
-     * Uses a ceremony up, whether or not the passkey checks out, as a WebAuthn challenge is good once.
-     * Who may finish it is checked first, so a request from anyone else leaves it to its owner.
      *
      * @param  (callable(array<string, scalar|null>): void)|null  $ensureOwner
      * @return array{0: string, 1: array<string, scalar|null>}
      */
     public function takeCeremony(#[SensitiveParameter] string $challenge, ChallengeType $type, ?callable $ensureOwner = null): array
     {
-        $data = $this->challengeStore->find($challenge);
-        $options = $data['options'] ?? null;
-        $expiresAt = $data['expires_at'] ?? null;
+        $ceremony = $this->challengeStore->find($challenge);
 
-        if ($data === null || ($data['challenge'] ?? null) !== $type->value || ! is_string($options) || ! is_int($expiresAt)) {
+        $options = $ceremony['options'] ?? null;
+
+        $expiresAt = $ceremony['expires_at'] ?? null;
+
+        if ($ceremony === null || ($ceremony['challenge'] ?? null) !== $type->value || ! is_string($options) || ! is_int($expiresAt)) {
             throw $this->ceremonyExpired($type);
         }
 
         if ($ensureOwner !== null) {
-            $ensureOwner($data);
+            $ensureOwner($ceremony);
         }
 
         if ($expiresAt <= Date::now()->getTimestamp() || ! $this->challengeStore->claim($challenge)) {
@@ -167,13 +159,11 @@ class PasskeyService
 
         $this->challengeStore->forget($challenge);
 
-        return [$options, $data];
+        return [$options, $ceremony];
     }
 
     /**
      * @internal
-     *
-     * Checks a passkey used to sign in, and returns it with its owner.
      *
      * @param  array<array-key, mixed>  $credential
      */
@@ -184,15 +174,13 @@ class PasskeyService
         try {
             $passkey = ($this->verifyPasskey)($publicKeyCredential, WebAuthn::fromJson($options, PublicKeyCredentialRequestOptions::class), $user);
         } catch (WebauthnException) {
-            throw InvalidPasskeyException::make('Unable to verify passkey. Please try again.');
+            throw InvalidPasskeyException::make(Lang::get('haztakki-auth::passkeys.verification_failed'));
         }
 
         return $this->ownModel($passkey);
     }
 
     /**
-     * Who a ceremony is for: the person, and the device that asked.
-     *
      * @return array{id: int|string|null, device: int|string|null}
      */
     protected function owner(User $user): array
@@ -203,13 +191,10 @@ class PasskeyService
         ];
     }
 
-    /**
-     * Uses a ceremony up, which only the person and device it was given to can finish.
-     */
     protected function takeOwnCeremony(User $user, #[SensitiveParameter] string $challenge, ChallengeType $type): string
     {
-        [$options] = $this->takeCeremony($challenge, $type, function (array $data) use ($user, $type): void {
-            if (($data['id'] ?? null) !== $this->key($user) || ($data['device'] ?? null) !== $this->currentDevice($user)) {
+        [$options] = $this->takeCeremony($challenge, $type, function (array $ceremony) use ($user, $type): void {
+            if (($ceremony['id'] ?? null) !== $this->key($user) || ($ceremony['device'] ?? null) !== $this->currentDevice($user)) {
                 throw $this->ceremonyExpired($type);
             }
         });
@@ -220,16 +205,14 @@ class PasskeyService
     protected function ceremonyExpired(ChallengeType $type): ValidationException
     {
         return Errors::on('credential', $type === ChallengeType::PasskeyRegistration
-            ? 'Passkey registration session expired. Please try again.'
-            : 'Passkey verification session expired. Please try again.');
+            ? 'haztakki-auth::passkeys.registration_expired'
+            : 'haztakki-auth::passkeys.verification_expired');
     }
 
-    /**
-     * The service provider points laravel/passkeys at the configured model, so this is always one.
-     */
+    // The service provider points laravel/passkeys at the configured model, so this is always one.
     protected function ownModel(BasePasskey $passkey): Passkey
     {
-        return $passkey instanceof Passkey ? $passkey : throw new LogicException('laravel/passkeys is not using '.AuthConfig::passkeyModel().'.');
+        return $passkey instanceof Passkey ? $passkey : throw new LogicException('laravel/passkeys is not using '.AuthConfiguration::passkeyModel().'.');
     }
 
     protected function key(User $user): int|string|null

@@ -6,6 +6,7 @@ namespace Haztakki\Auth\Tests;
 
 use Haztakki\Auth\Enums\Feature;
 use Illuminate\Contracts\Config\Repository;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 use Laravel\Passkeys\Passkeys;
 use ReflectionProperty;
@@ -24,21 +25,26 @@ abstract class EmailAndPasswordTestCase extends TestCase
         parent::tearDown();
 
         (new ReflectionProperty(Passkeys::class, 'registersRoutes'))->setValue(null, true);
+
         $this->forgetPublishedPaths();
     }
 
-    protected function defineEnvironment($app): void
+    /**
+     * @param  Application  $application
+     */
+    protected function defineEnvironment(mixed $application): void
     {
-        parent::defineEnvironment($app);
+        parent::defineEnvironment($application);
 
         foreach (Feature::cases() as $feature) {
-            $app->make(Repository::class)->set('haztakki-auth.features.'.$feature->value, false);
+            $application->make(Repository::class)->set('haztakki-auth.features.'.$feature->value, false);
         }
     }
 
     protected function forgetPublishedPaths(): void
     {
         (new ReflectionProperty(ServiceProvider::class, 'publishes'))->setValue(null, []);
+
         (new ReflectionProperty(ServiceProvider::class, 'publishGroups'))->setValue(null, []);
     }
 }

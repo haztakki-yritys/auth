@@ -20,11 +20,11 @@ class TwoFactorResetReady extends QueuedMailNotification
     public function toMail(object $notifiable): MailMessage
     {
         return (new UnbrandedMailMessage)
-            ->notice(Lang::get('Turn off two-factor authentication'))
-            ->line(Lang::get('You can now turn off two-factor authentication. The link works until :time.', [
-                'time' => MailTime::format($this->lapsesAt),
+            ->notice(Lang::get('haztakki-auth::emails.two_factor_reset_ready.subject'))
+            ->line(Lang::get('haztakki-auth::emails.two_factor_reset_ready.lapses_at', [
+                'time' => MailTime::format($this->lapsesAt, $notifiable),
             ]))
-            ->line(Lang::get('If this wasn\'t you, don\'t use the link, and reset your password.'))
-            ->action(Lang::get('Turn off two-factor authentication'), $this->completeUrl);
+            ->line(Lang::get('haztakki-auth::emails.two_factor_reset_ready.warning'))
+            ->action(Lang::get('haztakki-auth::emails.two_factor_reset_ready.action'), $this->completeUrl);
     }
 }

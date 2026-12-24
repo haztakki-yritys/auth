@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Models;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\InvitationMethod;
 use Haztakki\Auth\Models\Concerns\HasAuthAttributes;
@@ -35,7 +35,7 @@ use Laravel\Passkeys\PasskeyAuthenticatable;
  * @property string|null $pending_phone
  * @property Carbon|null $phone_verified_at
  * @property bool $pending_phone_removal
- * @property string $password
+ * @property string|null $password
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
@@ -67,7 +67,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 
     public function getTable(): string
     {
-        return $this->table ?? AuthConfig::table('users');
+        return $this->table ?? AuthConfiguration::table('users');
     }
 
     /**
@@ -75,7 +75,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      */
     public function deviceSessions(): HasMany
     {
-        return $this->hasMany(AuthConfig::deviceSessionModel(), 'user_id');
+        return $this->hasMany(AuthConfiguration::deviceSessionModel(), 'user_id');
     }
 
     /**
@@ -83,9 +83,17 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      */
     public function securityEvents(): HasMany
     {
-        return $this->hasMany(AuthConfig::securityEventModel(), 'user_id')
+        return $this->hasMany(AuthConfiguration::securityEventModel(), 'user_id')
             ->latest('created_at')
             ->latest('id');
+    }
+
+    /**
+     * @return HasMany<SocialAccount, $this>
+     */
+    public function socialAccounts(): HasMany
+    {
+        return $this->hasMany(AuthConfiguration::socialAccountModel(), 'user_id');
     }
 
     /**
@@ -93,13 +101,15 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      */
     public function recognisedDevices(): HasMany
     {
-        return $this->hasMany(AuthConfig::recognisedDeviceModel(), 'user_id');
+        return $this->hasMany(AuthConfiguration::recognisedDeviceModel(), 'user_id');
     }
 
     public function sendEmailVerificationNotification(): void
     {
         if (Feature::EmailVerification->isEnabled()) {
-            $this->getConnection()->afterCommit(fn () => parent::sendEmailVerificationNotification());
+            $this->getConnection()->afterCommit(function (): void {
+                parent::sendEmailVerificationNotification();
+            });
         }
     }
 
@@ -108,7 +118,12 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      */
     public function sendPasswordResetNotification($token): void
     {
-        $this->notify(AuthConfig::notification('reset_password', $token));
+        $this->notify(AuthConfiguration::notification('reset_password', $token));
+    }
+
+    public function hasPassword(): bool
+    {
+        return Strings::filled($this->password) !== null;
     }
 
     public function hasPhone(): bool
@@ -119,9 +134,33 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     /**
      * @internal
      */
+    public function hasVerifiedPhone(): bool
+    {
+        return $this->phone_verified_at !== null;
+    }
+
+    /**
+     * @internal
+     */
+    public function wasPasswordResetByEmail(): bool
+    {
+        return $this->password_reset_at !== null;
+    }
+
+    /**
+     * @internal
+     */
     public function hasConfirmedTwoFactor(): bool
     {
         return $this->two_factor_confirmed_at !== null;
+    }
+
+    /**
+     * @internal
+     */
+    public function hasRequestedTwoFactorReset(): bool
+    {
+        return $this->two_factor_reset_requested_at !== null;
     }
 
     /**

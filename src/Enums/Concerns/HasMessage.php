@@ -16,6 +16,6 @@ trait HasMessage
      */
     public function message(array $replace = [], ?string $locale = null): string
     {
-        return Lang::get($this->caseAttribute(Message::class)->text, $replace, $locale);
+        return Lang::get($this->caseAttribute(Message::class)->key, $replace, $locale);
     }
 }

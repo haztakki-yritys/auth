@@ -16,11 +16,11 @@ Requires the `account_deletion` [feature](configuration.md#features), which is o
 Protect the route with [`password.confirm`](confirming-identity.md), then call `scheduleDeletion()`:
 
 ```php
-public function destroy(Request $request): RedirectResponse
+public function destroy(#[CurrentUser] User $user): RedirectResponse
 {
-    $request->user()->scheduleDeletion();
+    $user->scheduleDeletion();
 
-    return redirect()->route('profile.edit');
+    return Redirect::route('profile.edit');
 }
 ```
 
@@ -39,7 +39,7 @@ $user->cancelDeletion();
 
 Schedule [`haztakki:auth:delete-accounts`](commands.md#scheduling) to run daily.
 
-Each account is deleted with your model's own `delete()`, so a model that uses `SoftDeletes` keeps doing so. When the row is actually deleted, rather than soft deleted, Auth's rows for it are deleted too, such as its devices, passkeys, and security log.
+Each account is deleted with your model's own `delete()`, so a model that uses `SoftDeletes` keeps doing so. When the row is actually deleted, rather than soft deleted, Auth's rows for it are deleted too, such as its devices, passkeys, linked providers, and security log.
 
 ## Tidying up
 

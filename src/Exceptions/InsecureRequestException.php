@@ -10,14 +10,12 @@ use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Response;
 use RuntimeException;
 
-/**
- * An application signing in over plain HTTP, where its token could be read on the way.
- */
+// Over plain HTTP, the token could be read on the way.
 class InsecureRequestException extends RuntimeException implements ShouldntReport
 {
     public function __construct()
     {
-        parent::__construct(Lang::get('Application tokens are only accepted over HTTPS.'));
+        parent::__construct(Lang::get('haztakki-auth::tokens.https_required'));
     }
 
     public function render(): JsonResponse

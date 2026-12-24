@@ -28,7 +28,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Passkeys\Contracts\PasskeyLoginResponse;
 
-it('signs in with the right password and remembers the device', function () {
+it('signs in with the right password and remembers the device', function (): void {
     Notification::fake();
 
     $user = User::factory()
@@ -46,7 +46,7 @@ it('signs in with the right password and remembers the device', function () {
     Notification::assertSentTo($user, UnrecognisedSignIn::class);
 });
 
-it('refuses a wrong password', function () {
+it('refuses a wrong password', function (): void {
     $user = User::factory()
         ->create();
 
@@ -54,7 +54,7 @@ it('refuses a wrong password', function () {
 })
     ->throws(ValidationException::class);
 
-it('challenges two-factor accounts before signing in', function () {
+it('challenges two-factor accounts before signing in', function (): void {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -69,7 +69,7 @@ it('challenges two-factor accounts before signing in', function () {
         ->toBeTrue();
 });
 
-it('signs a two-factor account straight in when two-factor is switched off', function () {
+it('signs a two-factor account straight in when two-factor is switched off', function (): void {
     Config::set('haztakki-auth.features.two_factor', false);
 
     $user = User::factory()
@@ -82,7 +82,7 @@ it('signs a two-factor account straight in when two-factor is switched off', fun
         ->toBe($user->getKey());
 });
 
-it('signs the owner in with a phone code', function () {
+it('signs the owner in with a phone code', function (): void {
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
 
     $user = User::factory()
@@ -97,7 +97,7 @@ it('signs the owner in with a phone code', function () {
         ->toBe($user->getKey());
 });
 
-it('refuses a wrong phone code', function () {
+it('refuses a wrong phone code', function (): void {
     App::instance(SmsTransport::class, new FakeSmsTransport);
 
     User::factory()
@@ -108,13 +108,13 @@ it('refuses a wrong phone code', function () {
 
     $signInService->sendPhoneCode('+358401234567');
 
-    expect(fn () => $signInService->attemptPhoneCode('+358401234567', '000000', false, Request::instance()))
+    expect(fn (): mixed => $signInService->attemptPhoneCode('+358401234567', '000000', false, Request::instance()))
         ->toThrow(ValidationException::class)
         ->and(Auth::check())
         ->toBeFalse();
 });
 
-it('still asks a two-factor account for its second factor after a phone code', function () {
+it('still asks a two-factor account for its second factor after a phone code', function (): void {
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
 
     $user = User::factory()
@@ -134,7 +134,7 @@ it('still asks a two-factor account for its second factor after a phone code', f
         ->toBeTrue();
 });
 
-it('refuses a phone code once its number has left the account', function () {
+it('refuses a phone code once its number has left the account', function (): void {
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
 
     $user = User::factory()
@@ -143,20 +143,20 @@ it('refuses a phone code once its number has left the account', function () {
 
     App::make(SignInService::class)->sendPhoneCode('+358401234567');
 
-    $user->forceFill([
+    updateColumns($user, [
         'phone' => null,
         'phone_verified_at' => null,
-    ])
-        ->save();
+    ]);
 
-    expect(fn () => App::make(SignInService::class)->attemptPhoneCode('+358401234567', $sms->lastCode(), false, Request::instance()))
+    expect(fn (): mixed => App::make(SignInService::class)->attemptPhoneCode('+358401234567', $sms->lastCode(), false, Request::instance()))
         ->toThrow(ValidationException::class)
         ->and(Auth::check())
         ->toBeFalse();
 });
 
-it('refuses asking twice for a sign-in code for unregistered numbers too', function (bool $registered) {
+it('refuses asking twice for a sign-in code for unregistered numbers too', function (bool $registered): void {
     App::instance(SmsTransport::class, new FakeSmsTransport);
+
     Date::setTestNow(Date::now()->startOfSecond());
 
     if ($registered) {
@@ -166,7 +166,9 @@ it('refuses asking twice for a sign-in code for unregistered numbers too', funct
     }
 
     $signInService = App::make(SignInService::class);
+
     $signInService->sendPhoneCode('+358401234567');
+
     $signInService->sendPhoneCode('+358401234567');
 })
     ->with([
@@ -175,7 +177,7 @@ it('refuses asking twice for a sign-in code for unregistered numbers too', funct
     ])
     ->throws(ValidationException::class, 'Please wait 60 seconds before asking for another code.');
 
-it('expires a two-factor challenge', function () {
+it('expires a two-factor challenge', function (): void {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -183,12 +185,13 @@ it('expires a two-factor challenge', function () {
     $signInService = App::make(SignInService::class);
 
     $signInService->attemptPassword($user->email, 'password', false, Request::instance());
+
     $this->travel(11)->minutes();
 
     expect($signInService->twoFactorChallengedUser())->toBeNull();
 });
 
-it('signs in an email address whatever its case', function () {
+it('signs in an email address whatever its case', function (): void {
     $user = User::factory()
         ->create([
             'email' => 'Aino.Virtanen@Example.fi',
@@ -200,19 +203,19 @@ it('signs in an email address whatever its case', function () {
         ->toBe(SignInResult::SignedIn);
 });
 
-it('only sends a phone code to a number in international format', function () {
+it('only sends a phone code to a number in international format', function (): void {
     $this->fakeSms();
 
     App::make(SignInService::class)->sendPhoneCode('+358401234567 ');
 })
     ->throws(ValidationException::class);
 
-it('checks an unknown address against a dummy hash kept between requests', function () {
-    expect(fn () => App::make(SignInService::class)->attemptPassword('nobody@example.com', 'password', false, Request::instance()))->toThrow(ValidationException::class);
+it('checks an unknown address against a dummy hash kept between requests', function (): void {
+    expect(fn (): mixed => App::make(SignInService::class)->attemptPassword('nobody@example.com', 'password', false, Request::instance()))->toThrow(ValidationException::class);
 
     $dummyHash = Cache::get('sign-in.dummy-hash');
 
-    expect(fn () => App::make(SignInService::class)->attemptPassword('nobody-else@example.com', 'password', false, Request::instance()))->toThrow(ValidationException::class);
+    expect(fn (): mixed => App::make(SignInService::class)->attemptPassword('nobody-else@example.com', 'password', false, Request::instance()))->toThrow(ValidationException::class);
 
     expect($dummyHash)
         ->toBeString()
@@ -220,7 +223,7 @@ it('checks an unknown address against a dummy hash kept between requests', funct
         ->toBe($dummyHash);
 });
 
-it('drops a challenge started before the password changed', function () {
+it('drops a challenge started before the password changed', function (): void {
     Notification::fake();
 
     $user = User::factory()
@@ -228,18 +231,20 @@ it('drops a challenge started before the password changed', function () {
         ->create();
 
     $signInService = App::make(SignInService::class);
+
     $signInService->attemptPassword($user->email, 'password', false, Request::instance());
 
-    $user->forceFill(['password' => 'a-new-password-123'])->save();
+    updateColumns($user, ['password' => 'a-new-password-123']);
 
     expect($signInService->twoFactorChallengedUser())->toBeNull();
 });
 
-it('renews the device cookie on each sign-in', function () {
+it('renews the device cookie on each sign-in', function (): void {
     $user = User::factory()
         ->create();
 
     $deviceId = (string) Str::uuid();
+
     Request::instance()->cookies->set('device_id', $deviceId);
 
     App::make(SignInService::class)->attemptPassword($user->email, 'password', false, Request::instance());
@@ -247,11 +252,11 @@ it('renews the device cookie on each sign-in', function () {
     expect(Cookie::queued('device_id')?->getValue())->toBe($deviceId);
 });
 
-it('finds a country for an IPv4 address written as IPv6', function () {
+it('finds a country for an IPv4 address written as IPv6', function (): void {
     expect(App::make(CountryService::class)->countryCode('::ffff:8.8.8.8'))->toBe('EE');
 });
 
-it('records a passkey sign-in like any other and cancels a two-factor reset', function () {
+it('records a passkey sign-in like any other and cancels a two-factor reset', function (): void {
     Notification::fake();
 
     $user = User::factory()
@@ -260,7 +265,8 @@ it('records a passkey sign-in like any other and cancels a two-factor reset', fu
 
     Auth::login($user);
 
-    $request = Illuminate\Http\Request::create('/passkeys/login', 'POST', server: ['HTTP_ACCEPT' => 'application/json']);
+    $request = Illuminate\Http\Request::create(URL::route('passkey.login'), 'POST', server: ['HTTP_ACCEPT' => 'application/json']);
+
     $response = App::make(PasskeyLoginResponse::class)->toResponse($request);
 
     expect($response)
@@ -273,21 +279,21 @@ it('records a passkey sign-in like any other and cancels a two-factor reset', fu
     Notification::assertSentTo($user, UnrecognisedSignIn::class);
 });
 
-it('redirects a passkey sign-in without JSON', function () {
+it('redirects a passkey sign-in without JSON', function (): void {
     Auth::login(User::factory()->create());
 
-    $response = App::make(PasskeyLoginResponse::class)->toResponse(Illuminate\Http\Request::create('/passkeys/login', 'POST'));
+    $response = App::make(PasskeyLoginResponse::class)->toResponse(Illuminate\Http\Request::create(URL::route('passkey.login'), 'POST'));
 
     expect($response)->toBeInstanceOf(RedirectResponse::class);
 });
 
-it('never sends private addresses for a country lookup', function () {
+it('never sends private addresses for a country lookup', function (): void {
     expect(App::make(CountryService::class)->countryCode('10.0.0.1'))->toBeNull();
 
     Http::assertNothingSent();
 });
 
-it('skips country lookups when they are switched off', function () {
+it('skips country lookups when they are switched off', function (): void {
     Config::set('haztakki-auth.countries.url', null);
 
     expect(App::make(CountryService::class)->countryCode('8.8.8.8'))->toBeNull();
@@ -295,7 +301,7 @@ it('skips country lookups when they are switched off', function () {
     Http::assertNothingSent();
 });
 
-it('signs out with the sign-out controller and goes to the login page', function () {
+it('signs out with the sign-out controller and goes to the login page', function (): void {
     Route::middleware('web')->post('/sign-out', SignOutController::class);
 
     $this->actingAs(User::factory()->create())
@@ -305,7 +311,7 @@ it('signs out with the sign-out controller and goes to the login page', function
     expect(Auth::check())->toBeFalse();
 });
 
-it('sends a verified person home from pages for unverified people', function (bool $verified) {
+it('sends a verified person home from pages for unverified people', function (bool $verified): void {
     Route::middleware(['web', RedirectIfEmailVerified::class])->get('/verify-notice', fn (): string => 'notice');
 
     $user = $verified

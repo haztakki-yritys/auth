@@ -10,7 +10,7 @@ use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\RecognisedDevice;
 use Haztakki\Auth\Models\SecurityEvent;
 use Haztakki\Auth\Notifications\UnrecognisedSignIn;
-use Haztakki\Auth\Services\ConfirmationSession;
+use Haztakki\Auth\Services\ConfirmationSessionService;
 use Haztakki\Auth\Services\SignInService;
 use Haztakki\Auth\Services\ThrottleService;
 use Haztakki\Auth\Services\TrustedDeviceService;
@@ -29,7 +29,7 @@ use Illuminate\Support\Facades\Request as RequestFacade;
 use Illuminate\Validation\ValidationException;
 use PragmaRX\Google2FA\Google2FA;
 
-beforeEach(function () {
+beforeEach(function (): void {
     Notification::fake();
 });
 
@@ -38,18 +38,11 @@ function raceClient(): Client
     return new Client('Notes for Android', 'android', '1.0', 'Pixel 9', dpopJkt: (new DpopKey)->thumbprint());
 }
 
-function raceRequest(): Request
-{
-    return Request::create('https://example.test/api/sign-in', 'POST', server: ['REMOTE_ADDR' => '10.0.0.1']);
-}
-
-/**
- * Accepts any two-factor code, changing the password in another request on the way, as a
- * reset finishing between the code being checked and the sign-in being saved would.
- */
+// The password changes while the code is checked, as a reset finishing in
+// another request, between the check and the saved sign-in, would do.
 function raceTwoFactorChangingPassword(): void
 {
-    App::bind(TwoFactorService::class, fn () => new class(App::make(Google2FA::class), App::make(ThrottleService::class), App::make(TrustedDeviceService::class), App::make(ConfirmationSession::class)) extends TwoFactorService
+    App::bind(TwoFactorService::class, fn (): TwoFactorService => new class(App::make(Google2FA::class), App::make(ThrottleService::class), App::make(TrustedDeviceService::class), App::make(ConfirmationSessionService::class)) extends TwoFactorService
     {
         public function verifyCodeOrRecoveryCode(Haztakki\Auth\Models\User $user, string $code): bool
         {
@@ -62,8 +55,9 @@ function raceTwoFactorChangingPassword(): void
     });
 }
 
-it('sends no alert and tells no listener when an application sign-in fails part-way', function () {
+it('sends no alert and tells no listener when an application sign-in fails part-way', function (): void {
     $user = User::factory()->create();
+
     $heard = [];
 
     Event::listen([DeviceTokenIssued::class, SignedInFromNewDevice::class], function (object $event) use (&$heard): void {
@@ -71,11 +65,11 @@ it('sends no alert and tells no listener when an application sign-in fails part-
     });
 
     // The last step of the sign-in fails, after the token, the device, and the alert.
-    Event::listen('eloquent.creating: '.SecurityEvent::class, fn () => throw new RuntimeException('Log failed'));
+    Event::listen('eloquent.creating: '.SecurityEvent::class, fn (): never => throw new RuntimeException('Log failed'));
 
-    expect(fn () => App::make(SignInService::class)
+    expect(fn (): mixed => App::make(SignInService::class)
         ->forClient(raceClient())
-        ->signInWithoutChallenge($user, null, raceRequest()))
+        ->signInWithoutChallenge($user, null, signInRequest()))
         ->toThrow(RuntimeException::class);
 
     expect($heard)
@@ -86,8 +80,9 @@ it('sends no alert and tells no listener when an application sign-in fails part-
     Notification::assertNotSentTo($user, UnrecognisedSignIn::class);
 });
 
-it('tells its listeners and sends its alert when an application sign-in is saved', function () {
+it('tells its listeners and sends its alert when an application sign-in is saved', function (): void {
     $user = User::factory()->create();
+
     $heard = [];
 
     Event::listen([DeviceTokenIssued::class, SignedInFromNewDevice::class], function (object $event) use (&$heard): void {
@@ -96,7 +91,7 @@ it('tells its listeners and sends its alert when an application sign-in is saved
 
     $signIn = App::make(SignInService::class)
         ->forClient(raceClient())
-        ->signInWithoutChallenge($user, null, raceRequest());
+        ->signInWithoutChallenge($user, null, signInRequest());
 
     expect($signIn->result)
         ->toBe(SignInResult::SignedIn)
@@ -106,7 +101,7 @@ it('tells its listeners and sends its alert when an application sign-in is saved
     Notification::assertSentToTimes($user, UnrecognisedSignIn::class, 1);
 });
 
-it('signs no one in when the password changes on the way through a browser two-factor challenge', function () {
+it('signs no one in when the password changes on the way through a browser two-factor challenge', function (): void {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
@@ -116,7 +111,7 @@ it('signs no one in when the password changes on the way through a browser two-f
 
     raceTwoFactorChangingPassword();
 
-    expect(fn () => App::make(SignInService::class)->completeTwoFactorChallenge('123456', RequestFacade::instance()))
+    expect(fn (): mixed => App::make(SignInService::class)->completeTwoFactorChallenge('123456', RequestFacade::instance()))
         ->toThrow(ValidationException::class, 'This sign-in has expired. Please sign in again.');
 
     expect(Auth::check())
@@ -127,39 +122,39 @@ it('signs no one in when the password changes on the way through a browser two-f
     Notification::assertNotSentTo($user, UnrecognisedSignIn::class);
 });
 
-it('signs no one in when the password changed since a browser sign-in checked it', function () {
+it('signs no one in when the password changed since a browser sign-in checked it', function (): void {
     $user = User::factory()->create();
 
     User::query()
         ->whereKey($user->getKey())
         ->update(['password' => Hash::make('changed-elsewhere-123')]);
 
-    expect(fn () => App::make(SignInService::class)->signInWithoutChallenge($user, false, RequestFacade::instance()))
+    expect(fn (): mixed => App::make(SignInService::class)->signInWithoutChallenge($user, false, RequestFacade::instance()))
         ->toThrow(ValidationException::class);
 
     expect(Auth::check())->toBeFalse();
 });
 
-it('still signs in after a browser two-factor challenge', function () {
+it('still signs in after a browser two-factor challenge', function (): void {
     $user = User::factory()
         ->withTwoFactor()
         ->create();
 
     App::make(SignInService::class)->attemptPassword($user->email, 'password', false, RequestFacade::instance());
 
-    App::make(SignInService::class)->completeTwoFactorChallenge((new Google2FA)->getCurrentOtp('TESTSECRET234567'), RequestFacade::instance());
+    App::make(SignInService::class)->completeTwoFactorChallenge(currentOtp(), RequestFacade::instance());
 
     expect(Auth::user()?->is($user))->toBeTrue();
 });
 
-it('leaves no one signed in and sets no cookie when a browser sign-in fails part-way', function () {
+it('leaves no one signed in and sets no cookie when a browser sign-in fails part-way', function (): void {
     $user = User::factory()->create();
 
     RecognisedDevice::saving(function (): void {
         throw new RuntimeException('The database went away.');
     });
 
-    expect(fn () => App::make(SignInService::class)->signInWithoutChallenge($user, true, RequestFacade::instance()))
+    expect(fn (): mixed => App::make(SignInService::class)->signInWithoutChallenge($user, true, RequestFacade::instance()))
         ->toThrow(RuntimeException::class);
 
     expect(Auth::check())
@@ -170,7 +165,7 @@ it('leaves no one signed in and sets no cookie when a browser sign-in fails part
         ->toBe(0);
 });
 
-it('says so under the email when a password sign-in loses the race', function () {
+it('says so under the email when a password sign-in loses the race', function (): void {
     $user = User::factory()->create();
 
     User::query()

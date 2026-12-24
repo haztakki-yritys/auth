@@ -11,9 +11,9 @@ enum TwoFactorChange: string
 {
     use HasSubject;
 
-    #[Subject('Two-factor authentication was turned on')]
+    #[Subject('haztakki-auth::emails.two_factor_changed.subjects.enabled')]
     case Enabled = 'enabled';
 
-    #[Subject('Two-factor authentication was turned off')]
+    #[Subject('haztakki-auth::emails.two_factor_changed.subjects.disabled')]
     case Disabled = 'disabled';
 }

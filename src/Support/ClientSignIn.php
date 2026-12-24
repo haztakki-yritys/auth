@@ -8,9 +8,6 @@ use Haztakki\Auth\Enums\SignInResult;
 use Illuminate\Support\Str;
 use SensitiveParameter;
 
-/**
- * Where an application's sign-in stands, and the values the application should keep.
- */
 readonly class ClientSignIn
 {
     public function __construct(
@@ -41,8 +38,6 @@ readonly class ClientSignIn
     }
 
     /**
-     * The JSON an application gets back. Values it should keep only appear when there is something to keep.
-     *
      * @return array<string, mixed>
      */
     public function toArray(): array

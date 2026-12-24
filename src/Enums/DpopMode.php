@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Enums;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use LogicException;
 
 enum DpopMode: string
@@ -15,7 +15,7 @@ enum DpopMode: string
 
     public static function configured(): self
     {
-        $value = AuthConfig::value('tokens.dpop');
+        $value = AuthConfiguration::value('tokens.dpop');
 
         return (is_string($value) ? self::tryFrom($value) : null)
             ?? throw new LogicException('[haztakki-auth.tokens.dpop] must be "required", "optional", or "off".');

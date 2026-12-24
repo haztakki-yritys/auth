@@ -25,33 +25,20 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 
-beforeEach(function () {
+beforeEach(function (): void {
     Notification::fake();
 
     Route::get('/invitation/{user}', fn (): string => 'accept')->name('invitation.accept');
 });
 
-function invitationRequest(User $user): Request
-{
-    $url = null;
-
-    Notification::assertSentTo($user, Invitation::class, function (Invitation $notification) use (&$url): bool {
-        $url = $notification->url;
-
-        return true;
-    });
-
-    return Request::create((string) $url, 'POST');
-}
-
-it('sends an invited person a link to set up their account', function () {
-    $admin = User::factory()
+it('sends an invited person a link to set up their account', function (): void {
+    $administrator = User::factory()
         ->create();
 
     $user = App::make(InvitationService::class)->invite([
         'name' => 'Ada',
         'email' => 'Ada@Example.com',
-    ], $admin);
+    ], $administrator);
 
     expect($user->email)
         ->toBe('ada@example.com')
@@ -66,7 +53,7 @@ it('sends an invited person a link to set up their account', function () {
     $this->assertSecurityLogged($user, 'user_invited');
 });
 
-it('sets the password, verifies the address, and signs in on accepting', function () {
+it('sets the password, verifies the address, and signs in on accepting', function (): void {
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
 
     App::make(InvitationService::class)->accept($user, 'a-new-password-123', false, invitationRequest($user));
@@ -81,15 +68,16 @@ it('sets the password, verifies the address, and signs in on accepting', functio
         ->toBeFalse();
 });
 
-it('accepts an invitation only once', function () {
+it('accepts an invitation only once', function (): void {
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
 
     App::make(InvitationService::class)->accept($user, 'a-new-password-123', false, invitationRequest($user));
+
     App::make(InvitationService::class)->accept($user->fresh(), 'another-password-456', false, invitationRequest($user));
 })
     ->throws(ValidationException::class);
 
-it('expires an invitation', function () {
+it('expires an invitation', function (): void {
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
 
     Date::setTestNow(Date::now()->addDays(8));
@@ -98,45 +86,49 @@ it('expires an invitation', function () {
 })
     ->throws(ValidationException::class);
 
-it('starts the expiry again on resending', function () {
+it('starts the expiry again on resending', function (): void {
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
 
     Date::setTestNow(Date::now()->addDays(6));
+
     App::make(InvitationService::class)->resend($user);
 
     Date::setTestNow(Date::now()->addDays(6));
+
     App::make(InvitationService::class)->accept($user, 'a-new-password-123', false, invitationRequest($user));
 
     expect(Auth::id())->toBe($user->getKey());
+
     Notification::assertSentToTimes($user, Invitation::class, 2);
 });
 
-it('refuses a link from before an email change', function () {
+it('refuses a link from before an email change', function (): void {
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
+
     $oldLink = invitationRequest($user);
 
     App::make(InvitationService::class)->accept($user, 'a-new-password-123', false, $oldLink);
 
-    $user->fresh()
-        ?->forceFill(['email' => 'new@example.com', 'email_verified_at' => null])
-        ->save();
+    updateColumns($user->refresh(), ['email' => 'new@example.com', 'email_verified_at' => null]);
 
     App::make(InvitationService::class)->accept($user->fresh(), 'stolen-password-456', false, $oldLink);
 })
     ->throws(ValidationException::class);
 
-it('makes the older link stop working on resending', function () {
+it('makes the older link stop working on resending', function (): void {
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
+
     $oldLink = invitationRequest($user);
 
     Date::setTestNow(Date::now()->addMinute());
+
     App::make(InvitationService::class)->resend($user);
 
     App::make(InvitationService::class)->accept($user, 'a-new-password-123', false, $oldLink);
 })
     ->throws(ValidationException::class);
 
-it('sends no sign-in alert on accepting', function () {
+it('sends no sign-in alert on accepting', function (): void {
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
 
     App::make(InvitationService::class)->accept($user, 'a-new-password-123', false, invitationRequest($user));
@@ -151,7 +143,7 @@ function smsInvitationRequest(FakeSmsTransport $sms): Request
     return Request::create($matches[0], 'POST');
 }
 
-it('sends an invitation by SMS and verifies the phone on accepting', function () {
+it('sends an invitation by SMS and verifies the phone on accepting', function (): void {
     $sms = $this->fakeSms();
 
     $user = App::make(InvitationService::class)->invite([
@@ -161,6 +153,7 @@ it('sends an invitation by SMS and verifies the phone on accepting', function ()
     ], via: InvitationMethod::Sms);
 
     $sms->assertSentTo('+358401234567');
+
     Notification::assertNotSentTo($user, Invitation::class);
 
     expect($user->phone)
@@ -184,7 +177,7 @@ it('sends an invitation by SMS and verifies the phone on accepting', function ()
         ->toBe($user?->getKey());
 });
 
-it('keeps a phone given with an emailed invitation pending', function () {
+it('keeps a phone given with an emailed invitation pending', function (): void {
     $sms = $this->fakeSms();
 
     $user = App::make(InvitationService::class)->invite([
@@ -205,7 +198,7 @@ it('keeps a phone given with an emailed invitation pending', function () {
         ->toBeTrue();
 });
 
-it('resends by the same method unless told otherwise', function () {
+it('resends by the same method unless told otherwise', function (): void {
     $sms = $this->fakeSms();
 
     $user = App::make(InvitationService::class)->invite([
@@ -215,11 +208,13 @@ it('resends by the same method unless told otherwise', function () {
     ], via: InvitationMethod::Sms);
 
     Date::setTestNow(Date::now()->addMinute());
+
     App::make(InvitationService::class)->resend($user);
 
     expect($sms->sent)->toHaveCount(2);
 
     Date::setTestNow(Date::now()->addMinute());
+
     App::make(InvitationService::class)->resend($user, InvitationMethod::Email);
 
     Notification::assertSentToTimes($user, Invitation::class, 1);
@@ -232,7 +227,7 @@ it('resends by the same method unless told otherwise', function () {
         ->toBeNull();
 });
 
-it('stops an SMS link working once an email is sent instead', function () {
+it('stops an SMS link working once an email is sent instead', function (): void {
     $sms = $this->fakeSms();
 
     $user = App::make(InvitationService::class)->invite([
@@ -249,32 +244,35 @@ it('stops an SMS link working once an email is sent instead', function () {
 })
     ->throws(ValidationException::class);
 
-it('needs a phone number to send an invitation by SMS', function () {
+it('needs a phone number to send an invitation by SMS', function (): void {
     App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com'], via: InvitationMethod::Sms);
 })
     ->throws(ValidationException::class);
 
-it('needs an invitation phone in international format', function () {
+it('needs an invitation phone in international format', function (): void {
     App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com', 'phone' => '0401234567']);
 })
     ->throws(ValidationException::class);
 
-it('refuses an invitation phone that belongs to another account', function () {
-    User::factory()->create(['phone' => '+358401234567', 'phone_verified_at' => Date::now()]);
+it('refuses an invitation phone that belongs to another account', function (): void {
+    User::factory()
+        ->withPhone('+358401234567')
+        ->create();
 
     App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com', 'phone' => '+358401234567']);
 })
     ->throws(ValidationException::class);
 
-it('needs the phone feature for invitation phones', function () {
+it('needs the phone feature for invitation phones', function (): void {
     Config::set('haztakki-auth.features.phone', false);
 
     App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com', 'phone' => '+358401234567']);
 })
     ->throws(FeatureDisabledException::class);
 
-it('ends the invitation when the person signs in another way, so its link no longer works', function () {
+it('ends the invitation when the person signs in another way, so its link no longer works', function (): void {
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
+
     $link = invitationRequest($user);
 
     Auth::login($user);
@@ -285,7 +283,7 @@ it('ends the invitation when the person signs in another way, so its link no lon
 })
     ->throws(ValidationException::class);
 
-it('ends the invitation when the password is reset', function () {
+it('ends the invitation when the password is reset', function (): void {
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
 
     Event::dispatch(new PasswordReset($user));
@@ -293,8 +291,9 @@ it('ends the invitation when the password is reset', function () {
     expect($user->fresh()?->hasUnacceptedInvitation())->toBeFalse();
 });
 
-it('revokes an invitation', function () {
+it('revokes an invitation', function (): void {
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
+
     $link = invitationRequest($user);
 
     App::make(InvitationService::class)->revoke($user);
@@ -303,23 +302,25 @@ it('revokes an invitation', function () {
 })
     ->throws(ValidationException::class);
 
-it('gives a validation error for inviting an address that already has an account', function () {
+it('gives a validation error for inviting an address that already has an account', function (): void {
     User::factory()->create(['email' => 'ada@example.com']);
 
     App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'Ada@Example.com']);
 })
     ->throws(ValidationException::class, 'already has an account');
 
-it('limits invitations to one person', function () {
+it('limits invitations to one person', function (): void {
     Config::set('haztakki-auth.throttle.limiters.invitations.max_attempts', 2);
 
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
+
     App::make(InvitationService::class)->resend($user);
+
     App::make(InvitationService::class)->resend($user);
 })
     ->throws(ValidationException::class, 'Too many attempts.');
 
-it('still accepts an SMS invitation when the number was taken meanwhile, leaving it pending', function () {
+it('still accepts an SMS invitation when the number was taken meanwhile, leaving it pending', function (): void {
     $sms = $this->fakeSms();
 
     $user = App::make(InvitationService::class)->invite([
@@ -328,7 +329,9 @@ it('still accepts an SMS invitation when the number was taken meanwhile, leaving
         'phone' => '+358401234567',
     ], via: InvitationMethod::Sms);
 
-    User::factory()->create(['phone' => '+358401234567', 'phone_verified_at' => Date::now()]);
+    User::factory()
+        ->withPhone('+358401234567')
+        ->create();
 
     App::make(InvitationService::class)->accept($user, 'a-new-password-123', false, smsInvitationRequest($sms));
 
@@ -340,10 +343,11 @@ it('still accepts an SMS invitation when the number was taken meanwhile, leaving
         ->toBe($user->getKey());
 });
 
-it('leaves the last link working after a refused resend', function () {
+it('leaves the last link working after a refused resend', function (): void {
     Config::set('haztakki-auth.throttle.limiters.invitations.max_attempts', 1);
 
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
+
     $link = invitationRequest($user);
 
     Date::setTestNow(Date::now()->addMinute());
@@ -358,8 +362,9 @@ it('leaves the last link working after a refused resend', function () {
     expect(Auth::id())->toBe($user->getKey());
 });
 
-it('knows when an invitation expires', function () {
+it('knows when an invitation expires', function (): void {
     $invitationService = App::make(InvitationService::class);
+
     $user = $invitationService->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
 
     expect($invitationService->expiresAt($user)?->toDateString())
@@ -379,53 +384,62 @@ it('knows when an invitation expires', function () {
         ->toBeTrue();
 });
 
-it('limits SMS invitations from one address', function () {
+it('limits SMS invitations from one address', function (): void {
     $this->fakeSms();
+
     Config::set('haztakki-auth.throttle.limiters.sms_per_ip.max_attempts', 1);
 
     App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com', 'phone' => '+358401234567'], via: InvitationMethod::Sms);
+
     App::make(InvitationService::class)->invite(['name' => 'Bea', 'email' => 'bea@example.com', 'phone' => '+358401234568'], via: InvitationMethod::Sms);
 })
     ->throws(ValidationException::class, 'Too many attempts.');
 
-it('leaves the invitation open when accepting with a remember choice that isn\'t configured', function () {
+it('leaves the invitation open when accepting with a remember choice that isn\'t configured', function (): void {
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
 
-    expect(fn () => App::make(InvitationService::class)->accept($user, 'a-new-password-123', 'fortnight', invitationRequest($user)))->toThrow(ValidationException::class);
+    expect(function () use ($user): void {
+        App::make(InvitationService::class)->accept($user, 'a-new-password-123', 'fortnight', invitationRequest($user));
+    })->toThrow(ValidationException::class);
 
     expect($user->fresh()->hasUnacceptedInvitation())->toBeTrue();
 });
 
-it('still makes the older link stop working when resending in the same second', function () {
+it('still makes the older link stop working when resending in the same second', function (): void {
     Date::setTestNow(Date::now()->startOfSecond());
 
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
+
     $oldLink = invitationRequest($user);
 
     Notification::fake();
+
     App::make(InvitationService::class)->resend($user);
 
-    expect(fn () => App::make(InvitationService::class)->accept($user->fresh(), 'a-new-password-123', false, $oldLink))->toThrow(ValidationException::class);
+    expect(function () use ($user, $oldLink): void {
+        App::make(InvitationService::class)->accept($user->fresh(), 'a-new-password-123', false, $oldLink);
+    })->toThrow(ValidationException::class);
 
     App::make(InvitationService::class)->accept($user->fresh(), 'a-new-password-123', false, invitationRequest($user));
 
     expect(Auth::id())->toBe($user->getKey());
 });
 
-it('refuses an invitation once its account has two-factor on', function () {
+it('refuses an invitation once its account has two-factor on', function (): void {
     $user = App::make(InvitationService::class)->invite(['name' => 'Ada', 'email' => 'ada@example.com']);
+
     $link = invitationRequest($user);
 
-    $user->forceFill([
+    updateColumns($user, [
         'two_factor_secret' => Crypt::encryptString('TESTSECRET234567'),
         'two_factor_confirmed_at' => Date::now(),
-    ])->save();
+    ]);
 
     App::make(InvitationService::class)->accept($user->fresh(), 'a-new-password-123', false, $link);
 })
     ->throws(ValidationException::class, 'expired or was already used');
 
-it('refuses to invite, resend or accept while invitations are switched off', function (Closure $call): void {
+it('refuses to invite, resend, or accept while invitations are switched off', function (Closure $call): void {
     $user = User::factory()->create([
         'invited_at' => Date::now(),
         'invited_via' => InvitationMethod::Email,

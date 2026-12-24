@@ -7,10 +7,9 @@ namespace Haztakki\Auth\Events;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
 
-/**
- * A real token bound to a DPoP key came without a good proof from that key. It can mean someone has a copy of
- * the token but not the key, or an application whose clock is wrong. Fired at most once an hour per token.
- */
+// It can mean someone has a copy of the token but
+// not the key, or an application whose clock is
+// wrong. Fired at most once an hour per token.
 class DeviceTokenProofFailed extends SecurityActivityEvent
 {
     public function __construct(

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Sms\Transport;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Contracts\SmsTransport;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
@@ -41,19 +41,19 @@ class FortySixElksTransport implements SmsTransport
 
     protected function url(): string
     {
-        return AuthConfig::string('sms.46elks.url');
+        return AuthConfiguration::string('sms.46elks.url');
     }
 
     protected function request(): PendingRequest
     {
         return Http::withBasicAuth($this->required('username'), $this->required('password'))
             ->asForm()
-            ->timeout(AuthConfig::integer('sms.46elks.timeout_in_seconds'));
+            ->timeout(AuthConfiguration::integer('sms.46elks.timeout_in_seconds'));
     }
 
     protected function required(string $key): string
     {
-        $value = AuthConfig::nullableString('sms.46elks.'.$key);
+        $value = AuthConfiguration::nullableString('sms.46elks.'.$key);
 
         if ($value === null) {
             throw new RuntimeException('46elks is not configured.');
@@ -64,6 +64,6 @@ class FortySixElksTransport implements SmsTransport
 
     protected function sender(): string
     {
-        return AuthConfig::smsSender();
+        return AuthConfiguration::smsSender();
     }
 }

@@ -10,6 +10,7 @@ use Haztakki\Auth\Models\OneTimeCode;
 use Haztakki\Auth\Models\Passkey;
 use Haztakki\Auth\Models\RecognisedDevice;
 use Haztakki\Auth\Models\SecurityEvent;
+use Haztakki\Auth\Models\SocialAccount;
 use Haztakki\Auth\Notifications\AccountDeletionCancelled;
 use Haztakki\Auth\Notifications\AccountDeletionScheduled;
 use Haztakki\Auth\Notifications\AccountReclaimed;
@@ -36,14 +37,14 @@ return [
     | Features
     |--------------------------------------------------------------------------
     |
-    | Email and password sign-in, registration, password resets, and email
-    | changes are always on. A feature that's switched off registers
-    | nothing, and its actions throw an exception. Its tables and
-    | columns are still migrated, so it can be switched back on.
-    | The last four change how signing in works, or give more
-    | power to administrators, so they're off by default.
-    | "api_tokens" lets applications sign in with a
-    | token, and needs "device_sessions".
+    | Email and password sign-in, registration, password resets,
+    | and email changes are always on. A feature switched off
+    | registers nothing, and its actions throw an exception.
+    | Its tables are still migrated, so it can be switched
+    | back on. The last five change how signing in works,
+    | or give administrators more power, so they are off
+    | by default. "api_tokens" lets applications sign
+    | in with a token, and needs "device_sessions".
     |
     */
 
@@ -63,6 +64,7 @@ return [
         'trusted_devices' => false,
         'new_device_verification' => false,
         'impersonation' => false,
+        'social_sign_in' => false,
     ],
 
     /*
@@ -72,8 +74,8 @@ return [
     |
     | The session guard people sign in on, and the password broker that resets
     | their passwords. Null means the application's defaults. Set a guard
-    | when the default is for someone else, such as a game's players.
-    | The broker then defaults to one for the guard's provider.
+    | when the default is for someone else, such as a game's players,
+    | and the broker then defaults to one for the guard's provider.
     |
     */
 
@@ -86,10 +88,10 @@ return [
     | Models
     |--------------------------------------------------------------------------
     |
-    | The user model must extend Haztakki\Auth\Models\User. When it's null, the
-    | model of the configured guard's provider is used, or else the model
-    | of the "users" provider. Every other model can be swapped for a
-    | subclass, and each table can be given another name.
+    | The user model must extend Haztakki\Auth\Models\User. When it's null,
+    | the model of the configured guard's provider is used, or else the
+    | model of the "users" provider. Any other model can be swapped
+    | for a subclass, and each table can be given another name.
     |
     */
 
@@ -100,6 +102,7 @@ return [
         'passkey' => Passkey::class,
         'recognised_device' => RecognisedDevice::class,
         'security_event' => SecurityEvent::class,
+        'social_account' => SocialAccount::class,
     ],
 
     'tables' => [
@@ -110,6 +113,7 @@ return [
         'reclaimable_emails' => 'reclaimable_emails',
         'recognised_devices' => 'recognised_devices',
         'security_events' => 'security_events',
+        'social_accounts' => 'social_accounts',
     ],
 
     /*
@@ -130,13 +134,13 @@ return [
     | Identifier
     |--------------------------------------------------------------------------
     |
-    | How users, signed-in devices, and passkeys are named outside the
-    | application, in links, routes, and broadcast channels. Use
-    | one of UlidIdentifier, UuidIdentifier, KeyIdentifier, or
-    | SqidIdentifier, or your own class that implements the
-    | Identifier contract. Set it before you migrate, as
-    | the migrations add the column it uses. The key
-    | is always used inside the application.
+    | How users, signed-in devices, and passkeys are named outside
+    | the application, in links, routes, and broadcast channels.
+    | Use one of UlidIdentifier, UuidIdentifier, KeyIdentifier,
+    | or SqidIdentifier, or your own class that implements
+    | the Identifier contract. Set it before migrating,
+    | as the migrations add the column it uses. The
+    | key is always used inside the application.
     |
     */
 
@@ -147,8 +151,8 @@ return [
     | Routes
     |--------------------------------------------------------------------------
     |
-    | The package registers no routes. These are the names of the application's
-    | routes that redirects and emails point to.
+    | The package registers no routes. These are the names of the
+    | application's routes that redirects and emails point to.
     |
     */
 
@@ -174,9 +178,8 @@ return [
     |--------------------------------------------------------------------------
     |
     | Where people are sent after signing in, unless they were on their way to
-    | another page. Give the name of a route, or a class that implements
-    | Haztakki\Auth\Contracts\RedirectAfterSignIn when the page depends
-    | on the person signing in.
+    | another page. Give the name of a route, or a class that implements the
+    | RedirectAfterSignIn contract when the page depends on who signs in.
     |
     */
 
@@ -205,6 +208,28 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Sign in with a provider
+    |--------------------------------------------------------------------------
+    |
+    | Providers people can sign in with, such as Apple or Google, keyed by
+    | the name kept with each linked account. Each is a class that has
+    | the SocialProvider contract, or an array of that class under
+    | "class" and its constructor's other arguments. Signing in
+    | without a linked account makes a new account for them
+    | while "registration" is on. "link_verified_emails"
+    | links it to the account with the same email if
+    | both addresses are verified, not refusing it.
+    |
+    */
+
+    'social' => [
+        'providers' => [],
+        'registration' => true,
+        'link_verified_emails' => false,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Security emails
     |--------------------------------------------------------------------------
     |
@@ -213,7 +238,9 @@ return [
     | delay in "retry_delays_in_seconds" in turn between tries, the last
     | one again if there are fewer. Laravel's verify and reset emails
     | are restyled to match unless switched off. Times in emails are
-    | shown in "timezone", or the application's when it's null.
+    | in the user's zone, else "timezone", else the application's,
+    | in the email's language. Formats are Carbon's isoFormat(),
+    | where LL and LLLL keep to every language's own order.
     |
     */
 
@@ -249,6 +276,8 @@ return [
         'customise_verify_email' => true,
         'customise_reset_password' => true,
         'timezone' => env('HAZTAKKI_AUTH_MAIL_TIMEZONE'),
+        'time_format' => 'LLLL z',
+        'date_format' => 'LL',
     ],
 
     /*
@@ -256,8 +285,8 @@ return [
     | Email addresses
     |--------------------------------------------------------------------------
     |
-    | How long the verify link and the email change link last, and how long the
-    | old address has to reclaim the account after a change.
+    | How long the verify link and the email change link last, and how
+    | long the old address has to reclaim the account after a change.
     |
     */
 
@@ -275,11 +304,11 @@ return [
     | Signing in
     |--------------------------------------------------------------------------
     |
-    | A failed password sign-in, and a request for a sign-in code or a reset
-    | link, take at least as long as the timebox, so the response time
-    | doesn't tell whether the email address or number exists. A
-    | two-factor or new device challenge started by the first
-    | factor lasts for "challenge_expiry_in_minutes".
+    | A failed password sign-in, and each request for a sign-in code or a
+    | reset link, take at least as long as the timebox, so the response
+    | time does not tell whether the email address or phone number
+    | exists. A two-factor or new device challenge started by
+    | the first factor lasts "challenge_expiry_in_minutes".
     |
     */
 
@@ -320,9 +349,10 @@ return [
     | Security log
     |--------------------------------------------------------------------------
     |
-    | Every sign-in, failed attempt, and security change is recorded for the
-    | person to look back on, and kept for "retention_in_days" before
-    | "haztakki:auth:prune" removes them.
+    | Each sign-in, failed attempt, and security change is
+    | recorded so the person can look back on it, and
+    | is kept for "retention_in_days" before the
+    | "haztakki:auth:prune" command removes it.
     |
     */
 
@@ -335,10 +365,11 @@ return [
     | Account lifecycle
     |--------------------------------------------------------------------------
     |
-    | How long an invitation link lasts, how long a person who asked to delete
-    | their account has to change their mind before "haztakki:auth:delete-accounts"
-    | deletes it, and how long someone who lost their two-factor application
-    | waits before turning it off by email, then has to finish.
+    | How long an invitation link lasts, how long a person who asked
+    | to delete their account has to change their mind before the
+    | "haztakki:auth:delete-accounts" command deletes it, and
+    | how long someone who lost their two-factor application
+    | waits to turn it off by email, then has to finish.
     |
     */
 
@@ -462,10 +493,11 @@ return [
     | Two-factor authentication
     |--------------------------------------------------------------------------
     |
-    | The issuer is the name shown in authenticator apps. When it is null, the
-    | application name is used. Used codes are kept in the cache under
-    | "cache_prefix" so none can be used twice. "recovery_code_count" codes
-    | are made, each "recovery_code_length" characters long.
+    | The issuer is the name shown in authenticator apps. When it
+    | is null, the application's name is used. Used codes are
+    | kept in the cache under "cache_prefix" so none can be
+    | used twice. "recovery_code_count" codes are made,
+    | each "recovery_code_length" characters long.
     |
     */
 
@@ -494,9 +526,9 @@ return [
     | Trusted devices
     |--------------------------------------------------------------------------
     |
-    | With the "trusted_devices" feature on, a person can skip the two-factor
-    | code on a device for "trust_duration_in_days", remembered by an
-    | encrypted cookie named by "cookie".
+    | With the "trusted_devices" feature on, a person can skip the
+    | two-factor code on a device for "trust_duration_in_days",
+    | remembered by an encrypted cookie named by "cookie".
     |
     */
 
@@ -510,11 +542,11 @@ return [
     | Phone numbers and one-time codes
     |--------------------------------------------------------------------------
     |
-    | Numbers must match "pattern". Codes, sent by SMS or email, have "digits"
-    | digits, allow "max_attempts" guesses, and can be sent again after the
-    | resend wait. SMS messages are queued and go through the transport,
-    | 46elks unless you bind your own. They come from "sender", or the
-    | application name when it's null.
+    | Numbers must match "pattern". One-time codes, sent by SMS or email, have
+    | "digits" digits, allow "max_attempts" guesses, and can be sent again
+    | after the resend wait. SMS messages are queued and go through the
+    | transport, which is 46elks unless you bind your own. They come
+    | from "sender", or the application name when that is null.
     |
     */
 
@@ -576,14 +608,15 @@ return [
     | Application tokens
     |--------------------------------------------------------------------------
     |
-    | Applications sign in for a token, kept as a row in the devices list. Only
-    | an HMAC of each token is stored, keyed by "key": 32 random bytes in
-    | base64, made by "haztakki:auth:token-key", never the APP_KEY.
-    | When rotating, put the old key in "previous_keys" until no
-    | token uses it. "dpop" is "required", "optional", or "off":
-    | whether new tokens must be bound to the application's
-    | key. A bound token always needs its proof, whatever
-    | it is. A token unused for "idle_expiry_in_days" ends.
+    | Applications sign in for a token, which shows up in the devices list. Only
+    | an HMAC of each token is stored, keyed by "key", which holds 32 random
+    | bytes in base64 made by the "haztakki:auth:token-key" command and
+    | is never the APP_KEY. When rotating keys, put the old key in
+    | "previous_keys" until no token uses it. "dpop" sets whether
+    | new tokens must be bound to the application's key, and
+    | is "required", "optional", or "off". A bound token
+    | always needs its proof, whatever "dpop" is. A
+    | token unused for "idle_expiry_in_days" ends.
     |
     */
 
@@ -606,11 +639,13 @@ return [
     | Unrecognised sign-ins
     |--------------------------------------------------------------------------
     |
-    | Each browser gets a long-lived device cookie, and a sign-in from a
-    | new device or country sends an email. The country is looked up on
-    | countries.dev, which is sent the sign-in's IP address. Set
-    | "url" to null to never send it. A device unseen for
-    | "retention_in_days" is forgotten by "haztakki:auth:prune".
+    | Each browser gets a long-lived device cookie, and signing
+    | in from a new device or a new country sends an email.
+    | The country is looked up on countries.dev, which
+    | is sent the sign-in's IP address. Set "url"
+    | to null to never send it. A device unseen
+    | for "retention_in_days" is forgotten by
+    | the "haztakki:auth:prune" command.
     |
     */
 

@@ -10,6 +10,6 @@ use Attribute;
 readonly class Message
 {
     public function __construct(
-        public string $text,
+        public string $key,
     ) {}
 }

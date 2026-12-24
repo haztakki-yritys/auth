@@ -22,6 +22,8 @@ class VerifyEmailController
 
     public function __construct(protected AuthEmailService $authEmailService) {}
 
+    // Laravel keeps a controller on its route, so services taken here, rather than in
+    // the constructor, are resolved again for each request instead of being reused.
     public function __invoke(Request $request, string $user, string $hash, #[CurrentUser] User $account, SignInRedirectService $signInRedirectService): RedirectResponse
     {
         $this->ensureValidSignature($request);

@@ -51,9 +51,11 @@ Requires the `api_tokens` and `device_sessions` [features](configuration.md#feat
 3. Protect your API routes with it:
 
    ```php
-   Route::middleware('auth:token')->prefix('api')->group(function () {
-       Route::get('/me', fn (Request $request) => $request->user());
-   });
+   Route::middleware('auth:token')
+       ->prefix('api')
+       ->group(function (): void {
+           Route::get('/me', fn (#[CurrentUser] User $user): User => $user);
+       });
    ```
 
 On a route with a token guard, a request that sends a token, or any request to a route guarded only by token guards, gets a `401` with a JSON body and a `WWW-Authenticate` header when it isn't let in, never a redirect to a sign-in page. On a route that also allows a browser, such as `auth:web,token`, a request with no token at all is answered as Laravel answers it for `web`. On a route for browsers only, such as `auth:web`, a token is ignored.
@@ -72,7 +74,7 @@ Auth registers no routes, so you write the sign-in endpoints. `SignInService::fo
 use Haztakki\Auth\Services\SignInService;
 use Haztakki\Auth\Support\Client;
 
-Route::post('/api/sign-in', function (Request $request, SignInService $signInService) {
+Route::post('/api/sign-in', function (Request $request, SignInService $signInService): array {
     $request->validate([
         ...Client::rules(),
         'email' => ['required', 'string'],
@@ -85,7 +87,7 @@ Route::post('/api/sign-in', function (Request $request, SignInService $signInSer
         ->toArray();
 });
 
-Route::post('/api/sign-in/two-factor', function (Request $request, SignInService $signInService) {
+Route::post('/api/sign-in/two-factor', function (Request $request, SignInService $signInService): array {
     $request->validate([...Client::rules(), 'challenge' => ['required', 'string'], 'code' => ['required', 'string']]);
 
     return $signInService->forClient(Client::fromRequest($request))
@@ -93,7 +95,7 @@ Route::post('/api/sign-in/two-factor', function (Request $request, SignInService
         ->toArray();
 });
 
-Route::post('/api/sign-in/device', function (Request $request, SignInService $signInService) {
+Route::post('/api/sign-in/device', function (Request $request, SignInService $signInService): array {
     $request->validate([...Client::rules(), 'challenge' => ['required', 'string'], 'code' => ['required', 'string']]);
 
     return $signInService->forClient(Client::fromRequest($request))
@@ -157,20 +159,22 @@ The remember choice sets how long the token lasts. With no choice, or a choice t
 
 ## Passkeys
 
-An application signs in with a passkey, adds one, and confirms it's them with one, through Android's Credential Manager or any other WebAuthn client. Each takes two requests: the first returns `options` for Credential Manager and a `challenge`, and the second sends the `challenge` back with Credential Manager's response as `credential`. Requires the `passkeys` [feature](configuration.md#features).
+An application signs in with a passkey, adds one, and confirms it's them with one, through Android's Credential Manager or any other WebAuthn client. Each takes two requests. The first returns `options` for Credential Manager and a `challenge`, and the second sends the `challenge` back with Credential Manager's response as `credential`. Requires the `passkeys` [feature](configuration.md#features).
 
 ### Signing in with a passkey
 
 ```php
 use Haztakki\Auth\Support\PasskeyCredential;
 
-Route::post('/api/sign-in/passkey/options', function (Request $request, SignInService $signInService) {
+Route::post('/api/sign-in/passkey/options', function (Request $request, SignInService $signInService): array {
     $request->validate(Client::rules());
 
-    return $signInService->forClient(Client::fromRequest($request))->passkeyOptions()->toArray();
+    return $signInService->forClient(Client::fromRequest($request))
+        ->passkeyOptions()
+        ->toArray();
 });
 
-Route::post('/api/sign-in/passkey', function (Request $request, SignInService $signInService) {
+Route::post('/api/sign-in/passkey', function (Request $request, SignInService $signInService): array {
     $request->validate([...Client::rules(), ...PasskeyCredential::assertionRules(), 'challenge' => ['required', 'string'], 'remember' => ['nullable', 'string']]);
 
     return $signInService->forClient(Client::fromRequest($request))
@@ -202,21 +206,24 @@ use Haztakki\Auth\Http\Middleware\RequireSecondFactor;
 use Haztakki\Auth\Models\Passkey;
 use Haztakki\Auth\Services\PasskeyService;
 use Haztakki\Auth\Support\PasskeyCredential;
+use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Facades\Response;
 
-Route::middleware(['auth:token', RequireSecondFactor::class])->group(function () {
-    Route::post('/api/passkeys/options', fn (Request $request, PasskeyService $passkeyService) => $passkeyService->registrationOptions($request->user())->toArray());
+Route::middleware(['auth:token', RequireSecondFactor::class])->group(function (): void {
+    Route::post('/api/passkeys/options', fn (#[CurrentUser] User $user, PasskeyService $passkeyService): array => $passkeyService->registrationOptions($user)->toArray());
 
-    Route::post('/api/passkeys', function (Request $request, PasskeyService $passkeyService) {
+    Route::post('/api/passkeys', function (Request $request, #[CurrentUser] User $user, PasskeyService $passkeyService): Passkey {
         $request->validate([...PasskeyCredential::registrationRules(), 'challenge' => ['required', 'string'], 'name' => ['required', 'string', 'max:255']]);
 
-        return $passkeyService->register($request->user(), $request->input('challenge'), $request->input('name'), $request->array('credential'));
+        return $passkeyService->register($user, $request->input('challenge'), $request->input('name'), $request->array('credential'));
     });
 
-    Route::delete('/api/passkeys/{passkey}', function (Request $request, Passkey $passkey, PasskeyService $passkeyService) {
-        $passkeyService->delete($request->user(), $passkey);
+    Route::delete('/api/passkeys/{passkey}', function (#[CurrentUser] User $user, Passkey $passkey, PasskeyService $passkeyService): HttpResponse {
+        $passkeyService->delete($user, $passkey);
 
-        return response()->noContent();
+        return Response::noContent();
     });
 });
 ```
@@ -237,6 +244,10 @@ HAZTAKKI_AUTH_PASSKEY_ANDROID_FINGERPRINTS=FA:C6:17:45:DC:09:03:78:...,14:6D:E9:
 
 Auth adds their origins to laravel/passkeys' `allowed_origins` as the application boots, beside your web origin, so passkeys made on the web work in the application and the other way round. The relying party ID stays your web domain, which must serve the [Digital Asset Links](https://developer.android.com/identity/sign-in/credential-manager#add-support-dal) file that names the application. A fingerprint that isn't 64 hexadecimal digits, colons allowed, is skipped with a warning in your log, so only passkeys from that application are refused.
 
+## Signing in with a provider
+
+An application signs in with Apple, Google, or another provider by sending the token from the device's own sign-in sheet to `attemptSocial()`. See [Signing in from an application](social-sign-in.md#signing-in-from-an-application).
+
 ## Values the application keeps
 
 | Value | What it's for | Where to keep it |
@@ -252,8 +263,8 @@ Only keep what the response has. A `device_key` the server doesn't recognise is 
 Changing the password, turning two-factor authentication on again, or signing devices out ends every trust key. Like the browser in use, the application that does it can keep its own. Send its `trust_key` with that request, and return the replacement from `TrustedDeviceService::renewedTrustKey()`:
 
 ```php
-Route::middleware('auth:token')->post('/api/password', function (Request $request, PasswordService $passwordService, TrustedDeviceService $trustedDeviceService) {
-    $passwordService->change($request->user(), $request->input('password'));
+Route::middleware('auth:token')->post('/api/password', function (Request $request, #[CurrentUser] User $user, PasswordService $passwordService, TrustedDeviceService $trustedDeviceService): array {
+    $passwordService->change($user, $request->input('password'));
 
     return ['trust_key' => $trustedDeviceService->renewedTrustKey()];
 });
@@ -320,10 +331,13 @@ Every guard with the `haztakki-token` driver must use a provider of the package'
 `SignInService::signOut()` revokes the token the request came with:
 
 ```php
-Route::middleware('auth:token')->post('/api/sign-out', function (SignInService $signInService) {
+use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Facades\Response;
+
+Route::middleware('auth:token')->post('/api/sign-out', function (SignInService $signInService): HttpResponse {
     $signInService->signOut();
 
-    return response()->noContent();
+    return Response::noContent();
 });
 ```
 
@@ -378,8 +392,8 @@ object Dpop {
             .setDigests(KeyProperties.DIGEST_SHA256)
             .build()
 
-        // Signing in the main Keystore is fast enough for a proof on every request. StrongBox
-        // keeps the key safer but signs slowly, so use it only where that cost is fine.
+        // Signing in the main Keystore is fast enough for a proof on every request. StrongBox keeps
+        // the key safer but signs slowly, so use it only where that cost is fine.
         return KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
             .apply { initialize(spec) }
             .generateKeyPair()

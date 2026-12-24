@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Testing;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Contracts\SmsTransport;
 use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Enums\DpopMode;
@@ -42,8 +42,6 @@ use Symfony\Component\HttpFoundation\Request as SymfonyRequest;
 trait InteractsWithAuth
 {
     /**
-     * The token and DPoP key of the application actingAsDevice() acts as.
-     *
      * @var array{token: string, key: DpopKey|null}|null
      */
     protected ?array $actingAsDevice = null;
@@ -70,18 +68,14 @@ trait InteractsWithAuth
         return $this->withCookie(Config::string('session.cookie'), Session::getId());
     }
 
+    // Each request is sent as the application sends it, with the token and a new DPoP proof signed by
+    // $key, over HTTPS, until its token is revoked. Calling it again acts as the newer device only.
     /**
-     * Acts as an application signed in with a token. Each request is
-     * sent as the application sends it, with the token and a new
-     * DPoP proof signed by $key, over HTTPS, until its token is
-     * revoked. Calling it again acts as the newer device only.
-     *
      * @param  list<string>  $abilities
-     * @param  string  $guard  a token guard, which every token guard accepts the token on
      */
     public function actingAsDevice(User $user, array $abilities = ['*'], string $guard = 'token', ?Client $client = null, ?DpopKey $key = null): DeviceSession
     {
-        Assert::assertContains($guard, TokenGuards::names(), "The [{$guard}] guard doesn't use the [".TokenGuard::DRIVER.'] driver.');
+        Assert::assertContains($guard, TokenGuards::names(), "The [{$guard}] guard doesn't use the [".TokenGuard::driver().'] driver.');
 
         $this->ensureTokenKey();
 
@@ -100,9 +94,7 @@ trait InteractsWithAuth
         return $issued->device;
     }
 
-    /**
-     * Signs an application in as the user would, skipping the code checks, and returns what the application would be sent.
-     */
+    // Skips the code checks a real sign-in makes.
     public function signInWithClient(User $user, ?Client $client = null, bool|string|null $remember = null): ClientSignIn
     {
         $this->ensureTokenKey();
@@ -112,9 +104,6 @@ trait InteractsWithAuth
             ->signInWithoutChallenge($user, $remember, HttpRequest::create('https://localhost/', 'POST'), alert: false);
     }
 
-    /**
-     * An application with its own DPoP key, which signs requests with $key->proof().
-     */
     public function fakeClient(string $name = 'Test App', ?DpopKey $key = null, ?string $deviceKey = null, ?string $trustKey = null): Client
     {
         return new Client($name, 'test', '1.0', 'Test device', $deviceKey, $trustKey, ($key ?? new DpopKey)->thumbprint());
@@ -124,13 +113,14 @@ trait InteractsWithAuth
     {
         $device = $this->tokenDevice($token);
 
-        Assert::assertNull(AuthConfig::deviceSessionModel()::query()->find($device->getKey()), 'The token was not revoked.');
+        Assert::assertNull(AuthConfiguration::deviceSessionModel()::query()->find($device->getKey()), 'The token was not revoked.');
     }
 
     public function assertTokenActive(NewDeviceToken|DeviceSession $token): void
     {
         $device = $this->tokenDevice($token);
-        $current = AuthConfig::deviceSessionModel()::query()->find($device->getKey());
+
+        $current = AuthConfiguration::deviceSessionModel()::query()->find($device->getKey());
 
         Assert::assertTrue($current instanceof DeviceSession && ! App::make(DeviceSessionService::class)->isExpired($current), 'The token is not active.');
     }
@@ -154,7 +144,7 @@ trait InteractsWithAuth
 
     public function emailedCode(User $user, OneTimeCodePurpose $purpose = OneTimeCodePurpose::EmailSignIn): string
     {
-        $codes = Notification::sent($user, AuthConfig::notificationClass('sign_in_code'))
+        $codes = Notification::sent($user, AuthConfiguration::notificationClass('sign_in_code'))
             ->filter(fn (object $notification): bool => ($notification->purpose ?? null) === $purpose);
 
         Assert::assertNotEmpty($codes, "No [{$purpose->value}] code was emailed to the user.");
@@ -200,10 +190,9 @@ trait InteractsWithAuth
         return App::make(Google2FA::class)->getCurrentOtp(Crypt::decryptString($secret));
     }
 
+    // Laravel makes each request a test sends here, so an acting device's request
+    // goes over HTTPS, with the token and a proof made for that request alone.
     /**
-     * Sends the request as the application actingAsDevice() acts as, when there is
-     * one: over HTTPS, with the token and a proof made for this one request.
-     *
      * @param  SymfonyRequest  $symfonyRequest
      * @return HttpRequest
      */
@@ -226,6 +215,7 @@ trait InteractsWithAuth
 
         foreach ($this->actingDeviceHeaders($request->getMethod(), $request->getUri()) as $name => $value) {
             $request->headers->set($name, $value);
+
             $request->server->set('HTTP_'.strtoupper(str_replace('-', '_', $name)), $value);
         }
 
@@ -233,8 +223,6 @@ trait InteractsWithAuth
     }
 
     /**
-     * The token, and a proof made for this one request with a current nonce.
-     *
      * @return array<string, string>
      */
     protected function actingDeviceHeaders(string $method, string $url): array
@@ -272,13 +260,15 @@ trait InteractsWithAuth
      */
     protected function securityEmailClass(string $notification): string
     {
-        return class_exists($notification) ? $notification : AuthConfig::notificationClass($notification);
+        return class_exists($notification) ? $notification : AuthConfiguration::notificationClass($notification);
     }
 
     protected function securityLogType(string $type): string
     {
         if (is_a($type, SecurityActivity::class, true)) {
-            return (new ReflectionClass($type))->newInstanceWithoutConstructor()->type();
+            return (new ReflectionClass($type))
+                ->newInstanceWithoutConstructor()
+                ->type();
         }
 
         Assert::assertFalse(class_exists($type), "[{$type}] isn't a security event. Pass a class from Haztakki\\Auth\\Events, or a type.");

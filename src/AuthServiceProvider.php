@@ -24,9 +24,10 @@ use Haztakki\Auth\Listeners\NotifyPasskeyChanged;
 use Haztakki\Auth\Listeners\RevokeInvitation;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Services\AuthEmailService;
-use Haztakki\Auth\Services\TokenAuthenticator;
+use Haztakki\Auth\Services\TokenAuthenticationService;
+use Haztakki\Auth\Social\SocialProviderFactory;
 use Haztakki\Auth\Support\AndroidOrigin;
-use Haztakki\Auth\Support\AppGuard;
+use Haztakki\Auth\Support\ApplicationGuard;
 use Haztakki\Auth\Support\CacheChallengeStore;
 use Haztakki\Auth\Support\Dpop;
 use Haztakki\Auth\Support\RecipientLocale;
@@ -72,13 +73,17 @@ class AuthServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        $this->mergeConfig();
+        $this->mergeConfiguration();
 
         $this->app->bind(RedirectAfterSignIn::class, $this->home(...));
-        $this->app->bind(ChallengeStore::class, CacheChallengeStore::class);
-        $this->app->bind(SmsTransport::class, fn (): SmsTransport => App::make(AuthConfig::subclass('sms.transport', SmsTransport::class)));
 
-        $this->app->singleton(AppGuard::class, fn (): AppGuard => new AppGuard(Config::string('auth.defaults.guard')));
+        $this->app->bind(ChallengeStore::class, CacheChallengeStore::class);
+
+        $this->app->bind(SmsTransport::class, fn (): SmsTransport => App::make(AuthConfiguration::subclass('sms.transport', SmsTransport::class)));
+
+        $this->app->singleton(ApplicationGuard::class, fn (): ApplicationGuard => new ApplicationGuard(Config::string('auth.defaults.guard')));
+
+        $this->app->singleton(SocialProviderFactory::class);
 
         $this->configurePasskeyRoutes();
     }
@@ -88,28 +93,37 @@ class AuthServiceProvider extends ServiceProvider
         RecipientLocale::rememberApplicationLocale(Config::string('app.locale'));
 
         $this->configurePublishing();
+
         $this->configureViews();
+
+        $this->configureTranslations();
+
         $this->configureMorphMap();
+
         $this->configureAuthEmails();
+
         $this->configurePasskeys();
+
         $this->configureSignInListeners();
+
         $this->configureSecurityLog();
+
         $this->configureTokens();
 
-        $this->app->booted(fn (): AppGuard => $this->app->make(AppGuard::class));
+        $this->app->booted(fn (): ApplicationGuard => $this->app->make(ApplicationGuard::class));
     }
 
-    protected function mergeConfig(): void
+    protected function mergeConfiguration(): void
     {
         if ($this->app->configurationIsCached()) {
             return;
         }
 
-        $config = $this->app->make('config');
+        $configuration = $this->app->make('config');
 
-        $config->set('haztakki-auth', $this->mergeSettings(
+        $configuration->set('haztakki-auth', $this->mergeSettings(
             require $this->packagePath('config/haztakki-auth.php'),
-            (array) $config->get('haztakki-auth', []),
+            (array) $configuration->get('haztakki-auth', []),
         ));
     }
 
@@ -156,6 +170,10 @@ class AuthServiceProvider extends ServiceProvider
         $this->publishes([
             $this->packagePath('resources/views') => $this->app->resourcePath('views/vendor/haztakki-auth'),
         ], 'haztakki-auth-views');
+
+        $this->publishes([
+            $this->packagePath('lang') => $this->app->langPath('vendor/haztakki-auth'),
+        ], 'haztakki-auth-lang');
     }
 
     protected function configurePasskeyRoutes(): void
@@ -171,10 +189,10 @@ class AuthServiceProvider extends ServiceProvider
                 Config::set('passkeys.management_middleware', [RequireSecondFactor::class]);
             }
 
-            // laravel/passkeys signs in on its own guard setting, which its routes read as they load.
-            // Left at its "web" default, it follows the package's guard, or else the application's
-            // default guard, read from config because the AppGuard isn't made until boot ends.
-            $configured = AuthConfig::configuredGuard();
+            // laravel/passkeys signs in on its own guard setting, which its routes read as they load. Left
+            // at its "web" default, it follows the package's guard, or else the application's default
+            // guard, read from the configuration as the ApplicationGuard isn't made until boot ends.
+            $configured = AuthConfiguration::configuredGuard();
 
             if ($configured !== null || Config::get('passkeys.guard', 'web') === 'web') {
                 Config::set('passkeys.guard', $configured ?? Config::string('auth.defaults.guard'));
@@ -184,7 +202,7 @@ class AuthServiceProvider extends ServiceProvider
 
     protected function home(): RedirectAfterSignIn
     {
-        $home = AuthConfig::string('home');
+        $home = AuthConfiguration::string('home');
 
         return is_a($home, RedirectAfterSignIn::class, true) ? App::make($home) : new RedirectToRoute($home);
     }
@@ -194,9 +212,14 @@ class AuthServiceProvider extends ServiceProvider
         $this->loadViewsFrom($this->packagePath('resources/views'), 'haztakki-auth');
     }
 
+    protected function configureTranslations(): void
+    {
+        $this->loadTranslationsFrom($this->packagePath('lang'), 'haztakki-auth');
+    }
+
     protected function configureMorphMap(): void
     {
-        $morphMap = AuthConfig::value('morph_map') ?? $this->defaultMorphMap();
+        $morphMap = AuthConfiguration::value('morph_map') ?? $this->defaultMorphMap();
 
         if (is_array($morphMap) && $morphMap !== []) {
             Relation::morphMap($morphMap);
@@ -209,37 +232,39 @@ class AuthServiceProvider extends ServiceProvider
     protected function defaultMorphMap(): array
     {
         return [
-            'device_session' => AuthConfig::deviceSessionModel(),
-            'one_time_code' => AuthConfig::oneTimeCodeModel(),
-            'passkey' => AuthConfig::passkeyModel(),
-            'recognised_device' => AuthConfig::recognisedDeviceModel(),
-            'security_event' => AuthConfig::securityEventModel(),
+            'device_session' => AuthConfiguration::deviceSessionModel(),
+            'one_time_code' => AuthConfiguration::oneTimeCodeModel(),
+            'passkey' => AuthConfiguration::passkeyModel(),
+            'recognised_device' => AuthConfiguration::recognisedDeviceModel(),
+            'security_event' => AuthConfiguration::securityEventModel(),
+            'social_account' => AuthConfiguration::socialAccountModel(),
         ];
     }
 
     protected function configureAuthEmails(): void
     {
         VerifyEmail::createUrlUsing($this->verificationUrl(...));
+
         ResetPassword::createUrlUsing(fn (User $notifiable, string $token): string => App::make(AuthEmailService::class)->resetUrl($notifiable, $token));
 
-        if (AuthConfig::boolean('mail.customise_verify_email')) {
+        if (AuthConfiguration::boolean('mail.customise_verify_email')) {
             VerifyEmail::toMailUsing($this->verifyEmailMessage(...));
         }
 
-        if (AuthConfig::boolean('mail.customise_reset_password')) {
+        if (AuthConfiguration::boolean('mail.customise_reset_password')) {
             ResetPassword::toMailUsing($this->resetPasswordMessage(...));
         }
     }
 
     protected function configurePasskeys(): void
     {
-        $userModel = AuthConfig::configuredUserModel();
+        $userModel = AuthConfiguration::configuredUserModel();
 
         if ($userModel !== null && is_a($userModel, PasskeyUser::class, true)) {
             Passkeys::useUserModel($userModel);
         }
 
-        Passkeys::usePasskeyModel(AuthConfig::passkeyModel());
+        Passkeys::usePasskeyModel(AuthConfiguration::passkeyModel());
 
         if (! Feature::Passkeys->isEnabled()) {
             return;
@@ -247,23 +272,24 @@ class AuthServiceProvider extends ServiceProvider
 
         $this->allowAndroidOrigins();
 
-        $this->app->singleton(PasskeyLoginResponse::class, AuthConfig::subclass('passkeys.login_response', PasskeyLoginResponse::class));
-        $this->app->singleton(PasskeyConfirmationResponseContract::class, AuthConfig::subclass('passkeys.confirmation_response', PasskeyConfirmationResponseContract::class));
+        $this->app->singleton(PasskeyLoginResponse::class, AuthConfiguration::subclass('passkeys.login_response', PasskeyLoginResponse::class));
 
-        if (AuthConfig::boolean('passkeys.notify_changes')) {
+        $this->app->singleton(PasskeyConfirmationResponseContract::class, AuthConfiguration::subclass('passkeys.confirmation_response', PasskeyConfirmationResponseContract::class));
+
+        if (AuthConfiguration::boolean('passkeys.notify_changes')) {
             Event::listen([PasskeyRegistered::class, PasskeyDeleted::class], NotifyPasskeyChanged::class);
         }
     }
 
-    /**
-     * Credential Manager reports an Android application's signing certificate as its origin,
-     * so each one listed is allowed beside laravel/passkeys' own origins. A mistyped one
-     * is logged and skipped, so only passkeys from that one application stop working.
-     */
+    // Credential Manager reports an Android application's signing certificate as its origin,
+    // so each one listed is allowed beside laravel/passkeys' own origins. A mistyped one
+    // is logged and skipped, so only passkeys from that one application stop working.
     protected function allowAndroidOrigins(): void
     {
-        $fingerprints = AuthConfig::value('passkeys.android_certificate_fingerprints');
+        $fingerprints = AuthConfiguration::value('passkeys.android_certificate_fingerprints');
+
         $fingerprints = is_string($fingerprints) ? explode(',', $fingerprints) : (is_array($fingerprints) ? $fingerprints : []);
+
         $origins = [];
 
         foreach ($fingerprints as $fingerprint) {
@@ -284,7 +310,9 @@ class AuthServiceProvider extends ServiceProvider
     protected function configureSignInListeners(): void
     {
         Event::listen(Login::class, HandleSignIn::class);
+
         Event::listen([Logout::class, CurrentDeviceLogout::class], HandleSignOut::class);
+
         Event::listen(PasswordReset::class, RevokeInvitation::class);
     }
 
@@ -300,13 +328,13 @@ class AuthServiceProvider extends ServiceProvider
     protected function configureTokens(): void
     {
         // The driver is always there, so a token guard left in config/auth.php finds no user rather than throwing.
-        Auth::extend(TokenGuard::DRIVER, function (Application $app, string $name, array $config): TokenGuard {
-            $provider = Auth::createUserProvider(is_string($config['provider'] ?? null) ? $config['provider'] : null)
+        Auth::extend(TokenGuard::driver(), function (Application $application, string $name, array $configuration): TokenGuard {
+            $provider = Auth::createUserProvider(is_string($configuration['provider'] ?? null) ? $configuration['provider'] : null)
                 ?? throw new LogicException(sprintf('The [%s] guard needs a user provider.', $name));
 
-            $guard = new TokenGuard($name, $provider, $app->make('request'), $app->make(TokenAuthenticator::class));
+            $guard = new TokenGuard($name, $provider, $application->make('request'), $application->make(TokenAuthenticationService::class));
 
-            $app->refresh('request', $guard, 'setRequest');
+            $application->refresh('request', $guard, 'setRequest');
 
             return $guard;
         });
@@ -339,12 +367,17 @@ class AuthServiceProvider extends ServiceProvider
 
         // Once a day rather than on every request. A cache that can't be reached yet, such as while an image is built, mustn't stop the application booting.
         try {
-            if (Cache::add('haztakki-auth.tokens.dpop-warning', true, 86400)) {
+            if (Cache::add('haztakki-auth.tokens.dpop-warning', true, $this->bearerWarningIntervalInSeconds())) {
                 Log::warning('[haztakki-auth.tokens.dpop] is not "required", so new application tokens may be bearer tokens that work for whoever holds a copy.');
             }
         } catch (Throwable) {
             return;
         }
+    }
+
+    protected function bearerWarningIntervalInSeconds(): int
+    {
+        return 60 * 60 * 24;
     }
 
     protected function tokenFailureResponse(AuthenticationException $exception, Request $request): ?JsonResponse

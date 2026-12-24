@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\CurrentDevice;
@@ -25,7 +25,7 @@ class SecurityLogService
             return;
         }
 
-        AuthConfig::securityEventModel()::query()
+        AuthConfiguration::securityEventModel()::query()
             ->create([
                 'user_id' => $user->getKey(),
                 'impersonator_id' => CurrentDevice::isToken() ? null : $this->impersonationService->impersonator()?->getKey(),
@@ -42,8 +42,8 @@ class SecurityLogService
      */
     public function prune(): int
     {
-        return AuthConfig::securityEventModel()::query()
-            ->where('created_at', '<', Date::now()->subDays(AuthConfig::integer('security_log.retention_in_days')))
+        return AuthConfiguration::securityEventModel()::query()
+            ->where('created_at', '<', Date::now()->subDays(AuthConfiguration::integer('security_log.retention_in_days')))
             ->delete();
     }
 }

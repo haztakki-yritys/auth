@@ -18,11 +18,11 @@ class AccountDeletionScheduled extends QueuedMailNotification
     public function toMail(object $notifiable): MailMessage
     {
         return (new UnbrandedMailMessage)
-            ->notice(Lang::get('Your account will be deleted'))
-            ->line(Lang::get('It will be deleted on :date. Until then, you can sign in and keep it.', [
-                'date' => MailTime::date($this->deletesAt),
+            ->notice(Lang::get('haztakki-auth::emails.account_deletion_scheduled.subject'))
+            ->line(Lang::get('haztakki-auth::emails.account_deletion_scheduled.deletes_on', [
+                'date' => MailTime::date($this->deletesAt, $notifiable),
             ]))
-            ->line(Lang::get('If you didn\'t ask for this, sign in and keep your account, then reset your password.'))
-            ->action(Lang::get('Sign in'), EmailUrl::route('login'));
+            ->line(Lang::get('haztakki-auth::emails.account_deletion_scheduled.warning'))
+            ->action(Lang::get('haztakki-auth::emails.account_deletion_scheduled.action'), EmailUrl::route('login'));
     }
 }

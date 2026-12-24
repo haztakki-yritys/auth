@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Http\Middleware;
 
 use Closure;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\SignOutReason;
 use Haztakki\Auth\Services\ImpersonationService;
 use Haztakki\Auth\Services\SignInService;
@@ -33,8 +33,8 @@ class HandleRemoteSignOut
             return $next($request);
         }
 
-        if ($this->impersonationService->endIfAdminChanged()) {
-            return Redirect::to(AuthConfig::route('login', [
+        if ($this->impersonationService->endIfAdministratorChanged()) {
+            return Redirect::to(AuthConfiguration::route('login', [
                 'signed_out' => SignOutReason::SignedOut->value,
             ]));
         }
@@ -52,17 +52,14 @@ class HandleRemoteSignOut
             return $next($request);
         }
 
-        return Redirect::to(AuthConfig::route('login', $this->loginParameters($signOut)));
+        return Redirect::to(AuthConfiguration::route('login', $this->loginParameters($signOut)));
     }
 
-    /**
-     * Whether the route authenticates on the configured guard. Auth's middleware
-     * may have chosen it already. If not, the route's middleware is read with
-     * groups and aliases resolved, and Authenticate trying it first counts.
-     */
+    // Auth's middleware may have chosen the guard already. If not, the route's middleware
+    // is read with groups and aliases resolved, and Authenticate trying it first counts.
     protected function usesConfiguredGuard(Request $request): bool
     {
-        if (Auth::getDefaultDriver() === AuthConfig::guard()) {
+        if (Auth::getDefaultDriver() === AuthConfiguration::guard()) {
             return true;
         }
 
@@ -80,7 +77,7 @@ class HandleRemoteSignOut
             [$class, $guards] = explode(':', $middleware, 2);
 
             // A route open to "auth:player,web" signs a player in first, so it isn't the configured guard's.
-            if (is_a($class, Authenticate::class, true) && explode(',', $guards)[0] === AuthConfig::guard()) {
+            if (is_a($class, Authenticate::class, true) && explode(',', $guards)[0] === AuthConfiguration::guard()) {
                 return true;
             }
         }

@@ -18,6 +18,7 @@ Features with a key can be switched on or off under `features` in the configurat
 | [Passkeys](documentation/passkeys.md) | `passkeys` | On |
 | [Phone numbers and SMS sign-in codes](documentation/sms.md) | `phone` | On |
 | [Emailed sign-in codes](documentation/signing-in.md#with-an-emailed-code) | `email_sign_in` | On |
+| [Signing in with a provider](documentation/social-sign-in.md), such as Apple or Google | `social_sign_in` | Off |
 | [New device checks](documentation/signing-in.md#new-device-checks) | `new_device_verification` | Off |
 | [Devices and remote sign-out](documentation/devices.md) | `device_sessions` | On |
 | [Applications and API tokens](documentation/api-clients.md), bound to the device with DPoP | `api_tokens` | On |
@@ -42,11 +43,13 @@ Make your `User` model extend the package's `User` model:
 ```php
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
 use Haztakki\Auth\Models\User as Authenticatable;
 
-class User extends Authenticatable
+final class User extends Authenticatable
 {
 }
 ```
@@ -71,4 +74,4 @@ If you discover a security vulnerability, please email [security@haztakki.soluti
 
 ## Licence
 
-The MIT License (MIT). Please see [Licence File](LICENSE.md) for more information.
+The MIT License (MIT). Please see the [licence file](LICENSE.md) for more information.

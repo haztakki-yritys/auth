@@ -10,7 +10,7 @@ use BaconQrCode\Renderer\ImageRenderer;
 use BaconQrCode\Renderer\RendererStyle\Fill;
 use BaconQrCode\Renderer\RendererStyle\RendererStyle;
 use BaconQrCode\Writer;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\TwoFactorChange;
@@ -37,13 +37,11 @@ use PragmaRX\Google2FA\Google2FA;
 
 class TwoFactorService
 {
-    protected const string SETUP_KEY = 'haztakki-auth.two_factor_setup';
-
     public function __construct(
         protected Google2FA $google2fa,
         protected ThrottleService $throttleService,
         protected TrustedDeviceService $trustedDeviceService,
-        protected ConfirmationSession $confirmationSession,
+        protected ConfirmationSessionService $confirmationSessionService,
     ) {}
 
     public function isEnabledFor(User $user): bool
@@ -55,11 +53,9 @@ class TwoFactorService
     {
         Feature::TwoFactor->ensureEnabled();
 
-        if ($user->hasConfirmedTwoFactor()) {
-            throw new LogicException('Two-factor authentication is already on. Turn it off with disable() before setting it up again.');
-        }
+        $this->ensureNotConfirmed($user, 'Two-factor authentication is already on. Turn it off with disable() before setting it up again.');
 
-        $this->confirmationSession->ensureConfirmed($user, 'code', 'Confirm it\'s you before setting up two-factor authentication.');
+        $this->confirmationSessionService->ensureConfirmed($user, 'code', 'haztakki-auth::identity_confirmation.required_before.setting_up_two_factor');
 
         if (! $force && $this->setupSecret($user) !== null) {
             return;
@@ -72,7 +68,7 @@ class TwoFactorService
         ])
             ->save();
 
-        Session::put(static::SETUP_KEY, $this->setupFingerprint($user));
+        Session::put($this->setupKey(), $this->setupFingerprint($user));
 
         $this->forgetResetRequest($user);
     }
@@ -81,9 +77,7 @@ class TwoFactorService
     {
         Feature::TwoFactor->ensureEnabled();
 
-        if ($user->hasConfirmedTwoFactor()) {
-            throw new LogicException('Two-factor authentication is already on.');
-        }
+        $this->ensureNotConfirmed($user, 'Two-factor authentication is already on.');
 
         $this->throttle($user, 'code');
 
@@ -98,9 +92,10 @@ class TwoFactorService
             ->save();
 
         $this->accepted($user);
-        $this->confirmationSession->markConfirmed($user, ConfirmationMethod::TwoFactor);
 
-        $user->notify(AuthConfig::notification('two_factor_changed', TwoFactorChange::Enabled));
+        $this->confirmationSessionService->markConfirmed($user, ConfirmationMethod::TwoFactor);
+
+        $user->notify(AuthConfiguration::notification('two_factor_changed', TwoFactorChange::Enabled));
 
         $this->trustedDeviceService->forgetOtherDevices($user);
 
@@ -112,7 +107,7 @@ class TwoFactorService
         Feature::TwoFactor->ensureEnabled();
 
         if ($this->isEnabledFor($user)) {
-            $this->confirmationSession->ensureConfirmedWithSecondFactor($user);
+            $this->confirmationSessionService->ensureConfirmedWithSecondFactor($user);
         }
 
         $this->turnOff($user);
@@ -140,7 +135,7 @@ class TwoFactorService
      */
     public function forgetResetRequest(User $user): void
     {
-        if ($user->two_factor_reset_requested_at === null) {
+        if (! $user->hasRequestedTwoFactorReset()) {
             return;
         }
 
@@ -169,7 +164,7 @@ class TwoFactorService
         Feature::TwoFactor->ensureEnabled();
 
         if ($this->isEnabledFor($user)) {
-            $this->confirmationSession->ensureConfirmedWithSecondFactor($user);
+            $this->confirmationSessionService->ensureConfirmedWithSecondFactor($user);
         }
 
         return $this->storedRecoveryCodes($user);
@@ -179,11 +174,9 @@ class TwoFactorService
     {
         Feature::TwoFactor->ensureEnabled();
 
-        if (! $this->isEnabledFor($user)) {
-            throw new LogicException('Two-factor authentication is off, so there are no recovery codes to regenerate.');
-        }
+        $this->ensureIsEnabledFor($user);
 
-        $this->confirmationSession->ensureConfirmedWithSecondFactor($user);
+        $this->confirmationSessionService->ensureConfirmedWithSecondFactor($user);
 
         $this->replaceRecoveryCodes($user);
 
@@ -222,7 +215,7 @@ class TwoFactorService
         }
 
         return $this->google2fa->getQRCodeUrl(
-            AuthConfig::twoFactorIssuer(),
+            AuthConfiguration::twoFactorIssuer(),
             $user->email,
             $secret,
         );
@@ -245,7 +238,7 @@ class TwoFactorService
     {
         $this->forgetResetRequest($user);
 
-        if ($user->password_reset_at !== null) {
+        if ($user->wasPasswordResetByEmail()) {
             $user->forceFill([
                 'password_reset_at' => null,
             ])
@@ -274,6 +267,20 @@ class TwoFactorService
         $this->trustedDeviceService->forgetAllDevices($user);
     }
 
+    protected function ensureNotConfirmed(User $user, string $message): void
+    {
+        if ($user->hasConfirmedTwoFactor()) {
+            throw new LogicException($message);
+        }
+    }
+
+    protected function ensureIsEnabledFor(User $user): void
+    {
+        if (! $this->isEnabledFor($user)) {
+            throw new LogicException('Two-factor authentication is off, so there are no recovery codes to regenerate.');
+        }
+    }
+
     protected function turnOff(User $user): void
     {
         if (! $user->hasTwoFactorData()) {
@@ -285,7 +292,7 @@ class TwoFactorService
         $this->clearTwoFactorData($user);
 
         if ($wasEnabled) {
-            $user->notify(AuthConfig::notification('two_factor_changed', TwoFactorChange::Disabled));
+            $user->notify(AuthConfiguration::notification('two_factor_changed', TwoFactorChange::Disabled));
 
             $this->trustedDeviceService->forgetAllDevices($user);
 
@@ -299,6 +306,7 @@ class TwoFactorService
             $this->reloadRecoveryCodesForUpdate($user);
 
             $codes = $this->storedRecoveryCodes($user);
+
             $match = $this->matchingRecoveryCode($codes, $code);
 
             if ($match === null) {
@@ -321,7 +329,7 @@ class TwoFactorService
 
     protected function setupSecret(User $user): ?string
     {
-        if (! $this->hasSecret($user) || Session::get(static::SETUP_KEY) !== $this->setupFingerprint($user)) {
+        if (! $this->hasSecret($user) || Session::get($this->setupKey()) !== $this->setupFingerprint($user)) {
             return null;
         }
 
@@ -357,12 +365,12 @@ class TwoFactorService
 
     protected function freshRecoveryCodes(): string
     {
-        return $this->encryptRecoveryCodes(array_map($this->freshRecoveryCode(...), range(1, AuthConfig::integer('two_factor.recovery_code_count'))));
+        return $this->encryptRecoveryCodes(array_map($this->freshRecoveryCode(...), range(1, AuthConfiguration::integer('two_factor.recovery_code_count'))));
     }
 
     protected function freshRecoveryCode(): string
     {
-        $length = AuthConfig::integer('two_factor.recovery_code_length');
+        $length = AuthConfiguration::integer('two_factor.recovery_code_length');
 
         return Str::random($length).'-'.Str::random($length);
     }
@@ -388,6 +396,7 @@ class TwoFactorService
     protected function accepted(User $user): void
     {
         $this->clearThrottle($user);
+
         $this->secondFactorProven($user);
     }
 
@@ -437,7 +446,7 @@ class TwoFactorService
 
     protected function usedCodesKey(User $user): string
     {
-        return AuthConfig::string('two_factor.cache_prefix').'.used.'.$user->getKey().'.'.substr($this->setupFingerprint($user), 0, 16);
+        return AuthConfiguration::string('two_factor.cache_prefix').'.used.'.$user->getKey().'.'.substr($this->setupFingerprint($user), 0, $this->usedCodesFingerprintLength());
     }
 
     protected function usedCodesLifetimeInSeconds(): int
@@ -491,7 +500,7 @@ class TwoFactorService
     protected function qrCodeWriter(): Writer
     {
         return new Writer(new ImageRenderer(
-            new RendererStyle(AuthConfig::integer('two_factor.qr_code.size_in_pixels'), 0, null, null, Fill::uniformColor(
+            new RendererStyle(AuthConfiguration::integer('two_factor.qr_code.size_in_pixels'), $this->qrCodeMargin(), null, null, Fill::uniformColor(
                 $this->qrCodeColour('background'),
                 $this->qrCodeColour('foreground'),
             )),
@@ -501,7 +510,7 @@ class TwoFactorService
 
     protected function qrCodeColour(string $layer): Rgb
     {
-        [$red, $green, $blue] = array_map(intval(...), AuthConfig::array('two_factor.qr_code.'.$layer));
+        [$red, $green, $blue] = array_map(intval(...), AuthConfiguration::array('two_factor.qr_code.'.$layer));
 
         return new Rgb($red, $green, $blue);
     }
@@ -539,6 +548,7 @@ class TwoFactorService
             ->value('two_factor_recovery_codes');
 
         $user->setAttribute('two_factor_recovery_codes', $stored);
+
         $user->syncOriginalAttribute('two_factor_recovery_codes');
     }
 
@@ -552,5 +562,20 @@ class TwoFactorService
         }
 
         return Arr::first($codes, fn (string $stored): bool => hash_equals($stored, $code));
+    }
+
+    protected function setupKey(): string
+    {
+        return 'haztakki-auth.two_factor_setup';
+    }
+
+    protected function usedCodesFingerprintLength(): int
+    {
+        return 16;
+    }
+
+    protected function qrCodeMargin(): int
+    {
+        return 0;
     }
 }

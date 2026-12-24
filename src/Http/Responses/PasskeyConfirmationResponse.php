@@ -10,12 +10,16 @@ use Haztakki\Auth\Services\IdentityConfirmationService;
 use Haztakki\Auth\Services\TwoFactorService;
 use Haztakki\Auth\Support\CurrentGuard;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\App;
 use Laravel\Passkeys\Http\Responses\PasskeyConfirmationResponse as BasePasskeyConfirmationResponse;
 use Symfony\Component\HttpFoundation\Response;
 
 class PasskeyConfirmationResponse extends BasePasskeyConfirmationResponse
 {
+    public function __construct(
+        protected readonly TwoFactorService $twoFactorService,
+        protected readonly IdentityConfirmationService $identityConfirmationService,
+    ) {}
+
     /**
      * @param  Request  $request
      */
@@ -24,9 +28,9 @@ class PasskeyConfirmationResponse extends BasePasskeyConfirmationResponse
         $user = CurrentGuard::user();
 
         if ($user instanceof User) {
-            App::make(TwoFactorService::class)->secondFactorProven($user);
+            $this->twoFactorService->secondFactorProven($user);
 
-            App::make(IdentityConfirmationService::class)->markConfirmed($user, ConfirmationMethod::Passkey);
+            $this->identityConfirmationService->markConfirmed($user, ConfirmationMethod::Passkey);
         }
 
         return parent::toResponse($request);

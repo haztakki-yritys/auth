@@ -7,9 +7,7 @@ namespace Haztakki\Auth\Support;
 use Haztakki\Auth\Models\DeviceSession;
 use SensitiveParameter;
 
-/**
- * A token just issued. This is the only time the plain token exists, as only its HMAC is stored.
- */
+// This is the only time the plain token exists, as only its HMAC is stored.
 readonly class NewDeviceToken
 {
     public function __construct(

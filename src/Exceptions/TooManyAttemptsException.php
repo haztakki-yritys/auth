@@ -12,27 +12,21 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Response;
 use Illuminate\Validation\ValidationException;
 
-/**
- * An attempt refused until a limit lets it through again. A form shows its message as it
- * shows any other error. A JSON answer is a 429 with Retry-After and a code instead.
- */
+// A form shows its message as it shows any other error, but a
+// JSON answer is a 429 with Retry-After and a code instead.
 class TooManyAttemptsException extends ValidationException
 {
-    public const string CODE = 'too_many_attempts';
-
     /**
      * @var int
      */
     public $status = 429;
 
-    /**
-     * Seconds until the attempt may be made again.
-     */
     public int $retryAfter = 1;
 
     public static function after(int $seconds, string $field, string $message): static
     {
         $exception = static::withMessages([$field => $message]);
+
         $exception->retryAfter = max(1, $seconds);
 
         return $exception;
@@ -46,7 +40,7 @@ class TooManyAttemptsException extends ValidationException
 
         return Response::json([
             'message' => $this->getMessage(),
-            'code' => static::CODE,
+            'code' => $this->errorCode(),
             'errors' => $this->errors(),
         ], $this->status, [
             'Retry-After' => (string) $this->retryAfter,
@@ -54,13 +48,18 @@ class TooManyAttemptsException extends ValidationException
         ]);
     }
 
-    /**
-     * Whether the application answers this request with JSON, as its exception handler
-     * decides, so routes it renders as JSON whatever the Accept header get one too.
-     */
+    public function errorCode(): string
+    {
+        return 'too_many_attempts';
+    }
+
+    // The exception handler decides, so a route it renders as
+    // JSON whatever the Accept header gets JSON here too.
     protected function rendersJson(Request $request): bool
     {
-        /** @var ExceptionHandler $handler */
+        /**
+         * @var ExceptionHandler $handler
+         */
         $handler = App::make(ExceptionHandler::class);
 
         if (! $handler instanceof Handler) {

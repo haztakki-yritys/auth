@@ -7,6 +7,9 @@ namespace Haztakki\Auth\Models\Concerns;
 use Haztakki\Auth\Enums\InvitationMethod;
 use Haztakki\Auth\Services\ReclaimableEmailService;
 use Haztakki\Auth\Support\Errors;
+use Illuminate\Database\Eloquent\Attributes\Initialize;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\App;
@@ -49,12 +52,13 @@ trait HasAuthAttributes
     public static function emailIsInUse(string $email, Model|int|string|null $except = null): bool
     {
         $email = static::normaliseEmail($email);
+
         $except = $except instanceof Model ? $except->getKey() : $except;
 
         return static::query()
-            ->where(fn ($query) => $query->where('email', $email)
+            ->where(fn (Builder $query): Builder => $query->where('email', $email)
                 ->orWhereIn($query->getModel()->getQualifiedKeyName(), App::make(ReclaimableEmailService::class)->holders($email)))
-            ->when($except !== null, fn ($query) => $query->whereKeyNot($except))
+            ->when($except !== null, fn (Builder $query): Builder => $query->whereKeyNot($except))
             ->exists();
     }
 
@@ -104,7 +108,8 @@ trait HasAuthAttributes
         ]);
     }
 
-    protected function initializeHasAuthAttributes(): void
+    #[Initialize]
+    protected function initialiseAuthAttributes(): void
     {
         $this->mergeFillable([
             'name',
@@ -134,6 +139,15 @@ trait HasAuthAttributes
         ]);
 
         $this->attributes['pending_phone_removal'] ??= false;
+    }
+
+    /**
+     * @param  Builder<static>  $query
+     */
+    #[Scope]
+    protected function withPhone(Builder $query, string $phone): void
+    {
+        $query->where('phone', $phone);
     }
 
     /**

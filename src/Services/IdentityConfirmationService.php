@@ -5,10 +5,16 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Haztakki\Auth\Enums\ConfirmationMethod;
+use Haztakki\Auth\Enums\Feature;
+use Haztakki\Auth\Models\SocialAccount;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Social\SocialIdentity;
+use Haztakki\Auth\Social\SocialProviderFactory;
 use Haztakki\Auth\Support\CurrentGuard;
 use Haztakki\Auth\Support\Errors;
 use Haztakki\Auth\Support\PasskeyOptions;
+use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Date;
 use SensitiveParameter;
 
 class IdentityConfirmationService
@@ -16,67 +22,83 @@ class IdentityConfirmationService
     public function __construct(
         protected ThrottleService $throttleService,
         protected TwoFactorService $twoFactorService,
-        protected ConfirmationSession $confirmationSession,
+        protected ConfirmationSessionService $confirmationSessionService,
         protected PasskeyService $passkeyService,
     ) {}
 
     public function confirmPassword(User $user, #[SensitiveParameter] string $password): void
     {
-        $this->throttleService->hitAll($this->confirmationSession->limiters($user), 'password');
+        $this->throttleService->hitAll($this->confirmationSessionService->limiters($user), 'password');
 
         if (! CurrentGuard::provider()->validateCredentials($user, ['password' => $password])) {
-            throw Errors::on('password', 'The password is incorrect.');
+            throw Errors::on('password', 'haztakki-auth::identity_confirmation.password_incorrect');
         }
 
-        $this->confirmationSession->markConfirmed($user, ConfirmationMethod::Password);
+        $this->confirmationSessionService->markConfirmed($user, ConfirmationMethod::Password);
     }
 
     public function confirmTwoFactorCode(User $user, #[SensitiveParameter] string $code): void
     {
-        $this->throttleService->hitAll($this->confirmationSession->limiters($user), 'code');
+        $this->throttleService->hitAll($this->confirmationSessionService->limiters($user), 'code');
 
         if (! $this->twoFactorService->isEnabledFor($user) || ! $this->twoFactorService->verifyCodeOrRecoveryCode($user, $code)) {
             throw Errors::codeIncorrect();
         }
 
-        $this->confirmationSession->markConfirmed($user, ConfirmationMethod::TwoFactor);
+        $this->confirmationSessionService->markConfirmed($user, ConfirmationMethod::TwoFactor);
     }
 
-    /**
-     * The first step of confirming with a passkey, for an application. Browsers use laravel/passkeys' confirm route.
-     */
+    // Browsers confirm with laravel/passkeys' own route, so this is for applications.
     public function passkeyOptions(User $user): PasskeyOptions
     {
         return $this->passkeyService->confirmationOptions($user);
     }
 
     /**
-     * The second step, with the challenge from passkeyOptions(). A passkey counts as a second factor.
-     *
      * @param  array<array-key, mixed>  $credential
      */
     public function confirmPasskey(User $user, #[SensitiveParameter] string $challenge, array $credential): void
     {
-        $this->throttleService->hitAll($this->confirmationSession->limiters($user), 'credential');
+        $this->throttleService->hitAll($this->confirmationSessionService->limiters($user), 'credential');
 
         $this->passkeyService->confirm($user, $challenge, $credential);
 
         $this->twoFactorService->secondFactorProven($user);
-        $this->confirmationSession->markConfirmed($user, ConfirmationMethod::Passkey);
+
+        $this->confirmationSessionService->markConfirmed($user, ConfirmationMethod::Passkey);
+    }
+
+    public function confirmSocial(User $user, SocialIdentity $identity): void
+    {
+        Feature::SocialSignIn->ensureEnabled();
+
+        $this->throttleService->hitAll($this->confirmationSessionService->limiters($user), 'provider');
+
+        $account = App::make(SocialSignInService::class)->linkedAccount($identity);
+
+        if (! $account instanceof SocialAccount || ! $account->isFor($user)) {
+            throw Errors::on('provider', 'haztakki-auth::social.not_yours', [
+                'provider' => App::make(SocialProviderFactory::class)->displayName($identity->provider),
+            ]);
+        }
+
+        $account->forceFill(['last_used_at' => Date::now()])->save();
+
+        $this->confirmationSessionService->markConfirmed($user, ConfirmationMethod::Social);
     }
 
     public function isConfirmed(User $user): bool
     {
-        return $this->confirmationSession->isConfirmed($user);
+        return $this->confirmationSessionService->isConfirmed($user);
     }
 
     public function isConfirmedWithSecondFactor(User $user): bool
     {
-        return $this->confirmationSession->isConfirmedWithSecondFactor($user);
+        return $this->confirmationSessionService->isConfirmedWithSecondFactor($user);
     }
 
     public function markConfirmed(User $user, ConfirmationMethod $method): void
     {
-        $this->confirmationSession->markConfirmed($user, $method);
+        $this->confirmationSessionService->markConfirmed($user, $method);
     }
 }

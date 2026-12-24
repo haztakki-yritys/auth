@@ -5,9 +5,11 @@
 - [SMS](#sms)
 - [Emailed codes](#emailed-codes)
 - [Signing in with a device](#signing-in-with-a-device)
+- [Applications](#applications)
 - [Two-factor codes](#two-factor-codes)
 - [Security emails](#security-emails)
 - [The security log](#the-security-log)
+- [Providers](#providers)
 - [Confirming identity](#confirming-identity)
 
 ## Introduction
@@ -20,6 +22,8 @@ Add the `InteractsWithAuth` trait to your base test case:
 
 ```php
 <?php
+
+declare(strict_types=1);
 
 namespace Tests;
 
@@ -92,6 +96,7 @@ The device's user agent is Safari on macOS unless you pass your own as the secon
 $device = $this->actingAsDevice($user, ['drive:read']);
 
 $this->getJson('/api/files')->assertOk();
+
 $this->postJson('/api/files')->assertForbidden();
 ```
 
@@ -105,7 +110,9 @@ To test proofs themselves, send the request yourself, signed with a `DpopKey`:
 use Haztakki\Auth\Testing\DpopKey;
 
 $key = new DpopKey;
+
 $token = $this->signInWithClient($user, $this->fakeClient(key: $key))->token->token;
+
 $url = 'https://example.test/api/files';
 
 $this->getJson($url, [
@@ -142,7 +149,9 @@ use Haztakki\Auth\Enums\ConfirmationMethod;
 $user = User::factory()->create();
 
 $this->confirmIdentity($user, ConfirmationMethod::Password);
+
 $user->enableTwoFactor();
+
 $user->confirmTwoFactor($this->twoFactorCode($user));
 ```
 
@@ -186,6 +195,19 @@ $this->assertSecurityNotLogged($user, 'two_factor_disabled');
 ```
 
 You can pass an event class instead of a type, such as `Haztakki\Auth\Events\PasswordChanged::class`. A misspelt class then fails the test, where a misspelt type would let `assertSecurityNotLogged()` pass quietly. A class that isn't a security event, such as the `PasswordChanged` notification, also fails.
+
+## Providers
+
+`FakeSocialProvider` stands in for a [provider](social-sign-in.md). Register it under the name your code uses, and choose who it signs in as:
+
+```php
+use Haztakki\Auth\Testing\FakeSocialProvider;
+
+$provider = FakeSocialProvider::register('apple', 'Apple')
+    ->signsInAs('001234.abcd', 'ada@example.com', emailVerified: true, name: 'Ada');
+```
+
+It answers both the redirect and the token. `fails()` makes it refuse the person, and `withoutRedirect()` or `withoutTokens()` makes it support only one of the two. After a token sign-in, `$provider->token` and `$provider->nonce` hold what it was sent.
 
 ## Confirming identity
 

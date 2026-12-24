@@ -34,13 +34,15 @@ Your user model must extend the package's `User`:
 ```php
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
 use Haztakki\Auth\Models\User as Authenticatable;
 
-class User extends Authenticatable
+final class User extends Authenticatable
 {
-    // ...
+    // …
 }
 ```
 
@@ -64,7 +66,7 @@ php artisan vendor:publish --tag=haztakki-auth-migrations
 php artisan migrate
 ```
 
-Auth expects the `users` table from Laravel's default migration, with its `name`, `email`, `email_verified_at`, `password`, and `remember_token` columns. The migrations add Auth's columns to that table. They also create the `device_sessions`, `one_time_codes`, `passkeys`, `reclaimable_emails`, `recognised_devices`, and `security_events` tables, with the identifier's column on `device_sessions` and `passkeys`. Each migration makes one change and has no `down()`, as migrations only go forward.
+Auth expects the `users` table from Laravel's default migration, with its `name`, `email`, `email_verified_at`, `password`, and `remember_token` columns. The migrations add Auth's columns to that table. They also create the `device_sessions`, `one_time_codes`, `passkeys`, `reclaimable_emails`, `recognised_devices`, `security_events`, and `social_accounts` tables, with the identifier's column on `device_sessions` and `passkeys`. Each migration makes one change and has no `down()`, as migrations only go forward.
 
 > [!WARNING]
 > Don't publish laravel/passkeys' own migration. Auth's migrations create the passkeys table.

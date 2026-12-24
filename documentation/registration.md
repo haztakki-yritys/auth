@@ -12,6 +12,8 @@
 ```php
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers\Auth;
 
 use Haztakki\Auth\Rules\DefaultPassword;
@@ -20,8 +22,9 @@ use Haztakki\Auth\Services\RegistrationService;
 use Haztakki\Auth\Services\SignInRedirectService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Redirect;
 
-class RegisterController
+final class RegisterController
 {
     public function store(Request $request, RegistrationService $registrationService, SignInRedirectService $signInRedirectService): RedirectResponse
     {
@@ -33,7 +36,7 @@ class RegisterController
 
         $registrationService->register($input, $request->boolean('remember'), $request);
 
-        return redirect()->to($signInRedirectService->home());
+        return Redirect::to($signInRedirectService->home());
     }
 }
 ```

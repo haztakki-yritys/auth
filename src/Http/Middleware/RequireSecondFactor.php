@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Http\Middleware;
 
 use Closure;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Services\IdentityConfirmationService;
 use Haztakki\Auth\Support\CurrentDevice;
@@ -41,12 +41,12 @@ class RequireSecondFactor
         // An application can't follow a redirect to a confirmation page, so it always gets JSON.
         if ($request->expectsJson() || CurrentDevice::isToken($request)) {
             return ResponseFactory::json([
-                'message' => Lang::get('Confirm it\'s you first.'),
+                'message' => Lang::get('haztakki-auth::identity_confirmation.required'),
                 'code' => 'identity_confirmation_required',
                 'method' => $twoFactor ? 'second_factor' : 'password',
             ], 423);
         }
 
-        return Redirect::guest(AuthConfig::route($twoFactor ? 'identity_confirm' : 'password_confirm'));
+        return Redirect::guest(AuthConfiguration::route($twoFactor ? 'identity_confirm' : 'password_confirm'));
     }
 }

@@ -14,18 +14,20 @@ Auth handles changing a password while signed in, and resetting a forgotten one 
 ```php
 use Haztakki\Auth\Rules\DefaultPassword;
 
-public function update(Request $request): RedirectResponse
+public function update(Request $request, #[CurrentUser] User $user): RedirectResponse
 {
     $request->validate([
         'current_password' => ['required', 'current_password'],
         'password' => ['required', 'string', 'confirmed', new DefaultPassword],
     ]);
 
-    $request->user()->changePassword($request->string('password')->toString());
+    $user->changePassword($request->string('password')->toString());
 
-    return back()->with('status', 'Password changed.');
+    return Redirect::back()->with('status', 'Password changed.');
 }
 ```
+
+An account made by a [provider](social-sign-in.md#accounts-without-a-password) has no password, so `current_password` can never pass. When `hasPassword()` is `false`, offer to set one, and protect the page with a recent [identity confirmation](confirming-identity.md) instead.
 
 Changing a password signs out every other device, and emails the person. With the `device_sessions` feature [off](devices.md#without-device-sessions), that needs Laravel's `AuthenticateSession` middleware.
 
@@ -40,7 +42,7 @@ public function store(Request $request, PasswordService $passwordService): Redir
 
     $passwordService->sendResetLink($request->string('email')->toString(), $request);
 
-    return back()->with('status', "If that address has an account, we've sent it a link.");
+    return Redirect::back()->with('status', "If that address has an account, we've sent it a link.");
 }
 ```
 
@@ -50,7 +52,7 @@ The link points at your `password.reset` route. See [Routes](routes.md).
 
 ## Resetting a password
 
-`reset()` takes the credentials, a [remember me](remember-me.md) choice and the request, as for every way of signing in. It returns a [sign-in result](signing-in.md#handling-the-result):
+`reset()` takes the credentials, a [remember me](remember-me.md) choice, and the request, as for every way of signing in. It returns a [sign-in result](signing-in.md#handling-the-result):
 
 ```php
 use Haztakki\Auth\Enums\SignInResult;
@@ -70,15 +72,15 @@ public function store(Request $request, PasswordService $passwordService, SignIn
     $result = $passwordService->reset($credentials, $request->boolean('remember'), $request);
 
     return match ($result) {
-        SignInResult::SignedIn => redirect()->to($signInRedirectService->home()),
-        SignInResult::TwoFactorRequired => redirect()->route('two-factor.challenge'),
-        SignInResult::DeviceVerificationRequired => redirect()->route('login.device'),
+        SignInResult::SignedIn => Redirect::to($signInRedirectService->home()),
+        SignInResult::TwoFactorRequired => Redirect::route('two-factor.challenge'),
+        SignInResult::DeviceVerificationRequired => Redirect::route('login.device'),
     };
 }
 ```
 
 `reset()` saves the new password, signs out every other device, and emails the person. Accounts with two-factor authentication still get [the challenge](signing-in.md#the-two-factor-challenge). A reset skips the [new device check](signing-in.md#new-device-checks). An invalid or expired token throws a `ValidationException`.
 
-A reset doesn't remove passkeys, the phone number, or two-factor authentication, unless the email address had never been verified. To secure an account someone else has used, call [`secureAccount()`](devices.md#signing-someone-out-as-an-admin) instead.
+A reset doesn't remove passkeys, the phone number, or two-factor authentication, unless the email address had never been verified. To secure an account someone else has used, call [`secureAccount()`](devices.md#signing-someone-out-as-an-administrator) instead.
 
 `SignInRedirectService::home()` returns your [home page](routes.md#the-home-page), or the sign-in page for guests.

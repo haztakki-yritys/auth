@@ -14,20 +14,20 @@ use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Queue;
 
-it('never lets a code sent for one user be used or worn out by another', function () {
+it('never lets a code sent for one user be used or worn out by another', function (): void {
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
 
     $owner = User::factory()
         ->create();
 
-    $other = User::factory()
+    $otherUser = User::factory()
         ->create();
 
     $oneTimeCodeService = App::make(OneTimeCodeService::class);
 
     $oneTimeCodeService->sendVerification($owner, '+358401234567');
 
-    expect($oneTimeCodeService->verifySms('+358401234567', OneTimeCodePurpose::VerifyPhone, $sms->lastCode(), $other))
+    expect($oneTimeCodeService->verifySms('+358401234567', OneTimeCodePurpose::VerifyPhone, $sms->lastCode(), $otherUser))
         ->toBeNull()
         ->and(OneTimeCode::query()->sole()->attempts)
         ->toBe(0)
@@ -35,8 +35,9 @@ it('never lets a code sent for one user be used or worn out by another', functio
         ->toBeInstanceOf(OneTimeCode::class);
 });
 
-it('refuses a code after the allowed number of tries, even the right one', function () {
+it('refuses a code after the allowed number of tries, even the right one', function (): void {
     Config::set('haztakki-auth.one_time_codes.max_attempts', 2);
+
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
 
     $user = User::factory()
@@ -45,7 +46,9 @@ it('refuses a code after the allowed number of tries, even the right one', funct
     $oneTimeCodeService = App::make(OneTimeCodeService::class);
 
     $oneTimeCodeService->sendVerification($user, '+358401234567');
+
     $oneTimeCodeService->verifySms('+358401234567', OneTimeCodePurpose::VerifyPhone, '000000', $user);
+
     $oneTimeCodeService->verifySms('+358401234567', OneTimeCodePurpose::VerifyPhone, '000001', $user);
 
     expect($oneTimeCodeService->verifySms('+358401234567', OneTimeCodePurpose::VerifyPhone, $sms->lastCode(), $user))
@@ -54,7 +57,7 @@ it('refuses a code after the allowed number of tries, even the right one', funct
         ->toBe(2);
 });
 
-it('accepts a code only once', function () {
+it('accepts a code only once', function (): void {
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
 
     $user = User::factory()
@@ -70,7 +73,7 @@ it('accepts a code only once', function () {
         ->toBeNull();
 });
 
-it('sends sign-in codes by SMS from the queue, encrypted', function () {
+it('sends sign-in codes by SMS from the queue, encrypted', function (): void {
     Queue::fake();
 
     User::factory()

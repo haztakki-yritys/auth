@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\DeviceSessionEndReason;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Events\AccountDeleted;
@@ -36,14 +36,14 @@ class AccountDeletionService
             return;
         }
 
-        $deletesAt = Date::now()->addDays(AuthConfig::integer('account_deletion.grace_period_in_days'));
+        $deletesAt = Date::now()->addDays(AuthConfiguration::integer('account_deletion.grace_period_in_days'));
 
         $user->forceFill([
             'deletion_scheduled_at' => $deletesAt,
         ])
             ->save();
 
-        $user->notify(AuthConfig::notification('account_deletion_scheduled', $deletesAt));
+        $user->notify(AuthConfiguration::notification('account_deletion_scheduled', $deletesAt));
 
         AccountDeletionScheduled::dispatch($user, $deletesAt);
     }
@@ -56,7 +56,7 @@ class AccountDeletionService
             return false;
         }
 
-        $user->notify(AuthConfig::notification('account_deletion_cancelled'));
+        $user->notify(AuthConfiguration::notification('account_deletion_cancelled'));
 
         AccountDeletionCancelled::dispatch($user);
 
@@ -84,7 +84,7 @@ class AccountDeletionService
         $deleted = 0;
 
         $this->dueQuery()
-            ->select((new (AuthConfig::userModel()))->getQualifiedKeyName())
+            ->select((new (AuthConfiguration::userModel()))->getQualifiedKeyName())
             ->lazyById()
             ->each(function (User $due) use (&$deleted): void {
                 if ($this->deleteIfStillDue($due->getKey())) {
@@ -113,13 +113,16 @@ class AccountDeletionService
                     AccountDeleting::dispatch($user);
 
                     $sessions = $this->deviceSessionService->forUser($user);
+
                     $email = $user->email;
 
                     if ($user->delete() !== true) {
                         throw new AccountNotDeleted;
                     }
 
-                    $user->getConnection()->afterCommit(fn () => $this->finishDeletion($sessions, $key, $email));
+                    $user->getConnection()->afterCommit(function () use ($sessions, $key, $email): void {
+                        $this->finishDeletion($sessions, $key, $email);
+                    });
 
                     return true;
                 });
@@ -146,20 +149,20 @@ class AccountDeletionService
         }
     }
 
+    // The foreign key has usually removed the rows with the
+    // account already, so each one is said to have ended
+    // without asking whether this delete removed it.
     /**
-     * The foreign key has usually removed the rows with the account already, so each
-     * one is said to have ended without asking whether this delete removed it.
-     *
      * @param  EloquentCollection<int, DeviceSession>  $sessions
      */
     protected function endSessions(EloquentCollection $sessions): void
     {
-        AuthConfig::deviceSessionModel()::query()
+        AuthConfiguration::deviceSessionModel()::query()
             ->whereKey($sessions->modelKeys())
             ->delete();
 
         foreach ($sessions as $deviceSession) {
-            if ($deviceSession->session_id !== null) {
+            if ($deviceSession->hasSession()) {
                 StoredSession::end($deviceSession->session_id);
             }
 
@@ -172,7 +175,7 @@ class AccountDeletionService
      */
     protected function dueQuery(): Builder
     {
-        return AuthConfig::userModel()::query()->where('deletion_scheduled_at', '<=', Date::now());
+        return AuthConfiguration::userModel()::query()->where('deletion_scheduled_at', '<=', Date::now());
     }
 
     protected function clear(User $user): bool

@@ -5,17 +5,21 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\Feature;
+use Haztakki\Auth\Enums\TokenKeyUse;
 use Haztakki\Auth\Enums\UnrecognisedSignInReason;
 use Haztakki\Auth\Events\SignedInFromNewDevice;
 use Haztakki\Auth\Models\RecognisedDevice;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Social\SocialProviderFactory;
 use Haztakki\Auth\Support\RequestDetails;
+use Haztakki\Auth\Support\SignInRequest;
 use Haztakki\Auth\Support\TokenKeys;
 use Haztakki\Auth\Support\TokenString;
 use Haztakki\Auth\Support\UserCookie;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
@@ -35,25 +39,21 @@ class SignInHistoryService
         }
 
         $deviceId = $this->deviceId($request);
+
         $device = $this->recognisedDevice($user, $deviceId);
+
         $reason = $this->alertReason($device, $request);
 
         $this->saveSighting($user, $device, $deviceId, $request);
 
         if ($alert && $reason !== null) {
-            SignedInFromNewDevice::dispatch($user, $reason);
-
-            if (Feature::SignInAlerts->isEnabled()) {
-                $this->sendAlert($user, $request, $reason);
-            }
+            $this->announceNewDevice($user, $request, $reason);
         }
     }
 
+    // An application keeps a device key in place of the cookie a browser keeps.
     /**
      * @internal
-     *
-     * Records an application's sign-in by the device key it keeps in place of a cookie, and returns the
-     * key it should keep: the one it sent if valid, or a new one. Only an HMAC of the key is stored.
      */
     public function recordClient(User $user, Request $request, #[SensitiveParameter] ?string $deviceKey, bool $alert = true): ?string
     {
@@ -73,18 +73,14 @@ class SignInHistoryService
             // Stored again under the current key, in case it was found under a previous one.
             $device->forceFill([
                 ...$this->sighting($request, $device->country),
-                'device_id' => TokenKeys::hash($deviceKey, TokenKeys::DEVICE_KEYS),
+                'device_id' => TokenKeys::hash($deviceKey, TokenKeyUse::DeviceKeys),
             ])->save();
         } else {
-            $this->saveSighting($user, null, TokenKeys::hash($deviceKey, TokenKeys::DEVICE_KEYS), $request);
+            $this->saveSighting($user, null, TokenKeys::hash($deviceKey, TokenKeyUse::DeviceKeys), $request);
         }
 
         if ($alert && $reason !== null) {
-            SignedInFromNewDevice::dispatch($user, $reason);
-
-            if (Feature::SignInAlerts->isEnabled()) {
-                $this->sendAlert($user, $request, $reason);
-            }
+            $this->announceNewDevice($user, $request, $reason);
         }
 
         return $deviceKey;
@@ -112,8 +108,8 @@ class SignInHistoryService
      */
     public function prune(): int
     {
-        return AuthConfig::recognisedDeviceModel()::query()
-            ->where('last_seen_at', '<', Date::now()->subDays(AuthConfig::integer('recognised_devices.retention_in_days')))
+        return AuthConfiguration::recognisedDeviceModel()::query()
+            ->where('last_seen_at', '<', Date::now()->subDays(AuthConfiguration::integer('recognised_devices.retention_in_days')))
             ->delete();
     }
 
@@ -124,7 +120,7 @@ class SignInHistoryService
         }
 
         foreach (TokenKeys::all() as $key) {
-            $device = $this->recognisedDevice($user, TokenKeys::hash($deviceKey, TokenKeys::DEVICE_KEYS, $key));
+            $device = $this->recognisedDevice($user, TokenKeys::hash($deviceKey, TokenKeyUse::DeviceKeys, $key));
 
             if ($device instanceof RecognisedDevice) {
                 return $device;
@@ -136,7 +132,7 @@ class SignInHistoryService
 
     protected function cookieName(): string
     {
-        return AuthConfig::string('recognised_devices.cookie');
+        return AuthConfiguration::string('recognised_devices.cookie');
     }
 
     protected function recordsDevices(): bool
@@ -161,7 +157,7 @@ class SignInHistoryService
 
     protected function deviceCookieLifetimeInMinutes(): int
     {
-        return min(AuthConfig::integer('recognised_devices.cookie_lifetime_in_minutes'), UserCookie::BROWSER_COOKIE_LIMIT_IN_MINUTES);
+        return min(AuthConfiguration::integer('recognised_devices.cookie_lifetime_in_minutes'), UserCookie::browserCookieLimitInMinutes());
     }
 
     protected function recognisedDevice(User $user, string $deviceId): ?RecognisedDevice
@@ -174,10 +170,10 @@ class SignInHistoryService
     protected function alertReason(?RecognisedDevice $device, Request $request): ?UnrecognisedSignInReason
     {
         if (! $device instanceof RecognisedDevice) {
-            return AuthConfig::boolean('recognised_devices.alert_on_new_device') ? UnrecognisedSignInReason::Device : null;
+            return AuthConfiguration::boolean('recognised_devices.alert_on_new_device') ? UnrecognisedSignInReason::Device : null;
         }
 
-        return AuthConfig::boolean('recognised_devices.alert_on_new_country') && $this->changedCountry($device, $this->country($request))
+        return AuthConfiguration::boolean('recognised_devices.alert_on_new_country') && $this->changedCountry($device, $this->country($request))
             ? UnrecognisedSignInReason::Location
             : null;
     }
@@ -219,19 +215,38 @@ class SignInHistoryService
         ];
     }
 
+    protected function announceNewDevice(User $user, Request $request, UnrecognisedSignInReason $reason): void
+    {
+        SignedInFromNewDevice::dispatch($user, $reason);
+
+        if (Feature::SignInAlerts->isEnabled()) {
+            $this->sendAlert($user, $request, $reason);
+        }
+    }
+
     protected function sendAlert(User $user, Request $request, UnrecognisedSignInReason $reason): void
     {
-        $notification = AuthConfig::notification(
+        $notification = AuthConfiguration::notification(
             'unrecognised_sign_in',
             $reason,
             Date::now(),
             RequestDetails::ip($request->ip()),
             RequestDetails::userAgent($request->userAgent()),
             $this->country($request),
+            $this->providerName(),
         );
 
         // Sent once the sign-in is saved, so one that fails part-way sends no email.
-        $user->getConnection()->afterCommit(fn () => $user->notify($notification));
+        $user->getConnection()->afterCommit(function () use ($user, $notification): void {
+            $user->notify($notification);
+        });
+    }
+
+    protected function providerName(): ?string
+    {
+        $provider = SignInRequest::provider();
+
+        return $provider === null ? null : App::make(SocialProviderFactory::class)->displayName($provider);
     }
 
     protected function cookieDeviceId(Request $request): ?string

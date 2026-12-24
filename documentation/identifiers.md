@@ -104,20 +104,20 @@ DeviceSession::query()
 
 ## Route model binding
 
-Models bind by the configured identifier, and `route()` fills it in:
+Models bind by the configured identifier, and `URL::route()` fills it in:
 
 ```php
 use App\Models\User;
 use Haztakki\Auth\Models\DeviceSession;
 
-Route::get('/admin/users/{user}', function (User $user) {
-    // ...
-})->name('admin.users.show');
+Route::get('/administration/users/{user}', function (User $user): View {
+    // …
+})->name('administration.users.show');
 
-route('admin.users.show', $user); // /admin/users/01JFX3…
+URL::route('administration.users.show', $user); // /administration/users/01JFX3…
 
-Route::delete('/account/devices/{deviceSession}', function (DeviceSession $deviceSession) {
-    // ...
+Route::delete('/account/devices/{deviceSession}', function (DeviceSession $deviceSession): RedirectResponse {
+    // …
 });
 ```
 
@@ -145,13 +145,15 @@ When the identifier is stored in a column, extend `ColumnIdentifier`:
 ```php
 <?php
 
+declare(strict_types=1);
+
 namespace App\Auth;
 
 use Haztakki\Auth\Identifiers\ColumnIdentifier;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Str;
 
-class PublicIdIdentifier extends ColumnIdentifier
+final class PublicIdIdentifier extends ColumnIdentifier
 {
     public function defineColumn(Blueprint $table): void
     {
@@ -184,13 +186,15 @@ Anything else implements `Haztakki\Auth\Contracts\Identifier`:
 ```php
 <?php
 
+declare(strict_types=1);
+
 namespace App\Auth;
 
 use Haztakki\Auth\Contracts\Identifier;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
-class HandleIdentifier implements Identifier
+final class HandleIdentifier implements Identifier
 {
     public function name(): string
     {

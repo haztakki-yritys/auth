@@ -19,7 +19,7 @@ beforeEach(function (): void {
     Notification::fake();
 });
 
-it('lets a user change their own password', function () {
+it('lets a user change their own password', function (): void {
     $user = User::factory()
         ->create();
 
@@ -30,11 +30,12 @@ it('lets a user change their own password', function () {
     Notification::assertSentTo($user, PasswordChanged::class);
 });
 
-it('lets a user turn two-factor on and off', function () {
+it('lets a user turn two-factor on and off', function (): void {
     $user = User::factory()
         ->create();
 
     $this->confirmIdentity($user, ConfirmationMethod::Password);
+
     $user->enableTwoFactor();
 
     expect($user->hasTwoFactorEnabled())
@@ -52,6 +53,7 @@ it('lets a user turn two-factor on and off', function () {
         ->toBeTrue();
 
     $this->confirmIdentity($user);
+
     $user->disableTwoFactor();
 
     expect($user->hasTwoFactorEnabled())->toBeFalse();
@@ -59,7 +61,7 @@ it('lets a user turn two-factor on and off', function () {
     Notification::assertSentToTimes($user, TwoFactorChanged::class, 2);
 });
 
-it('lets a user update their profile and confirm a new phone number', function () {
+it('lets a user update their profile and confirm a new phone number', function (): void {
     $sms = App::instance(SmsTransport::class, new FakeSmsTransport);
 
     $user = User::factory()
@@ -80,7 +82,7 @@ it('lets a user update their profile and confirm a new phone number', function (
         ->phone->toBe('+358401234567');
 });
 
-it('lets a user sign out their other devices but never this one', function () {
+it('lets a user sign out their other devices but never this one', function (): void {
     $user = User::factory()
         ->create();
 
@@ -94,14 +96,15 @@ it('lets a user sign out their other devices but never this one', function () {
         ->for($user)
         ->create();
 
-    $other = DeviceSession::factory()
+    $otherSession = DeviceSession::factory()
         ->for($user)
         ->create();
 
     $user->signOutDevice($current->identifier());
+
     $user->signOutDevice($lost->identifier(), 'Lost phone');
 
-    expect($user->activeDevices()->modelKeys())->toEqualCanonicalizing([$current->getKey(), $other->getKey()]);
+    expect($user->activeDevices()->modelKeys())->toEqualCanonicalizing([$current->getKey(), $otherSession->getKey()]);
 
     $user->signOutOtherDevices();
 

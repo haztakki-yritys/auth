@@ -20,11 +20,11 @@ class TwoFactorResetRequested extends QueuedMailNotification
     public function toMail(object $notifiable): MailMessage
     {
         return (new UnbrandedMailMessage)
-            ->notice(Lang::get('Someone asked to turn off two-factor authentication'))
-            ->line(Lang::get('It can be turned off after :time, from a link sent to this address.', [
-                'time' => MailTime::format($this->availableAt),
+            ->notice(Lang::get('haztakki-auth::emails.two_factor_reset_requested.subject'))
+            ->line(Lang::get('haztakki-auth::emails.two_factor_reset_requested.available_at', [
+                'time' => MailTime::format($this->availableAt, $notifiable),
             ]))
-            ->line(Lang::get('If this wasn\'t you, cancel it now and reset your password.'))
-            ->action(Lang::get('Cancel'), $this->cancelUrl);
+            ->line(Lang::get('haztakki-auth::emails.two_factor_reset_requested.warning'))
+            ->action(Lang::get('haztakki-auth::emails.two_factor_reset_requested.action'), $this->cancelUrl);
     }
 }

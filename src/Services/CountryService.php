@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Support\RequestDetails;
 use Illuminate\Container\Attributes\Scoped;
 use Illuminate\Http\Client\Response;
@@ -52,7 +52,7 @@ class CountryService
 
     protected function baseUrl(): ?string
     {
-        return AuthConfig::nullableString('countries.url');
+        return AuthConfiguration::nullableString('countries.url');
     }
 
     protected function rememberCountryCode(string $ip): ?string
@@ -74,7 +74,7 @@ class CountryService
 
     protected function cacheKey(string $ip): string
     {
-        return AuthConfig::string('countries.cache_prefix').'.'.hash('sha256', $this->lookupKey($ip));
+        return AuthConfiguration::string('countries.cache_prefix').'.'.hash('sha256', $this->lookupKey($ip));
     }
 
     protected function validCountryCode(mixed $code): ?string
@@ -106,7 +106,7 @@ class CountryService
         }
 
         try {
-            return Http::timeout(AuthConfig::integer('countries.timeout_in_seconds'))
+            return Http::timeout(AuthConfiguration::integer('countries.timeout_in_seconds'))
                 ->acceptJson()
                 ->get(rtrim($baseUrl, '/').'/ip/'.$ip);
         } catch (Throwable) {
@@ -116,6 +116,6 @@ class CountryService
 
     protected function cacheExpiry(?string $code): CarbonInterface
     {
-        return Date::now()->addMinutes(AuthConfig::integer($code === null ? 'countries.miss_cache_lifetime_in_minutes' : 'countries.cache_lifetime_in_minutes'));
+        return Date::now()->addMinutes(AuthConfiguration::integer($code === null ? 'countries.miss_cache_lifetime_in_minutes' : 'countries.cache_lifetime_in_minutes'));
     }
 }

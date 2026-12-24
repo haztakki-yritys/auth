@@ -2,6 +2,28 @@
 
 All notable changes to this package are listed here. Versions before 1.0 may include breaking changes.
 
+## 0.7 (2026-12-24)
+
+### Added
+
+- `mail.time_format` and `mail.date_format`, the formats [emails](documentation/emails.md#times-in-emails) write times and dates in, for Carbon's `isoFormat()`. They default to `LLLL z` and `LL`.
+- `HasTimezonePreference`, in `Haztakki\Auth\Contracts`. A user model that implements it has [times in emails](documentation/emails.md#times-in-emails) shown in the zone its `preferredTimezone()` returns, before `mail.timezone`.
+- [Signing in with a provider](documentation/social-sign-in.md), such as Apple, Google, or one you write, behind the `social_sign_in` feature, which is off. Providers implement the `SocialProvider` contract and are registered under `social.providers`, or with `SocialProviderFactory::extend()`. `SocialSignInService` signs a browser in from the provider's callback, and `ClientSignInService::attemptSocial()` signs an application in with a token from the device's own sign-in sheet. Two-factor, new device checks, sign-in alerts, devices, and the security log all apply.
+- `SocialiteProvider`, which turns any Socialite driver into a provider. Install `laravel/socialite` to use it.
+- `SocialAccountService` adds, removes, and lists an account's providers, kept in a new `social_accounts` table as `SocialAccount` models. `User::socialAccounts()` is the relation. Adding and removing fire `SocialAccountLinked` and `SocialAccountUnlinked`.
+- `IdentityConfirmationService::confirmSocial()` and `ConfirmationMethod::Social`, for confirming it's them with a provider on their account.
+- `FirstFactor::Social` and `FirstFactor::SocialWithVerifiedEmail`. Only the second, a provider that verified the account's own address, skips the new device check.
+- `User::hasPassword()`.
+- `FakeSocialProvider`, a testing helper that signs in as the identity you choose.
+
+### Changed
+
+- Emails write times and dates in their own language, the recipient's when the user model implements `HasLocalePreference`, with that language's order and month names, instead of always in English. Any language Carbon knows works. Carbon writes `en` as American English, such as "Thursday, December 24, 2026 4:30 PM UTC", so use the `en_GB` locale for British English.
+- The `users` table's `password` column allows `null`, for accounts made by a provider.
+- A `signed_in` entry in the security log has the `provider` that signed the person in, and a sign-in alert names it. `UnrecognisedSignIn` takes it as a last `?string $provider` argument.
+- Reclaiming an account removes its providers, and lists `social_accounts` in what it `removed`.
+- The package's copy, in emails, SMS messages, form errors, and JSON answers, is in its own [language files](documentation/customising.md#language-files) under the `haztakki-auth` namespace, read by keys such as `haztakki-auth::emails.invitation.subject`, instead of English JSON keys. Publish them with the `haztakki-auth-lang` tag to translate them or change their English. The English is British English, and shows whether the locale is `en`, `en_GB`, or `en_US`.
+
 ## 0.6 (2026-12-22)
 
 ### Added
@@ -35,7 +57,7 @@ All notable changes to this package are listed here. Versions before 1.0 may inc
   - `Too many attempts. Please try again in :count second, or reset your password.|Too many attempts. Please try again in :count seconds, or reset your password.`
   - `Your code is :code. It lasts :count minute.|Your code is :code. It lasts :count minutes.`
   - `The link lasts :count day.|The link lasts :count days.`
-- The identity confirmation message has a comma before the last item of its list: `Confirm it's you with a code from your authenticator app, a recovery code, or a passkey first.`
+- The identity confirmation message, `Confirm it's you with a code from your authenticator app, a recovery code, or a passkey first.`, has a comma before the last item of its list.
 - The migrations make one change each. The two that added several columns, to `users` and to `device_sessions`, are now one migration for each column. The rest lay out their columns in groups, and none has a `down()`.
 
 ## 0.4 (2026-12-17)
@@ -96,7 +118,7 @@ All notable changes to this package are listed here. Versions before 1.0 may inc
 - `DeviceName::for()`, which names applications as well as browsers.
 - `DeviceSessionService::revoke()`, which ends one device of either kind, even with `device_sessions` off, and returns whether it was still there.
 - Testing helpers `actingAsDevice()`, `signInWithClient()`, `fakeClient()`, `assertTokenRevoked()`, and `assertTokenActive()`, and `DpopKey` for making proofs. `actingAsDevice()` sends each request as an application would, over HTTPS with a real token and a new DPoP proof, so it goes through every token check.
-- `TrustedDeviceService::renewedTrustKey()`. An application that changes its own password, turns two-factor on again, or signs other devices out, keeps its trust, as the browser does: when it sends its `trust_key` with that request, it gets a replacement that ends when the old one would have and works only with the same DPoP key.
+- `TrustedDeviceService::renewedTrustKey()`. An application that changes its own password, turns two-factor on again, or signs other devices out, keeps its trust, as the browser does. When it sends its `trust_key` with that request, it gets a replacement that ends when the old one would have and works only with the same DPoP key.
 - A `TokenAddressBlocked` event and a log warning, once, when an address starts being refused for sending too many bad tokens or proofs.
 - A `device_token_proof_failed` security log entry (`DeviceTokenProofFailed` event) when a token bound to a DPoP key arrives without a good proof from that key, at most once an hour per token.
 
@@ -141,15 +163,15 @@ All notable changes to this package are listed here. Versions before 1.0 may inc
 
 ### Added
 
-- A security log of sign-ins, failed attempts and every security change, with events for each one.
+- A security log of sign-ins, failed attempts, and every security change, with events for each one.
 - Signing in with a code sent by email.
 - New device checks, which ask a device the account hasn't used before for an emailed code.
 - Trusted devices, so a person can skip the two-factor code on a device for a while.
-- Identity confirmation with a password, a two-factor code, a recovery code or a passkey, and the `RequireSecondFactor` middleware for actions that need more than a password.
+- Identity confirmation with a password, a two-factor code, a recovery code, or a passkey, and the `RequireSecondFactor` middleware for actions that need more than a password.
 - Invitations by email or SMS.
 - Account deletion after a grace period.
 - Two-factor reset, so someone who has lost their authenticator app and recovery codes can turn two-factor off. It takes their password, a 72 hour wait they can cancel by email, and then a link sent to their inbox. It's off by default.
-- An `email_verification` feature, so an app can stop Auth sending verification emails. Addresses are still verified by a password reset, a confirmed email change or an accepted invitation.
+- An `email_verification` feature, so an application can stop Auth sending verification emails. Addresses are still verified by a password reset, a confirmed email change, or an accepted invitation.
 - Impersonation.
 - Remember me choices, such as a day or a week, enforced by the server.
 - `TwoFactorService::forceDisable()` for support staff.
@@ -161,10 +183,10 @@ All notable changes to this package are listed here. Versions before 1.0 may inc
 
 - Settings with a unit now say it in their name, such as `email_changes.expiry_in_minutes`.
 - Environment variables now start with `HAZTAKKI_AUTH_`.
-- The `identifier` setting takes a class, including one you write, in place of `id`, `uuid` or `sqid`.
+- The `identifier` setting takes a class, including one you write, in place of `id`, `uuid`, or `sqid`.
 - red-explosion/laravel-sqids is no longer required, only suggested. Install it yourself to use `SqidIdentifier`.
-- A published config takes the package's defaults for settings it doesn't have.
-- Undoing an email change is now reclaiming the account, with new names for its controller, route, method and query parameters.
+- A published configuration takes the package's defaults for settings it doesn't have.
+- Undoing an email change is now reclaiming the account, with new names for its controller, route, method, and query parameters.
 - `PasswordService::reset()` and `RegistrationService::register()` take the remember me choice before the request, like every other way of signing in.
 - `completeChallenge()` and `challengedUser()` are now `completeTwoFactorChallenge()` and `twoFactorChallengedUser()`.
 - `SignInService::signIn()` is now `signInWithoutChallenge()`.
@@ -177,7 +199,7 @@ All notable changes to this package are listed here. Versions before 1.0 may inc
 - The `PasskeyChanged` constructor takes the change before the name, and `ConfirmEmailChange` takes the confirmation URL as well as the address.
 - `PasswordService::sendResetLink()` returns nothing instead of the broker's status.
 - laravel/passkeys' management routes are behind `RequireSecondFactor` unless you've set their middleware yourself.
-- `email_sign_in`, `security_log`, `invitations` and `account_deletion` are on by default, so they switch on for a published 0.1 config.
+- `email_sign_in`, `security_log`, `invitations`, and `account_deletion` are on by default, so they switch on for a published 0.1 configuration.
 - Email addresses are stored and looked up in lowercase.
 - Auth's models hide sensitive columns, such as `session_id` and `credential`, from arrays and JSON.
 - Turning off two-factor authentication needs a second factor, and setting it up needs a recent identity confirmation. Recovery codes are made when two-factor is confirmed.
@@ -188,15 +210,15 @@ All notable changes to this package are listed here. Versions before 1.0 may inc
 - `NotTakenByAnotherUser` says "That email address already has an account." or "That phone number is already in use." instead of Laravel's `validation.unique`, and counts addresses held for a reclaim link.
 - `cancelEmailChange()` and `cancelPhoneChange()` return whether there was a change to cancel.
 - Auth's own emails and SMS are queued encrypted, and only after the surrounding transaction commits.
-- The migrations are merged into one set. They add Auth's columns and create its tables without checking what's already there, and rolling back removes all of them. Edit the published migrations if your app already has some of them.
-- The migrations no longer add a `uuid` column to `users`. Users only get a UUID with `UuidIdentifier`, and the app adds that column itself.
+- The migrations are merged into one set. They add Auth's columns and create its tables without checking what's already there, and rolling back removes all of them. Edit the published migrations if your application already has some of them.
+- The migrations no longer add a `uuid` column to `users`. Users only get a UUID with `UuidIdentifier`, and the application adds that column itself.
 - Foreign keys to users are created with `foreignIdFor()`, so they match the user model's key type.
-- `AccountSecurityService::secureAccount()` signs every device out first. It also revokes an invitation, forgets trusted and recognised devices, cancels a scheduled deletion and returns what it removed. Its `$reason`, like that of `signOutEverywhere()`, defaults to `SignOutReason::SignedOut`.
+- `AccountSecurityService::secureAccount()` signs every device out first. It also revokes an invitation, forgets trusted and recognised devices, cancels a scheduled deletion, and returns what it removed. Its `$reason`, like that of `signOutEverywhere()`, defaults to `SignOutReason::SignedOut`.
 - `signOutDevice()` takes a `DeviceSession` as well as an identifier and returns whether it signed a device out. The service's session ID argument is optional.
 - Sign-in methods take the name of a remember me choice as well as `true` or `false`, and `beginSignIn()` takes an optional `FirstFactor`.
 - `DeviceSessionService::refreshAfterSeconds()` is now `refreshIntervalInSeconds()`.
 - `UnrecognisedSignIn`'s `$ip` may be `null`, and `HasSubject::subject()` no longer takes replacements.
-- `AuthEmailService`, `OneTimeCodeService`, `ThrottleService` and `Support\PhoneNumber` are internal, and `OneTimeCodeService::sendLogin()` and `verify()` are now `sendSmsSignInCode()` and `verifySms()`.
+- `AuthEmailService`, `OneTimeCodeService`, `ThrottleService`, and `Support\PhoneNumber` are internal, and `OneTimeCodeService::sendLogin()` and `verify()` are now `sendSmsSignInCode()` and `verifySms()`.
 - Most services take more dependencies, so check the constructor of any you extend.
 
 ### Removed
@@ -209,13 +231,13 @@ All notable changes to this package are listed here. Versions before 1.0 may inc
 
 ### Security
 
-- Sign-in, two-factor and code limits per account as well as per IP address, with IPv6 addresses counted by their /64.
+- Sign-in, two-factor, and code limits per account as well as per IP address, with IPv6 addresses counted by their /64.
 - An unknown address gets the same answer and takes the same time as a known one when signing in or resetting a password.
 - A password reset by email can't be used to turn off two-factor authentication.
-- One-time codes, recovery codes and links work once, even when two requests arrive together.
+- One-time codes, recovery codes, and links work once, even when two requests arrive together.
 - Reclaiming an account signs out every other device before anything else, and runs in one locked transaction, so a request already in flight can't undo it.
 - An old address that was never verified gets no reclaim link, since it may belong to someone else.
-- A password reset for an address nobody had verified verifies it and removes the phone number, two-factor authentication and passkeys someone may have added before the owner signed up.
+- A password reset for an address nobody had verified verifies it and removes the phone number, two-factor authentication, and passkeys someone may have added before the owner signed up.
 - Links in Auth's emails are built from `app.url`, so a forged `Host` header can't point them elsewhere.
 - Scheduled deletion checks each account again, with its row locked, just before deleting it, so a cancellation made while the command runs is kept. An account that fails to delete is rolled back and reported, and the rest are still deleted.
 

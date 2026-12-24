@@ -8,15 +8,10 @@ use Laravel\Passkeys\Support\WebAuthn;
 use Throwable;
 use Webauthn\PublicKeyCredential;
 
-/**
- * The response a browser or Credential Manager gives when a passkey is made or used, as
- * the WebAuthn JSON of a PublicKeyCredential, with its binary fields in base64url.
- */
 class PasskeyCredential
 {
+    // The credential from navigator.credentials.create().
     /**
-     * Rules for the credential that makes a passkey, from navigator.credentials.create().
-     *
      * @return array<string, list<string>>
      */
     public static function registrationRules(): array
@@ -33,9 +28,8 @@ class PasskeyCredential
         ];
     }
 
+    // The credential from navigator.credentials.get().
     /**
-     * Rules for the credential that uses a passkey, from navigator.credentials.get().
-     *
      * @return array<string, list<string>>
      */
     public static function assertionRules(): array
@@ -59,13 +53,12 @@ class PasskeyCredential
         try {
             return WebAuthn::fromJson(json_encode($credential, JSON_THROW_ON_ERROR), PublicKeyCredential::class);
         } catch (Throwable) {
-            throw Errors::on('credential', 'Invalid credential format.');
+            throw Errors::on('credential', 'haztakki-auth::passkeys.invalid_credential');
         }
     }
 
+    // clientExtensionResults is left out, as an object of any keys would read as a list.
     /**
-     * clientExtensionResults is left out: an object of any keys, it would read as a list.
-     *
      * @return array<string, list<string>>
      */
     protected static function credentialRules(): array

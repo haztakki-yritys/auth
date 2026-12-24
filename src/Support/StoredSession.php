@@ -18,16 +18,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Session;
 
 /**
- * Another device's session, as the session store keeps it.
- *
  * @internal
  */
 class StoredSession
 {
-    /**
-     * Ends the sign-in a stored session holds. A shared session keeps the default
-     * guard's part. Only the package's part is taken out, and the rest saved.
-     */
+    // A shared session keeps the default guard's part, so only
+    // the package's part is taken out, and the rest saved.
     public static function end(string $sessionId): void
     {
         if (! CurrentGuard::sharesSession()) {
@@ -66,19 +62,16 @@ class StoredSession
         $store->save();
     }
 
-    /**
-     * Holds the session's ID while it's rewritten, where the cache store can lock.
-     */
     protected static function lock(string $sessionId): ?Lock
     {
         if (! Cache::getStore() instanceof LockProvider) {
             return null;
         }
 
-        $lock = Cache::lock('haztakki-auth:stored-session:'.$sessionId, static::lockSeconds());
+        $lock = Cache::lock('haztakki-auth:stored-session:'.$sessionId, static::lockInSeconds());
 
         try {
-            $lock->block(static::waitSeconds());
+            $lock->block(static::waitInSeconds());
         } catch (LockTimeoutException) {
             return null;
         }
@@ -86,21 +79,19 @@ class StoredSession
         return $lock;
     }
 
-    protected static function lockSeconds(): int
+    protected static function lockInSeconds(): int
     {
         return 10;
     }
 
-    protected static function waitSeconds(): int
+    protected static function waitInSeconds(): int
     {
         return 5;
     }
 
-    /**
-     * A store of its own, so the request's session is left as it was. A database handler
-     * of its own has no container or state, so the row keeps its user, address, and
-     * browser. Its options are read as loosely as Laravel's session manager does.
-     */
+    // A store of its own leaves the request's session as it was, and a database handler
+    // of its own has no container or state, so the row keeps its user, address, and
+    // browser. Its options are read as loosely as Laravel's session manager does.
     protected static function store(string $sessionId): Store
     {
         $name = Config::get('session.cookie');
@@ -111,12 +102,12 @@ class StoredSession
             ? new DatabaseSessionHandler(DB::connection(Config::get('session.connection')), Config::get('session.table'), Config::get('session.lifetime'))
             : $handler;
 
-        $serialization = Config::get('session.serialization') ?? 'php';
+        $serialisation = Config::get('session.serialization') ?? 'php';
 
         if (Config::get('session.encrypt')) {
-            return new EncryptedStore($name, $handler, App::make(Encrypter::class), $sessionId, $serialization);
+            return new EncryptedStore($name, $handler, App::make(Encrypter::class), $sessionId, $serialisation);
         }
 
-        return new Store($name, $handler, $sessionId, $serialization);
+        return new Store($name, $handler, $sessionId, $serialisation);
     }
 }

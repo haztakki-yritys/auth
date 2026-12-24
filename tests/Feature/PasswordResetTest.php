@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Haztakki\Auth\Enums\SignInResult;
+use Haztakki\Auth\Models\Passkey;
 use Haztakki\Auth\Notifications\QueuedResetPassword;
 use Haztakki\Auth\Services\AuthEmailService;
 use Haztakki\Auth\Services\PasswordService;
@@ -19,7 +20,6 @@ use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Request;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -35,7 +35,7 @@ function resetCredentials(User $user): array
     ];
 }
 
-it('signs in an account without two-factor after a reset', function () {
+it('signs in an account without two-factor after a reset', function (): void {
     Notification::fake();
 
     $user = User::factory()
@@ -51,7 +51,7 @@ it('signs in an account without two-factor after a reset', function () {
         ->toBeTrue();
 });
 
-it('asks a two-factor account for its second factor before signing in after a reset', function () {
+it('asks a two-factor account for its second factor before signing in after a reset', function (): void {
     Notification::fake();
 
     $user = User::factory()
@@ -74,7 +74,7 @@ it('asks a two-factor account for its second factor before signing in after a re
         ->toBeTrue();
 });
 
-it('queues the reset email', function () {
+it('queues the reset email', function (): void {
     Notification::fake();
 
     $user = User::factory()
@@ -85,7 +85,7 @@ it('queues the reset email', function () {
     Notification::assertSentTo($user, QueuedResetPassword::class, fn (QueuedResetPassword $notification): bool => $notification instanceof ShouldQueue);
 });
 
-it('answers a reset with an unknown address like a wrong token', function () {
+it('answers a reset with an unknown address like a wrong token', function (): void {
     try {
         App::make(PasswordService::class)->reset([
             'email' => 'nobody@example.com',
@@ -102,20 +102,22 @@ it('answers a reset with an unknown address like a wrong token', function () {
     $this->fail('No exception was thrown.');
 });
 
-it('changes nothing on a reset with a remember choice that isn\'t configured', function () {
+it('changes nothing on a reset with a remember choice that isn\'t configured', function (): void {
     Notification::fake();
 
     $user = User::factory()
         ->create();
 
-    expect(fn () => App::make(PasswordService::class)->reset(resetCredentials($user), 'fortnight', Request::instance()))->toThrow(ValidationException::class);
+    expect(fn (): mixed => App::make(PasswordService::class)->reset(resetCredentials($user), 'fortnight', Request::instance()))->toThrow(ValidationException::class);
 
     expect(Hash::check('password', (string) $user->fresh()?->password))->toBeTrue();
 });
 
-it('lets the reset email be the application\'s own class', function () {
+it('lets the reset email be the application\'s own class', function (): void {
     Notification::fake();
+
     $class = (new class('') extends QueuedResetPassword {})::class;
+
     Config::set('haztakki-auth.notifications.reset_password', $class);
 
     $user = User::factory()
@@ -126,7 +128,7 @@ it('lets the reset email be the application\'s own class', function () {
     Notification::assertSentTo($user, $class);
 });
 
-it('removes what was added to the account and verifies the address when resetting the password of an address nobody had verified', function () {
+it('removes what was added to the account and verifies the address when resetting the password of an address nobody had verified', function (): void {
     Notification::fake();
 
     $user = User::factory()
@@ -135,13 +137,11 @@ it('removes what was added to the account and verifies the address when resettin
         ->withTwoFactor()
         ->create();
 
-    DB::table('passkeys')->insert([
-        'ulid' => (string) Str::ulid(),
-        'user_id' => $user->getKey(),
-        'name' => 'Added before the owner signed up',
-        'credential_id' => 'credential',
-        'credential' => '{}',
-    ]);
+    Passkey::factory()
+        ->for($user)
+        ->create([
+            'name' => 'Added before the owner signed up',
+        ]);
 
     $result = App::make(PasswordService::class)->reset(resetCredentials($user), false, Request::instance());
 
@@ -160,7 +160,7 @@ it('removes what was added to the account and verifies the address when resettin
         ->toBeFalse();
 });
 
-it('keeps the phone and two-factor when resetting the password of a verified address', function () {
+it('keeps the phone and two-factor when resetting the password of a verified address', function (): void {
     Notification::fake();
 
     $user = User::factory()
@@ -175,12 +175,15 @@ it('keeps the phone and two-factor when resetting the password of a verified add
         ->two_factor_secret->not->toBeNull();
 });
 
-it('builds the reset link from the application URL, whatever host the request came in on', function () {
+it('builds the reset link from the application URL, whatever host the request came in on', function (): void {
     Config::set('app.url', 'https://app.example.com');
+
     $user = User::factory()->create();
 
     $request = HttpRequest::create('http://evil.test/forgot-password');
+
     App::instance('request', $request);
+
     App::make('url')->setRequest($request);
 
     expect(App::make(AuthEmailService::class)->resetUrl($user, 'token'))
@@ -189,13 +192,17 @@ it('builds the reset link from the application URL, whatever host the request ca
         ->toStartWith('https://app.example.com/');
 });
 
-it('uses the application URL for the reset link even after the request has already built other links', function () {
+it('uses the application URL for the reset link even after the request has already built other links', function (): void {
     Config::set('app.url', 'https://app.example.com');
+
     $user = User::factory()->create();
 
     $request = HttpRequest::create('http://evil.test/forgot-password');
+
     App::instance('request', $request);
+
     App::make('url')->setRequest($request);
+
     App::make('url')->route('login');
 
     expect(App::make(AuthEmailService::class)->resetUrl($user, 'token'))
@@ -204,12 +211,15 @@ it('uses the application URL for the reset link even after the request has alrea
         ->toStartWith('http://evil.test/');
 });
 
-it('treats an application URL without a scheme as https, never as the request host', function () {
+it('treats an application URL without a scheme as https, never as the request host', function (): void {
     Config::set('app.url', 'app.example.com');
+
     $user = User::factory()->create();
 
     $request = HttpRequest::create('http://evil.test/forgot-password');
+
     App::instance('request', $request);
+
     App::make('url')->setRequest($request);
 
     expect(App::make(AuthEmailService::class)->resetUrl($user, 'token'))->toStartWith('https://app.example.com/');

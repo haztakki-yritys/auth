@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\AuthConfiguration;
 use Haztakki\Auth\Enums\SignInResult;
 use Haztakki\Auth\Enums\SignOutReason;
 use Haztakki\Auth\Http\Middleware\HandleRemoteSignOut;
@@ -21,7 +21,7 @@ use Haztakki\Auth\Services\PasswordService;
 use Haztakki\Auth\Services\RememberService;
 use Haztakki\Auth\Services\SignInService;
 use Haztakki\Auth\Services\SignOutNoticeService;
-use Haztakki\Auth\Support\AppGuard;
+use Haztakki\Auth\Support\ApplicationGuard;
 use Haztakki\Auth\Testing\FakePasskey;
 use Haztakki\Auth\Tests\Fixtures\Player;
 use Haztakki\Auth\Tests\Fixtures\User;
@@ -48,13 +48,18 @@ use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
 
 // As in a game whose default guard is for its players, while the package's users sign in on "web".
-beforeEach(function () {
+beforeEach(function (): void {
     Schema::create('players', function (Blueprint $table): void {
         $table->id();
+
         $table->string('name');
+
         $table->string('email')->unique();
+
         $table->string('password');
+
         $table->rememberToken();
+
         $table->timestamps();
     });
 
@@ -72,21 +77,26 @@ beforeEach(function () {
     $this->player = Player::query()->create(['name' => 'Pat', 'email' => 'pat@example.com', 'password' => Hash::make('password')]);
 });
 
-it('signs the person in with a password on the configured guard, leaving the default guard\'s players alone', function () {
+it('signs the person in with a password on the configured guard, leaving the default guard\'s players alone', function (): void {
     $user = User::factory()->create();
 
     $result = App::make(SignInService::class)->attemptPassword($user->email, 'password', false, Request::instance());
 
-    expect($result)->toBe(SignInResult::SignedIn)
-        ->and(Auth::guard('web')->id())->toBe($user->getKey())
-        ->and(Auth::guard('player')->guest())->toBeTrue()
-        ->and(Auth::getDefaultDriver())->toBe('player');
+    expect($result)
+        ->toBe(SignInResult::SignedIn)
+        ->and(Auth::guard('web')->id())
+        ->toBe($user->getKey())
+        ->and(Auth::guard('player')->guest())
+        ->toBeTrue()
+        ->and(Auth::getDefaultDriver())
+        ->toBe('player');
 
     $this->assertSecurityLogged($user, 'signed_in');
 });
 
-it('ends the configured guard\'s sign-in when signing out', function () {
+it('ends the configured guard\'s sign-in when signing out', function (): void {
     $user = User::factory()->create();
+
     App::make(SignInService::class)->attemptPassword($user->email, 'password', false, Request::instance());
 
     App::make(SignInService::class)->signOut();
@@ -94,25 +104,31 @@ it('ends the configured guard\'s sign-in when signing out', function () {
     expect(Auth::guard('web')->guest())->toBeTrue();
 });
 
-it('keeps device sessions for the configured guard, and lets players pass through untouched', function () {
+it('keeps device sessions for the configured guard, and lets players pass through untouched', function (): void {
     Route::middleware(['web', TrackDeviceSession::class, RequireSecondFactor::class])->get('/play', fn (): string => 'play');
 
     Auth::guard('player')->setUser($this->player);
 
-    $this->get('/play')->assertOk()->assertSee('play');
+    $this->get('/play')
+        ->assertOk()
+        ->assertSee('play');
 
     expect(Auth::getDefaultDriver())->toBe('player');
+
     $this->assertDatabaseCount('device_sessions', 0);
 
     $user = User::factory()->create();
+
     Auth::guard('web')->setUser($user);
 
-    $this->get('/play')->assertRedirect(AuthConfig::route('password_confirm'));
+    $this->get('/play')->assertRedirect(AuthConfiguration::route('password_confirm'));
+
     $this->assertDatabaseCount('device_sessions', 1);
 });
 
-it('checks a password being confirmed against the configured guard\'s users', function () {
+it('checks a password being confirmed against the configured guard\'s users', function (): void {
     $user = User::factory()->create();
+
     Auth::guard('web')->setUser($user);
 
     App::make(IdentityConfirmationService::class)->confirmPassword($user, 'password');
@@ -120,18 +136,19 @@ it('checks a password being confirmed against the configured guard\'s users', fu
     expect(App::make(IdentityConfirmationService::class)->isConfirmed($user))->toBeTrue();
 });
 
-it('takes the user model from the configured guard\'s provider', function () {
+it('takes the user model from the configured guard\'s provider', function (): void {
     Config::set([
         'auth.providers.admins' => ['driver' => 'eloquent', 'model' => User::class],
         'auth.providers.users.model' => Player::class,
         'auth.guards.web.provider' => 'admins',
     ]);
 
-    expect(AuthConfig::userModel())->toBe(User::class);
+    expect(AuthConfiguration::userModel())->toBe(User::class);
 });
 
-it('sends password reset links from the configured broker', function () {
+it('sends password reset links from the configured broker', function (): void {
     Notification::fake();
+
     $user = User::factory()->create();
 
     App::make(PasswordService::class)->sendResetLink($user->email, Request::instance());
@@ -139,8 +156,9 @@ it('sends password reset links from the configured broker', function () {
     Notification::assertSentTo($user, QueuedResetPassword::class);
 });
 
-it('gives the configured broker\'s expiry in the reset email, not the default broker\'s', function () {
+it('gives the configured broker\'s expiry in the reset email, not the default broker\'s', function (): void {
     Config::set('auth.passwords.users.expire', 120);
+
     $user = User::factory()->create();
 
     $message = App::make(AuthEmailService::class)->resetPasswordMessage($user, 'token');
@@ -148,82 +166,106 @@ it('gives the configured broker\'s expiry in the reset email, not the default br
     expect($message->outroLines)->toContain('This link expires in 2 hours.');
 });
 
-it('puts laravel/passkeys\' routes on the configured guard, though they load before Auth boots', function () {
+it('puts laravel/passkeys\' routes on the configured guard, though they load before Auth boots', function (): void {
     $this->bootWith([
         'auth.guards.admin' => ['driver' => 'session', 'provider' => 'users'],
         'haztakki-auth.guard' => 'admin',
     ]);
 
-    expect(Config::get('passkeys.guard'))->toBe('admin')
-        ->and(Route::getRoutes()->getByName('passkey.login')?->gatherMiddleware())->toContain('guest:admin')
-        ->and(Route::getRoutes()->getByName('passkey.store')?->gatherMiddleware())->toContain('auth:admin');
+    expect(Config::get('passkeys.guard'))
+        ->toBe('admin')
+        ->and(Route::getRoutes()
+            ->getByName('passkey.login')
+            ?->gatherMiddleware())
+        ->toContain('guest:admin')
+        ->and(Route::getRoutes()
+            ->getByName('passkey.store')
+            ?->gatherMiddleware())
+        ->toContain('auth:admin');
 });
 
-it('sends reset links from a broker for the guard\'s provider when no broker is configured', function () {
+it('sends reset links from a broker for the guard\'s provider when no broker is configured', function (): void {
     Notification::fake();
+
     Config::set('haztakki-auth.password_broker', null);
+
     $user = User::factory()->create();
 
     App::make(PasswordService::class)->sendResetLink($user->email, Request::instance());
 
-    expect(AuthConfig::passwordBroker())->toBe('users');
+    expect(AuthConfiguration::passwordBroker())->toBe('users');
+
     Notification::assertSentTo($user, QueuedResetPassword::class);
 });
 
-it('says so when asked for a reset link with no broker for the guard\'s provider', function () {
+it('says so when asked for a reset link with no broker for the guard\'s provider', function (): void {
     Config::set([
         'haztakki-auth.password_broker' => null,
         'auth.passwords' => ['players' => Config::get('auth.passwords.players')],
     ]);
 
-    expect(fn () => AuthConfig::passwordBroker())->toThrow(LogicException::class, 'No password broker in config/auth.php uses the [users] provider of the [web] guard.');
+    expect(fn (): mixed => AuthConfiguration::passwordBroker())->toThrow(LogicException::class, 'No password broker in config/auth.php uses the [users] provider of the [web] guard.');
 });
 
-it('still takes the user model from the users provider when no guard is configured', function () {
+it('still takes the user model from the users provider when no guard is configured', function (): void {
     Config::set([
         'haztakki-auth.guard' => null,
         'haztakki-auth.password_broker' => null,
     ]);
 
-    expect(AuthConfig::userModel())->toBe(User::class)
-        ->and(AuthConfig::passwordBroker())->toBeNull();
+    expect(AuthConfiguration::userModel())
+        ->toBe(User::class)
+        ->and(AuthConfiguration::passwordBroker())
+        ->toBeNull();
 });
 
-it('uses the default guard when none is configured', function () {
+it('uses the default guard when none is configured', function (): void {
     Config::set('haztakki-auth.guard', null);
+
     Auth::setDefaultDriver('web');
+
     $user = User::factory()->create();
 
     App::make(SignInService::class)->attemptPassword($user->email, 'password', false, Request::instance());
 
-    expect(Auth::id())->toBe($user->getKey())
-        ->and(AuthConfig::guard())->toBe('web');
+    expect(Auth::id())
+        ->toBe($user->getKey())
+        ->and(AuthConfiguration::guard())
+        ->toBe('web');
 });
 
-it('checks the guard a route\'s auth middleware chooses when no guard is configured', function () {
+it('checks the guard a route\'s auth middleware chooses when no guard is configured', function (): void {
     Config::set('haztakki-auth.guard', null);
+
     Config::set('auth.guards.admin', ['driver' => 'session', 'provider' => 'users']);
+
     Auth::setDefaultDriver('web');
+
     Route::middleware(['web', 'auth:admin', TrackDeviceSession::class, RequireSecondFactor::class])->get('/admin', fn (): string => 'admin');
 
     $this->actingAs(User::factory()->create(), 'admin');
 
-    $this->get('/admin')->assertRedirect(AuthConfig::route('password_confirm'));
+    $this->get('/admin')->assertRedirect(AuthConfiguration::route('password_confirm'));
+
     $this->assertDatabaseCount('device_sessions', 1);
 });
 
-it('makes laravel/passkeys sign in on the application\'s default guard when no guard is configured', function () {
+it('makes laravel/passkeys sign in on the application\'s default guard when no guard is configured', function (): void {
     $this->bootWith([
         'auth.guards.admin' => ['driver' => 'session', 'provider' => 'users'],
         'auth.defaults.guard' => 'admin',
         'haztakki-auth.guard' => null,
     ]);
 
-    expect(Config::get('passkeys.guard'))->toBe('admin')
-        ->and(Route::getRoutes()->getByName('passkey.login')?->gatherMiddleware())->toContain('guest:admin');
+    expect(Config::get('passkeys.guard'))
+        ->toBe('admin')
+        ->and(Route::getRoutes()
+            ->getByName('passkey.login')
+            ?->gatherMiddleware())
+        ->toContain('guest:admin');
 });
 
-it('leaves alone a passkeys guard the application chose', function () {
+it('leaves alone a passkeys guard the application chose', function (): void {
     $this->bootWith([
         'auth.guards.admin' => ['driver' => 'session', 'provider' => 'users'],
         'passkeys.guard' => 'admin',
@@ -242,7 +284,7 @@ function bootAsTheGame(): void
         'haztakki-auth.password_broker' => null,
     ]);
 
-    App::instance(AppGuard::class, new AppGuard('player'));
+    App::instance(ApplicationGuard::class, new ApplicationGuard('player'));
 }
 
 function playerSessionKey(): string
@@ -376,7 +418,7 @@ it('leaves the player signed in on another device when the person signs that dev
         ->for($user)
         ->create();
 
-    $other = DeviceSession::factory()
+    $otherDeviceSession = DeviceSession::factory()
         ->for($user)
         ->create(['session_id' => Str::random(40)]);
 
@@ -384,7 +426,7 @@ it('leaves the player signed in on another device when the person signs that dev
 
     $handler = Session::getHandler();
 
-    $handler->write($other->session_id, serialize([
+    $handler->write($otherDeviceSession->session_id, serialize([
         '_token' => Str::random(40),
         playerSessionKey() => $this->player->getKey(),
         $web instanceof SessionGuard ? $web->getName() : 'web' => $user->getKey(),
@@ -394,12 +436,12 @@ it('leaves the player signed in on another device when the person signs that dev
     $accountSecurityService = App::make(AccountSecurityService::class);
 
     match ($how) {
-        'by itself' => $accountSecurityService->signOutDevice($user, $other->identifier(), $current),
+        'by itself' => $accountSecurityService->signOutDevice($user, $otherDeviceSession->identifier(), $current),
         'with the other devices' => $accountSecurityService->signOutOtherDevices($user, $current, SignOutReason::SignedOut),
         'by deleting the account' => App::make(AccountDeletionService::class)->deleteDue(),
     };
 
-    $stored = unserialize($handler->read($other->session_id));
+    $stored = unserialize($handler->read($otherDeviceSession->session_id));
 
     expect($stored)
         ->toHaveKey(playerSessionKey(), $this->player->getKey())
@@ -408,7 +450,7 @@ it('leaves the player signed in on another device when the person signs that dev
         ->toBe(['_token', playerSessionKey(), '_flash'])
         ->and(
             DeviceSession::query()
-                ->whereKey($other->getKey())
+                ->whereKey($otherDeviceSession->getKey())
                 ->exists(),
         )
         ->toBeFalse();
@@ -442,21 +484,20 @@ function webSessionKey(): string
     return $guard instanceof SessionGuard ? $guard->getName() : '';
 }
 
+// The store follows the configured session options, so another device's
+// session is read back encrypted, or as JSON, when the options say so.
 /**
- * Writes another device's session as the store the configured session options
- * describe would, so it's read back encrypted or as JSON when they say so.
- *
  * @param  array<string, mixed>  $attributes
  */
 function storeSession(string $sessionId, array $attributes): Store
 {
     $name = Config::string('session.cookie');
 
-    $serialization = Config::get('session.serialization') ?? 'php';
+    $serialisation = Config::get('session.serialization') ?? 'php';
 
     $store = Config::get('session.encrypt')
-        ? new EncryptedStore($name, Session::getHandler(), App::make(Encrypter::class), $sessionId, $serialization)
-        : new Store($name, Session::getHandler(), $sessionId, $serialization);
+        ? new EncryptedStore($name, Session::getHandler(), App::make(Encrypter::class), $sessionId, $serialisation)
+        : new Store($name, Session::getHandler(), $sessionId, $serialisation);
 
     $store->put($attributes);
 
@@ -477,12 +518,12 @@ function readStoredSession(Store $store): array
     return $store->all();
 }
 
-it('keeps the player in another device\'s session however the session options are written', function (mixed $encrypt, string $serialization): void {
+it('keeps the player in another device\'s session however the session options are written', function (mixed $encrypt, string $serialisation): void {
     bootAsTheGame();
 
     Config::set([
         'session.encrypt' => $encrypt,
-        'session.serialization' => $serialization,
+        'session.serialization' => $serialisation,
     ]);
 
     $user = User::factory()->create();
@@ -496,7 +537,7 @@ it('keeps the player in another device\'s session however the session options ar
         ->for($user)
         ->create();
 
-    $stores = $others->map(fn (DeviceSession $other): Store => storeSession((string) $other->session_id, [
+    $stores = $others->map(fn (DeviceSession $otherSession): Store => storeSession((string) $otherSession->session_id, [
         playerSessionKey() => $this->player->getKey(),
         webSessionKey() => $user->getKey(),
         'password_hash_web' => 'hash',
@@ -532,13 +573,13 @@ it('writes nothing back for another device whose session has already gone', func
         ->for($user)
         ->create();
 
-    $other = DeviceSession::factory()
+    $otherDeviceSession = DeviceSession::factory()
         ->for($user)
         ->create();
 
-    App::make(AccountSecurityService::class)->signOutDevice($user, $other->identifier(), $current);
+    App::make(AccountSecurityService::class)->signOutDevice($user, $otherDeviceSession->identifier(), $current);
 
-    expect(Session::getHandler()->read((string) $other->session_id))->toBe('');
+    expect(Session::getHandler()->read((string) $otherDeviceSession->session_id))->toBe('');
 });
 
 it('writes nothing back for another device whose session goes while it\'s being changed', function (): void {
@@ -550,18 +591,18 @@ it('writes nothing back for another device whose session goes while it\'s being 
 
         public int $writes = 0;
 
-        public function read($sessionId): string
+        public function read(mixed $sessionId): string
         {
             $this->reads++;
 
             return $this->reads === 1 ? parent::read($sessionId) : '';
         }
 
-        public function write($sessionId, $data): bool
+        public function write(mixed $sessionId, mixed $payload): bool
         {
             $this->writes++;
 
-            return parent::write($sessionId, $data);
+            return parent::write($sessionId, $payload);
         }
     };
 
@@ -577,18 +618,18 @@ it('writes nothing back for another device whose session goes while it\'s being 
         ->for($user)
         ->create();
 
-    $other = DeviceSession::factory()
+    $otherDeviceSession = DeviceSession::factory()
         ->for($user)
         ->create();
 
-    $handler->write((string) $other->session_id, serialize([playerSessionKey() => $this->player->getKey()]));
+    $handler->write((string) $otherDeviceSession->session_id, serialize([playerSessionKey() => $this->player->getKey()]));
 
     $handler->writes = 0;
 
-    App::make(AccountSecurityService::class)->signOutDevice($user, $other->identifier(), $current);
+    App::make(AccountSecurityService::class)->signOutDevice($user, $otherDeviceSession->identifier(), $current);
 
     $remains = DeviceSession::query()
-        ->whereKey($other->getKey())
+        ->whereKey($otherDeviceSession->getKey())
         ->exists();
 
     expect($handler->writes)
@@ -600,7 +641,7 @@ it('writes nothing back for another device whose session goes while it\'s being 
 it('empties the whole session on signing out when the default guard is a token guard', function (): void {
     Config::set('auth.guards.api', ['driver' => 'token', 'provider' => 'players']);
 
-    App::instance(AppGuard::class, new AppGuard('api'));
+    App::instance(ApplicationGuard::class, new ApplicationGuard('api'));
 
     Auth::setDefaultDriver('api');
 
@@ -832,7 +873,7 @@ it('signs out the session a device moved to while it was being signed out', func
         public function forget(string $sessionId): void
         {
             if ($sessionId === $this->device->session_id) {
-                $this->device->forceFill(['session_id' => $this->movedTo])->save();
+                updateColumns($this->device, ['session_id' => $this->movedTo]);
             }
 
             parent::forget($sessionId);
@@ -874,7 +915,7 @@ it('signs the device out when a sign-out from elsewhere lands while the session 
     $middleware->handle($request, fn (): Response => new Response('ok'));
 
     // The check reads the old ID first, and the sign-out from elsewhere lands just after.
-    App::instance(SignOutNoticeService::class, new class(fn () => App::make(AccountSecurityService::class)->signOutOtherDevices($user, null, SignOutReason::SignedOut)) extends SignOutNoticeService
+    App::instance(SignOutNoticeService::class, new class(fn (): mixed => App::make(AccountSecurityService::class)->signOutOtherDevices($user, null, SignOutReason::SignedOut)) extends SignOutNoticeService
     {
         public function __construct(protected Closure $signOutElsewhere) {}
 
