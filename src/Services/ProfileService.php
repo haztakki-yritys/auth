@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\OneTimeCodePurpose;
 use Haztakki\Auth\Enums\PhoneChange;
@@ -13,14 +13,21 @@ use Haztakki\Auth\Enums\ReclaimResult;
 use Haztakki\Auth\Events\AccountReclaimed;
 use Haztakki\Auth\Events\EmailChanged;
 use Haztakki\Auth\Events\PhoneChanged;
+use Haztakki\Auth\Events\StolenAccountReturned;
 use Haztakki\Auth\Models\OneTimeCode;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\EmailUrl;
 use Haztakki\Auth\Support\Errors;
+use Haztakki\Auth\Support\PasswordFingerprint;
 use Haztakki\Auth\Support\PhoneNumber;
+use Haztakki\Auth\Support\RecipientLocale;
 use Haztakki\Auth\Support\Strings;
+use Illuminate\Auth\Passwords\PasswordBroker;
+use Illuminate\Notifications\Notification as BaseNotification;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
+use LogicException;
 
 // Each method saves onto the User it's given, so the caller never needs to refresh it.
 class ProfileService
@@ -37,12 +44,16 @@ class ProfileService
      * @template TUser of User
      *
      * @param  TUser  $user
-     * @param  array{name: string, email: string, phone?: string|null}  $input
+     * @param  array{name: string, email: string|null, phone?: string|null}  $input
      * @return TUser
      */
     public function update(User $user, array $input): User
     {
         $user->getConnection()->transaction(function () use ($user, $input): void {
+            if (! PasswordFingerprint::isUnchanged($user)) {
+                throw Errors::accountChanged('email');
+            }
+
             $this->lockAndRefresh($user);
 
             $changesPhone = Feature::Phone->isEnabled() && array_key_exists('phone', $input);
@@ -140,7 +151,7 @@ class ProfileService
             return $change;
         });
 
-        $user->notify(AuthConfiguration::notification('phone_changed', $change, $phone));
+        $user->notify(AuthConfig::notification('phone_changed', $change, $phone));
 
         PhoneChanged::dispatch($user, $change);
 
@@ -162,6 +173,91 @@ class ProfileService
         $this->resendVerificationCode($user);
     }
 
+    // For an administrator, who can't confirm it's them for someone else, so check who's asking first. The new address
+    // still confirms the change. Without $allowReclaim, neither the old address nor one before it can take the
+    // account back, and the old one isn't told of the change, as when it belongs to whoever took the account.
+    /**
+     * @template TUser of User
+     *
+     * @param  TUser  $user
+     * @return TUser
+     */
+    public function startEmailChange(User $user, string $email, bool $allowReclaim = true): User
+    {
+        $email = $user::normaliseEmail($email);
+
+        $user->getConnection()->transaction(function () use ($user, $email, $allowReclaim): void {
+            $this->lockAndRefresh($user);
+
+            $this->ensureEmailAvailable($user, $email);
+
+            if ($email === $user->email) {
+                return;
+            }
+
+            $this->throttleService->hit('email_changes', (string) $user->getKey(), 'email');
+
+            $user->forceFill([
+                'pending_email' => $email,
+                'pending_email_reclaimable' => $allowReclaim,
+            ])
+                ->save();
+
+            $this->sendEmailChangeConfirmation($user, $email, RecipientLocale::forSomeoneElse($user));
+        });
+
+        return $user;
+    }
+
+    // For an administrator giving an account back to its owner, so check who's asking first. The owner's address takes
+    // over at once but unconfirmed, so nothing sent to the old one opens the account in the meantime. Choosing a
+    // password from the link sent to it confirms it.
+    /**
+     * @template TUser of User
+     *
+     * @param  TUser  $user
+     * @return TUser
+     */
+    public function returnStolenAccount(User $user, string $email): User
+    {
+        $email = $user::normaliseEmail($email);
+
+        $passwordBroker = $this->passwordBroker();
+
+        [$oldEmail, $removed] = $user->getConnection()->transaction(function () use ($user, $email, $passwordBroker): array {
+            $this->lockAndRefresh($user);
+
+            $this->ensureEmailAvailable($user, $email);
+
+            $oldEmail = $user->email;
+
+            // Reset links are kept by address, so the old one's goes before the address does.
+            if ($oldEmail !== null) {
+                $passwordBroker->deleteToken($user);
+            }
+
+            $this->reclaimableEmailService->releaseAll($user);
+
+            $user->forceFill([
+                'email' => $email,
+                'email_verified_at' => null,
+            ])
+                ->save();
+
+            return [$oldEmail, $this->accountSecurityService->secureAccount($user)];
+        });
+
+        if ($oldEmail !== $email) {
+            EmailChanged::dispatch($user, $oldEmail, $email);
+        }
+
+        StolenAccountReturned::dispatch($user, $email, $removed);
+
+        $user->sendPasswordResetNotification($passwordBroker->createToken($user));
+
+        return $user;
+    }
+
     public function cancelEmailChange(User $user): bool
     {
         $email = Strings::filled($user->pending_email);
@@ -175,7 +271,7 @@ class ProfileService
         ])
             ->save();
 
-        $user->notify(AuthConfiguration::notification('email_change_cancelled', $email));
+        $user->notify(AuthConfig::notification('email_change_cancelled', $email));
 
         return true;
     }
@@ -198,7 +294,7 @@ class ProfileService
         $user->save();
 
         if ($phone !== null) {
-            $user->notify(AuthConfiguration::notification('phone_change_cancelled', $phone));
+            $user->notify(AuthConfig::notification('phone_change_cancelled', $phone));
         }
 
         return true;
@@ -222,7 +318,13 @@ class ProfileService
 
             $oldEmail = $user->email;
 
-            $reclaimExpiresAt = $user->hasVerifiedEmail() ? $this->reclaimableEmailService->hold($user, $oldEmail) : null;
+            if (! $user->pending_email_reclaimable) {
+                $this->reclaimableEmailService->releaseAll($user);
+            }
+
+            $reclaimExpiresAt = $oldEmail !== null && $user->hasVerifiedEmail() && $user->pending_email_reclaimable
+                ? $this->reclaimableEmailService->hold($user, $oldEmail)
+                : null;
 
             $user->fillVerifiedEmail($email)->save();
 
@@ -235,11 +337,11 @@ class ProfileService
 
         [$oldEmail, $reclaimExpiresAt] = $changed;
 
-        if ($reclaimExpiresAt instanceof CarbonInterface) {
-            Notification::route('mail', $oldEmail)->notify(AuthConfiguration::notification('email_changed', $oldEmail, $email, $this->reclaimAccountUrl($user, $oldEmail, $reclaimExpiresAt)));
+        if ($oldEmail !== null && $reclaimExpiresAt instanceof CarbonInterface) {
+            $this->notifyAddress($oldEmail, AuthConfig::notification('email_changed', $oldEmail, $email, $this->reclaimAccountUrl($user, $oldEmail, $reclaimExpiresAt)), RecipientLocale::for($user));
         }
 
-        $user->notify(AuthConfiguration::notification('email_changed', $oldEmail, $email));
+        $user->notify(AuthConfig::notification('email_changed', $oldEmail, $email));
 
         EmailChanged::dispatch($user, $oldEmail, $email);
 
@@ -280,8 +382,8 @@ class ProfileService
 
         [$hadTwoFactor, $replacedEmail, $removed] = $reclaimed;
 
-        if ($replacedEmail !== $email) {
-            Notification::route('mail', $replacedEmail)->notify(AuthConfiguration::notification('account_reclaimed', $email));
+        if ($replacedEmail !== null && $replacedEmail !== $email) {
+            $this->notifyAddress($replacedEmail, AuthConfig::notification('account_reclaimed', $email), RecipientLocale::for($user));
         }
 
         AccountReclaimed::dispatch($user, $email, $removed);
@@ -315,8 +417,13 @@ class ProfileService
         $user->sendEmailVerificationNotification();
     }
 
-    protected function newEmail(User $user, string $email): ?string
+    protected function newEmail(User $user, ?string $email): ?string
     {
+        // An address is never taken away here, only changed or added.
+        if ($email === null) {
+            return null;
+        }
+
         $email = $user::normaliseEmail($email);
 
         return $email !== $user->email && $email !== $user->pending_email ? $email : null;
@@ -330,6 +437,7 @@ class ProfileService
 
         $user->forceFill([
             'pending_email' => $email,
+            'pending_email_reclaimable' => true,
         ]);
     }
 
@@ -486,18 +594,40 @@ class ProfileService
         return $user->pending_phone_removal ? Strings::filled($user->phone) : Strings::filled($user->pending_phone);
     }
 
+    // Only for an administrator, who can look anybody up. In the account itself, saying so would reveal who has one.
+    protected function ensureEmailAvailable(User $user, string $email): void
+    {
+        if ($this->isEmailTaken($user, $email)) {
+            throw Errors::emailInUse();
+        }
+    }
+
     protected function isEmailTaken(User $user, string $email): bool
     {
         return $user::emailIsInUse($email, except: $user);
     }
 
-    protected function sendEmailChangeConfirmation(User $user, string $email): void
+    // An address on its own has no language, so the email is sent in its account's.
+    protected function notifyAddress(string $email, BaseNotification $notification, string $locale): void
     {
-        $url = EmailUrl::signed('email_change_confirm', $user, Date::now()->addMinutes(AuthConfiguration::integer('email_changes.expiry_in_minutes')), [
+        Notification::route('mail', $email)->notify($notification->locale($locale));
+    }
+
+    // Laravel's contract for a broker can't make or remove a link's token on its own.
+    protected function passwordBroker(): PasswordBroker
+    {
+        $broker = Password::broker(AuthConfig::passwordBroker());
+
+        return $broker instanceof PasswordBroker ? $broker : throw new LogicException('Returning a stolen account needs Laravel\'s own password broker.');
+    }
+
+    protected function sendEmailChangeConfirmation(User $user, string $email, ?string $locale = null): void
+    {
+        $url = EmailUrl::signed('email_change_confirm', $user, Date::now()->addMinutes(AuthConfig::integer('email_changes.expiry_in_minutes')), [
             'email' => $email,
         ]);
 
-        Notification::route('mail', $email)->notify(AuthConfiguration::notification('confirm_email_change', $email, $url));
+        $this->notifyAddress($email, AuthConfig::notification('confirm_email_change', $email, $url), $locale ?? RecipientLocale::for($user));
     }
 
     protected function lockAndRefresh(User $user): void

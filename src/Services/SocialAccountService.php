@@ -11,6 +11,7 @@ use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Social\SocialIdentity;
 use Haztakki\Auth\Social\SocialProviderFactory;
 use Haztakki\Auth\Support\Errors;
+use Haztakki\Auth\Support\PasswordFingerprint;
 use Illuminate\Support\Collection;
 
 class SocialAccountService
@@ -35,7 +36,13 @@ class SocialAccountService
             ]);
         }
 
-        return $account ?? $this->socialSignInService->createAccount($user, $identity);
+        return $account ?? $user->getConnection()->transaction(function () use ($user, $identity): SocialAccount {
+            if (! PasswordFingerprint::isUnchanged($user)) {
+                throw Errors::accountChanged('provider');
+            }
+
+            return $this->socialSignInService->createAccount($user, $identity);
+        });
     }
 
     public function unlink(User $user, SocialAccount $account): void

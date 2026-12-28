@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Support;
 
 use DateTimeInterface;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\User;
 use Illuminate\Routing\UrlGenerator;
 use Illuminate\Support\Facades\App;
@@ -22,7 +22,7 @@ class EmailUrl
      */
     public static function route(string $name, array $parameters = []): string
     {
-        return static::generator()->route(AuthConfiguration::routeName($name), $parameters);
+        return static::generator()->route(AuthConfig::routeName($name), $parameters);
     }
 
     /**
@@ -30,7 +30,7 @@ class EmailUrl
      */
     public static function signed(string $name, User $user, DateTimeInterface $expiresAt, array $parameters = []): string
     {
-        return static::generator()->temporarySignedRoute(AuthConfiguration::routeName($name), $expiresAt, [
+        return static::generator()->temporarySignedRoute(AuthConfig::routeName($name), $expiresAt, [
             'user' => $user->identifier(),
             ...$parameters,
         ]);

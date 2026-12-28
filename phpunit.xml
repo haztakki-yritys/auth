@@ -11,6 +11,9 @@
         <testsuite name="EmailAndPassword">
             <directory>tests/EmailAndPassword</directory>
         </testsuite>
+        <testsuite name="UlidKeys">
+            <directory>tests/UlidKeys</directory>
+        </testsuite>
     </testsuites>
     <source>
         <include>

@@ -21,4 +21,17 @@ class PasswordFingerprint
     {
         return is_string($fingerprint) && hash_equals(static::of($user), $fingerprint);
     }
+
+    // Whether the account still has the password it had when this copy of it was loaded, as securing an
+    // account replaces it. The row stays locked until the caller's transaction ends, so whatever
+    // secures the account next waits, and then undoes what the caller saved.
+    public static function isUnchanged(User $user): bool
+    {
+        $current = $user->newQuery()
+            ->whereKey($user->getKey())
+            ->lockForUpdate()
+            ->first();
+
+        return $current instanceof User && static::matches($current, static::of($user));
+    }
 }

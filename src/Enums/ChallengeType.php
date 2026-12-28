@@ -11,6 +11,7 @@ enum ChallengeType: string
     case Passkey = 'passkey';
     case PasskeyRegistration = 'passkey_registration';
     case PasskeyConfirmation = 'passkey_confirmation';
+    case Impersonation = 'impersonation';
 
     // A sign-in waiting for a code names the person it's for.
     public function awaitsCode(): bool

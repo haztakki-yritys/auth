@@ -10,7 +10,7 @@ use BaconQrCode\Renderer\ImageRenderer;
 use BaconQrCode\Renderer\RendererStyle\Fill;
 use BaconQrCode\Renderer\RendererStyle\RendererStyle;
 use BaconQrCode\Writer;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\TwoFactorChange;
@@ -19,7 +19,9 @@ use Haztakki\Auth\Events\TwoFactorEnabled;
 use Haztakki\Auth\Events\TwoFactorRecoveryCodesRegenerated;
 use Haztakki\Auth\Events\TwoFactorRecoveryCodeUsed;
 use Haztakki\Auth\Events\TwoFactorResetCancelled;
+use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
+use Haztakki\Auth\Support\CurrentDevice;
 use Haztakki\Auth\Support\Errors;
 use Haztakki\Auth\Support\RequestDetails;
 use Haztakki\Auth\Support\Strings;
@@ -68,7 +70,7 @@ class TwoFactorService
         ])
             ->save();
 
-        Session::put($this->setupKey(), $this->setupFingerprint($user));
+        $this->keepSetup($user);
 
         $this->forgetResetRequest($user);
     }
@@ -91,11 +93,13 @@ class TwoFactorService
         ])
             ->save();
 
+        $this->forgetSetup();
+
         $this->accepted($user);
 
         $this->confirmationSessionService->markConfirmed($user, ConfirmationMethod::TwoFactor);
 
-        $user->notify(AuthConfiguration::notification('two_factor_changed', TwoFactorChange::Enabled));
+        $user->notify(AuthConfig::notification('two_factor_changed', TwoFactorChange::Enabled));
 
         $this->trustedDeviceService->forgetOtherDevices($user);
 
@@ -215,8 +219,8 @@ class TwoFactorService
         }
 
         return $this->google2fa->getQRCodeUrl(
-            AuthConfiguration::twoFactorIssuer(),
-            $user->email,
+            AuthConfig::twoFactorIssuer(),
+            $user->email ?? $user->name,
             $secret,
         );
     }
@@ -292,7 +296,7 @@ class TwoFactorService
         $this->clearTwoFactorData($user);
 
         if ($wasEnabled) {
-            $user->notify(AuthConfiguration::notification('two_factor_changed', TwoFactorChange::Disabled));
+            $user->notify(AuthConfig::notification('two_factor_changed', TwoFactorChange::Disabled));
 
             $this->trustedDeviceService->forgetAllDevices($user);
 
@@ -329,7 +333,7 @@ class TwoFactorService
 
     protected function setupSecret(User $user): ?string
     {
-        if (! $this->hasSecret($user) || Session::get($this->setupKey()) !== $this->setupFingerprint($user)) {
+        if (! $this->hasSecret($user) || $this->keptSetup() !== $this->setupFingerprint($user)) {
             return null;
         }
 
@@ -365,14 +369,64 @@ class TwoFactorService
 
     protected function freshRecoveryCodes(): string
     {
-        return $this->encryptRecoveryCodes(array_map($this->freshRecoveryCode(...), range(1, AuthConfiguration::integer('two_factor.recovery_code_count'))));
+        return $this->encryptRecoveryCodes(array_map($this->freshRecoveryCode(...), range(1, AuthConfig::integer('two_factor.recovery_code_count'))));
     }
 
     protected function freshRecoveryCode(): string
     {
-        $length = AuthConfiguration::integer('two_factor.recovery_code_length');
+        $length = AuthConfig::integer('two_factor.recovery_code_length');
 
         return Str::random($length).'-'.Str::random($length);
+    }
+
+    // Only the browser or application that started setting two-factor up can finish it. A browser remembers in its
+    // session, and an application on its token's row, for as long as a session would last, as it has none.
+    protected function keepSetup(User $user): void
+    {
+        $device = $this->tokenDevice();
+
+        if ($device instanceof DeviceSession) {
+            $device->forceFill([
+                'two_factor_setup' => $this->setupFingerprint($user),
+                'two_factor_setup_at' => Date::now(),
+            ])
+                ->save();
+
+            return;
+        }
+
+        Session::put($this->setupKey(), $this->setupFingerprint($user));
+    }
+
+    protected function keptSetup(): mixed
+    {
+        $device = $this->tokenDevice();
+
+        if (! $device instanceof DeviceSession) {
+            return Session::get($this->setupKey());
+        }
+
+        return $device->two_factor_setup_at?->isAfter(Date::now()->subMinutes(AuthConfig::sessionLifetimeInMinutes()))
+            ? $device->two_factor_setup
+            : null;
+    }
+
+    protected function forgetSetup(): void
+    {
+        $device = $this->tokenDevice();
+
+        if ($device instanceof DeviceSession) {
+            $device->forceFill(['two_factor_setup' => null, 'two_factor_setup_at' => null])->save();
+
+            return;
+        }
+
+        Session::forget($this->setupKey());
+    }
+
+    protected function tokenDevice(): ?DeviceSession
+    {
+        return CurrentDevice::isToken() ? CurrentDevice::token() : null;
     }
 
     protected function setupFingerprint(User $user): string
@@ -446,7 +500,7 @@ class TwoFactorService
 
     protected function usedCodesKey(User $user): string
     {
-        return AuthConfiguration::string('two_factor.cache_prefix').'.used.'.$user->getKey().'.'.substr($this->setupFingerprint($user), 0, $this->usedCodesFingerprintLength());
+        return AuthConfig::string('two_factor.cache_prefix').'.used.'.$user->getKey().'.'.substr($this->setupFingerprint($user), 0, $this->usedCodesFingerprintLength());
     }
 
     protected function usedCodesLifetimeInSeconds(): int
@@ -500,7 +554,7 @@ class TwoFactorService
     protected function qrCodeWriter(): Writer
     {
         return new Writer(new ImageRenderer(
-            new RendererStyle(AuthConfiguration::integer('two_factor.qr_code.size_in_pixels'), $this->qrCodeMargin(), null, null, Fill::uniformColor(
+            new RendererStyle(AuthConfig::integer('two_factor.qr_code.size_in_pixels'), $this->qrCodeMargin(), null, null, Fill::uniformColor(
                 $this->qrCodeColour('background'),
                 $this->qrCodeColour('foreground'),
             )),
@@ -510,7 +564,7 @@ class TwoFactorService
 
     protected function qrCodeColour(string $layer): Rgb
     {
-        [$red, $green, $blue] = array_map(intval(...), AuthConfiguration::array('two_factor.qr_code.'.$layer));
+        [$red, $green, $blue] = array_map(intval(...), AuthConfig::array('two_factor.qr_code.'.$layer));
 
         return new Rgb($red, $green, $blue);
     }

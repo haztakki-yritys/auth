@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Events\IdentityConfirmed;
 use Haztakki\Auth\Models\DeviceSession;
@@ -12,8 +12,10 @@ use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\CurrentDevice;
 use Haztakki\Auth\Support\CurrentGuard;
 use Haztakki\Auth\Support\Errors;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Session;
 use LogicException;
 
@@ -45,9 +47,23 @@ class ConfirmationSessionService
         return is_array($confirmed) ? ($confirmed['user'] ?? null) === (string) $user->getKey() : $user->is(CurrentGuard::user());
     }
 
-    public function isConfirmedWithSecondFactor(User $user): bool
+    public function isConfirmedWithSecondFactor(User $user, bool $allowsTrustedDevice = true): bool
     {
-        return in_array($this->confirmation($user)['method'] ?? null, [ConfirmationMethod::TwoFactor->value, ConfirmationMethod::Passkey->value], true);
+        if (in_array($this->confirmation($user)['method'] ?? null, [ConfirmationMethod::TwoFactor->value, ConfirmationMethod::Passkey->value], true)) {
+            return true;
+        }
+
+        return $allowsTrustedDevice && $this->trustedDeviceCounts($user) && $this->isConfirmed($user);
+    }
+
+    // The trusted device stands in for the code only, so the person still confirms with something else. After a password
+    // reset by email it doesn't, as whoever holds the device may have its inbox open too.
+    public function trustedDeviceCounts(User $user): bool
+    {
+        return AuthConfig::boolean('trusted_devices.counts_as_second_factor')
+            && ! $user->wasPasswordResetByEmail()
+            && ! App::make(ImpersonationService::class)->isImpersonating()
+            && App::make(TrustedDeviceService::class)->isTrusted($user, Request::instance());
     }
 
     public function ensureConfirmed(User $user, string $field, string $key): void
@@ -70,7 +86,7 @@ class ConfirmationSessionService
 
         if ($device instanceof DeviceSession) {
             // Written directly, as this copy of the row may be older than a confirmation made since.
-            AuthConfiguration::deviceSessionModel()::query()
+            AuthConfig::deviceSessionModel()::query()
                 ->whereKey($device->getKey())
                 ->update(['confirmed_at' => null, 'confirmed_method' => null]);
 

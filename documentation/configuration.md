@@ -76,7 +76,7 @@ People sign in on your application's default guard unless you set `guard`. Set i
 
 The guard must be a session guard. Signing in and out, device sessions, identity confirmation, sign-in alerts, the security log, and laravel/passkeys' routes all use it. A request whose route chose a token guard, such as `auth:token`, still uses the token. Routes for someone signed in on another guard pass through Auth's middleware untouched.
 
-When `guard` isn't the default guard, both guards share one session, so signing out never empties it. Signing out on this device forgets only Auth's part of the session and gives it a new ID and CSRF token, so a player stays signed in. Signing out another device, or deleting the account, takes Auth's part out of that device's stored session and keeps the rest. A device signed out from elsewhere is sent to the login page only from routes that authenticate on `guard`, such as with `auth:web` or a middleware group holding it, and a player's request carries on. A device's sign-out notice lasts at least the session lifetime, however short `sign_out_notices.expiry_in_minutes` is, as it's what signs the device out when its session gets a new ID during the sign-out. When `guard` is the default guard, or is null, signing out empties the session and signing out another device deletes its session.
+When `guard` isn't the default guard, both guards share one session, so signing out never empties it. Signing out on this device forgets only Auth's part of the session and gives it a new ID and CSRF token, so a player stays signed in. Signing out another device, or deleting the account, takes Auth's part out of that device's stored session and keeps the rest. A device signed out from elsewhere is sent to the login page, with the reason, only from routes that authenticate on `guard`, such as with `auth:web` or a middleware group holding it, and from the login page itself, where Laravel may have sent it first. A player's request carries on. If a player's request comes first, it signs the device out and the reason isn't shown. A device's sign-out notice lasts at least the session lifetime, however short `sign_out_notices.expiry_in_minutes` is, as it's what signs the device out when its session gets a new ID during the sign-out, however many times that happens. When `guard` is the default guard, or is null, signing out empties the session and signing out another device deletes its session.
 
 laravel/passkeys always signs people in on `guard` when it's set, and when it's null, on the default guard, or on a `passkeys.guard` you set yourself.
 
@@ -137,6 +137,7 @@ Only secrets and per-deployment values come from the environment. Set everything
 | `sign_in` | [Signing in](signing-in.md) |
 | `remember` | [Remember me](remember-me.md) |
 | `security_log` | [Security log](security-log.md) |
+| `impersonation` | [Impersonation](impersonation.md#impersonating-in-an-application) |
 | `invitations` | [Invitations](invitations.md) |
 | `account_deletion` | [Account deletion](account-deletion.md) |
 | `two_factor_reset` | [Two-factor reset](two-factor-authentication.md#two-factor-reset) |

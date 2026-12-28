@@ -105,6 +105,30 @@ function registeredPasskey(User $user, ?FakePasskey $passkey = null): FakePasske
     return $passkey;
 }
 
+it('gives an account without an email address or password a passkey to sign in and confirm with', function (): void {
+    $user = User::factory()->withoutEmail()->create(['name' => 'Emma', 'password' => null]);
+
+    expect(App::make(PasskeyService::class)->registrationOptions($user)->toArray()['options']['user'])
+        ->toMatchArray(['name' => 'Emma', 'displayName' => 'Emma']);
+
+    $passkey = registeredPasskey($user);
+
+    $options = $this->postJson('https://example.test/api/identity-confirmation/passkey/options')->assertOk()->json();
+
+    $this->postJson('https://example.test/api/identity-confirmation/passkey', ['challenge' => $options['challenge'], 'credential' => $passkey->use($options['options'])])
+        ->assertOk()
+        ->assertExactJson(['confirmed' => true]);
+
+    $options = passkeySignIn()->passkeyOptions();
+
+    $signIn = passkeySignIn()->attemptPasskey($options->challenge, $passkey->use($options), null, signInRequest('/api/sign-in/passkey'));
+
+    expect($signIn->result)
+        ->toBe(SignInResult::SignedIn)
+        ->and($signIn->token?->device->isFor($user))
+        ->toBeTrue();
+});
+
 it('signs an application in with a passkey for a token, without a session', function (): void {
     $user = User::factory()->create();
 

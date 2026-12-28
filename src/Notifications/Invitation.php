@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Notifications;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Notifications\Messages\UnbrandedMailMessage;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Config;
@@ -20,7 +20,7 @@ class Invitation extends QueuedMailNotification
             ->notice(Lang::get('haztakki-auth::emails.invitation.subject', [
                 'app' => Config::string('app.name'),
             ]))
-            ->line(Lang::choice('haztakki-auth::emails.invitation.expiry', AuthConfiguration::integer('invitations.expiry_in_days')))
+            ->line(Lang::choice('haztakki-auth::emails.invitation.expiry', AuthConfig::integer('invitations.expiry_in_days')))
             ->action(Lang::get('haztakki-auth::emails.invitation.action'), $this->url);
     }
 }

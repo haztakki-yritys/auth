@@ -7,6 +7,7 @@ namespace Haztakki\Auth\Services;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\ApplicationGuard;
+use Haztakki\Auth\Support\CurrentGuard;
 use Haztakki\Auth\Support\SignInRequest;
 use Illuminate\Auth\Events\CurrentDeviceLogout;
 use Illuminate\Auth\Events\Login;
@@ -29,6 +30,7 @@ class AuthenticationEventService
         protected SecurityLogService $securityLogService,
         protected InvitationService $invitationService,
         protected DeviceSessionService $deviceSessionService,
+        protected SignOutNoticeService $signOutNoticeService,
     ) {}
 
     public function signedIn(Login $event): void
@@ -37,6 +39,8 @@ class AuthenticationEventService
 
         if ($isApplicationGuard) {
             $this->confirmationSessionService->forget();
+
+            $this->forgetSignedOutDevice();
         }
 
         $afterRefusedRecall = SignInRequest::startSignIn();
@@ -82,6 +86,15 @@ class AuthenticationEventService
 
         if ($owner instanceof User) {
             $this->deviceSessionService->release($owner, Session::getId());
+        }
+    }
+
+    // Signing in again on a device that was signed out remotely starts
+    // afresh, so the old device's notice must not end the new sign-in.
+    protected function forgetSignedOutDevice(): void
+    {
+        if (CurrentGuard::sharesSession() && $this->signOutNoticeService->forDevice(Session::get(CurrentGuard::deviceSessionKey())) !== null) {
+            Session::forget(CurrentGuard::deviceSessionKey());
         }
     }
 

@@ -40,7 +40,7 @@ declare(strict_types=1);
 
 namespace App\Sms;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Contracts\SmsTransport;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Http;
@@ -51,7 +51,7 @@ final class ExampleTransport implements SmsTransport
     {
         Http::withToken(Config::string('services.example.token'))
             ->post('https://api.example.com/messages', [
-                'from' => AuthConfiguration::smsSender(),
+                'from' => AuthConfig::smsSender(),
                 'to' => $to,
                 'body' => $message,
             ])
@@ -60,7 +60,7 @@ final class ExampleTransport implements SmsTransport
 }
 ```
 
-`AuthConfiguration::smsSender()` returns the sender you set with `HAZTAKKI_AUTH_SMS_SENDER`, or your application's name. Throw an exception when sending fails, so the queued job fails and can be retried.
+`AuthConfig::smsSender()` returns the sender you set with `HAZTAKKI_AUTH_SMS_SENDER`, or your application's name. Throw an exception when sending fails, so the queued job fails and can be retried.
 
 Then set it in the configuration:
 

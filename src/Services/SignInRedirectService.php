@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Contracts\RedirectAfterSignIn;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\CurrentGuard;
@@ -21,7 +21,7 @@ class SignInRedirectService
         $user = CurrentGuard::user();
 
         if (! $user instanceof User) {
-            return AuthConfiguration::route('login');
+            return AuthConfig::route('login');
         }
 
         return $this->home->url($user);

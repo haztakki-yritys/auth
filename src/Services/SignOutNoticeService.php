@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\SignOutReason;
+use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Support\CurrentGuard;
+use Illuminate\Contracts\Session\Session;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Str;
@@ -48,6 +50,37 @@ class SignOutNoticeService
             'reason' => $reason,
             'note' => $this->cleanNote($stored['note'] ?? null),
         ];
+    }
+
+    // A shared session's ID can change more than once while its device is being
+    // signed out, so its notice is kept by the device's row as well.
+    /**
+     * @internal
+     */
+    public function recordForDevice(DeviceSession $device, SignOutReason $reason, ?string $note = null): void
+    {
+        $this->record($this->deviceKey($device->getKey()), $reason, $note);
+    }
+
+    /**
+     * @internal
+     *
+     * @return array{reason: SignOutReason, note: string|null}|null
+     */
+    public function forDevice(mixed $key): ?array
+    {
+        return is_int($key) || is_string($key) ? $this->forSession($this->deviceKey($key)) : null;
+    }
+
+    /**
+     * @internal
+     *
+     * @return array{reason: SignOutReason, note: string|null}|null
+     */
+    public function forCurrentSession(Session $session): ?array
+    {
+        return $this->forSession($session->getId())
+            ?? (CurrentGuard::sharesSession() ? $this->forDevice($session->get(CurrentGuard::deviceSessionKey())) : null);
     }
 
     /**
@@ -119,6 +152,11 @@ class SignOutNoticeService
         return $this->cachePrefix().'.session.'.$sessionId;
     }
 
+    protected function deviceKey(mixed $key): string
+    {
+        return 'device.'.(is_int($key) || is_string($key) ? $key : '');
+    }
+
     protected function tokenKey(string $tokenHash): string
     {
         return $this->cachePrefix().'.token.'.$tokenHash;
@@ -127,9 +165,9 @@ class SignOutNoticeService
     // An application may not open for weeks, so a token's notice lasts as long as the token could have.
     protected function tokenExpiresAt(): CarbonInterface
     {
-        $minutes = AuthConfiguration::nullableInteger('sign_out_notices.expiry_in_minutes') ?? 0;
+        $minutes = AuthConfig::nullableInteger('sign_out_notices.expiry_in_minutes') ?? 0;
 
-        $tokenMinutes = (AuthConfiguration::nullableInteger('tokens.idle_expiry_in_days') ?? $this->unusedTokenNoticeInDays()) * 60 * 24;
+        $tokenMinutes = (AuthConfig::nullableInteger('tokens.idle_expiry_in_days') ?? $this->unusedTokenNoticeInDays()) * 60 * 24;
 
         return Date::now()->addMinutes(max($minutes, $tokenMinutes));
     }
@@ -145,7 +183,7 @@ class SignOutNoticeService
 
     protected function expiresAt(): CarbonInterface
     {
-        return Date::now()->addMinutes(AuthConfiguration::nullableInteger('sign_out_notices.expiry_in_minutes') ?? AuthConfiguration::sessionLifetimeInMinutes());
+        return Date::now()->addMinutes(AuthConfig::nullableInteger('sign_out_notices.expiry_in_minutes') ?? AuthConfig::sessionLifetimeInMinutes());
     }
 
     // A shared session's notice is what signs a device out when its session moved to a
@@ -156,7 +194,7 @@ class SignOutNoticeService
             return $this->expiresAt();
         }
 
-        return $this->expiresAt()->max(Date::now()->addMinutes(AuthConfiguration::sessionLifetimeInMinutes()));
+        return $this->expiresAt()->max(Date::now()->addMinutes(AuthConfig::sessionLifetimeInMinutes()));
     }
 
     /**
@@ -188,7 +226,7 @@ class SignOutNoticeService
 
     protected function cachePrefix(): string
     {
-        return AuthConfiguration::string('sign_out_notices.cache_prefix');
+        return AuthConfig::string('sign_out_notices.cache_prefix');
     }
 
     protected function noteTokenLength(): int

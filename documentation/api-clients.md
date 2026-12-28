@@ -301,6 +301,7 @@ Every refusal is JSON with a `code`:
 | 401 | `unauthenticated` | Send a token, as `DPoP` or `Bearer` in the `Authorization` header |
 | 401 | `https_required` | Use HTTPS |
 | 403 | `missing_ability` | The token can't do this. `ability` names what it needs |
+| 403 | `two_factor_needed` | The route [requires two-factor authentication](confirming-identity.md#requiring-two-factor-authentication), so ask them to turn it on |
 | 423 | `identity_confirmation_required` | [Confirm it's them](confirming-identity.md). `method` is `password` or `second_factor` |
 | 429 | `too_many_attempts` | Wait for `Retry-After` seconds. Only an address that keeps sending bad tokens gets this, and a good token is never refused with it. When the block starts, Auth fires [`TokenAddressBlocked`](events.md#tokenaddressblocked) and writes a warning to your log |
 

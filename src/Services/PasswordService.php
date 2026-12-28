@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Closure;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\FirstFactor;
 use Haztakki\Auth\Enums\SignInResult;
 use Haztakki\Auth\Enums\SignOutReason;
@@ -15,6 +15,7 @@ use Haztakki\Auth\Support\Client;
 use Haztakki\Auth\Support\ClientSignIn;
 use Haztakki\Auth\Support\CurrentDevice;
 use Haztakki\Auth\Support\Errors;
+use Haztakki\Auth\Support\PasswordFingerprint;
 use Haztakki\Auth\Support\RequestDetails;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Auth\Events\Verified;
@@ -48,9 +49,23 @@ class PasswordService
     {
         $this->throttleService->hit('password_reset_links', RequestDetails::throttleAddress($request->ip()), 'email');
 
-        App::make(Timebox::class)->call(fn (): string => Password::broker(AuthConfiguration::passwordBroker())->sendResetLink([
-            'email' => AuthConfiguration::userModel()::normaliseEmail($email),
-        ]), AuthConfiguration::integer('sign_in.timebox_in_microseconds'));
+        App::make(Timebox::class)->call(fn (): string => Password::broker(AuthConfig::passwordBroker())->sendResetLink([
+            'email' => AuthConfig::userModel()::normaliseEmail($email),
+        ]), AuthConfig::integer('sign_in.timebox_in_microseconds'));
+    }
+
+    // For an administrator, so check who's asking first. It isn't held to a visitor's limit, only the password broker's
+    // own wait between links, and returns the broker's status, which a form anyone can use must never show.
+    public function sendResetLinkTo(User $user): string
+    {
+        // The broker looks the account up by address, so without one it would find somebody else's.
+        if (! $user->hasEmail()) {
+            return Password::INVALID_USER;
+        }
+
+        return Password::broker(AuthConfig::passwordBroker())->sendResetLink([
+            'email' => $user->email,
+        ]);
     }
 
     /**
@@ -96,11 +111,11 @@ class PasswordService
      */
     protected function resetPassword(#[SensitiveParameter] array $credentials, Request $request, Closure $signIn): void
     {
-        $credentials['email'] = AuthConfiguration::userModel()::normaliseEmail($credentials['email']);
+        $credentials['email'] = AuthConfig::userModel()::normaliseEmail($credentials['email']);
 
         $this->throttleService->hit('password_resets', RequestDetails::throttleAddress($request->ip()), 'email');
 
-        $status = Password::broker(AuthConfiguration::passwordBroker())->reset($credentials, function (User $user, string $password) use ($signIn): void {
+        $status = Password::broker(AuthConfig::passwordBroker())->reset($credentials, function (User $user, string $password) use ($signIn): void {
             $this->completeReset($user, $password);
 
             // Every other device is signed out before signing in, so nothing that fails while signing in can leave them signed in.
@@ -119,16 +134,23 @@ class PasswordService
     {
         $wasUnverified = ! $user->hasVerifiedEmail();
 
-        if ($wasUnverified) {
-            $this->accountSecurityService->removeAddedSignInMethods($user);
-        }
+        $user->getConnection()->transaction(function () use ($user, $password, $wasUnverified): void {
+            // The link was checked before the row was locked, so a change made since then voids it.
+            if (! PasswordFingerprint::isUnchanged($user)) {
+                throw Errors::on('email', Password::INVALID_TOKEN);
+            }
 
-        $user->forceFill([
-            'password' => $password,
-            'password_reset_at' => Date::now(),
-            'email_verified_at' => $user->email_verified_at ?? Date::now(),
-        ])
-            ->save();
+            if ($wasUnverified) {
+                $this->accountSecurityService->removeAddedSignInMethods($user);
+            }
+
+            $user->forceFill([
+                'password' => $password,
+                'password_reset_at' => Date::now(),
+                'email_verified_at' => $user->email_verified_at ?? Date::now(),
+            ])
+                ->save();
+        });
 
         Event::dispatch(new PasswordReset($user));
 
@@ -137,12 +159,19 @@ class PasswordService
         }
     }
 
-    protected function savePassword(User $user, string $password): void
+    protected function savePassword(User $user, #[SensitiveParameter] string $password): void
     {
-        $user->forceFill([
-            'password' => $password,
-            'password_reset_at' => null,
-        ])
-            ->save();
+        $user->getConnection()->transaction(function () use ($user, $password): void {
+            if (! PasswordFingerprint::isUnchanged($user)) {
+                throw Errors::accountChanged('password');
+            }
+
+            // With two-factor on, only a second factor shows that a reset by email was the owner's.
+            $user->forceFill([
+                'password' => $password,
+                'password_reset_at' => $user->hasTwoFactorEnabled() ? $user->password_reset_at : null,
+            ])
+                ->save();
+        });
     }
 }

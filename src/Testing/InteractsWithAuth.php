@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Testing;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Contracts\SmsTransport;
 use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Enums\DpopMode;
@@ -113,14 +113,14 @@ trait InteractsWithAuth
     {
         $device = $this->tokenDevice($token);
 
-        Assert::assertNull(AuthConfiguration::deviceSessionModel()::query()->find($device->getKey()), 'The token was not revoked.');
+        Assert::assertNull(AuthConfig::deviceSessionModel()::query()->find($device->getKey()), 'The token was not revoked.');
     }
 
     public function assertTokenActive(NewDeviceToken|DeviceSession $token): void
     {
         $device = $this->tokenDevice($token);
 
-        $current = AuthConfiguration::deviceSessionModel()::query()->find($device->getKey());
+        $current = AuthConfig::deviceSessionModel()::query()->find($device->getKey());
 
         Assert::assertTrue($current instanceof DeviceSession && ! App::make(DeviceSessionService::class)->isExpired($current), 'The token is not active.');
     }
@@ -144,7 +144,7 @@ trait InteractsWithAuth
 
     public function emailedCode(User $user, OneTimeCodePurpose $purpose = OneTimeCodePurpose::EmailSignIn): string
     {
-        $codes = Notification::sent($user, AuthConfiguration::notificationClass('sign_in_code'))
+        $codes = Notification::sent($user, AuthConfig::notificationClass('sign_in_code'))
             ->filter(fn (object $notification): bool => ($notification->purpose ?? null) === $purpose);
 
         Assert::assertNotEmpty($codes, "No [{$purpose->value}] code was emailed to the user.");
@@ -260,7 +260,7 @@ trait InteractsWithAuth
      */
     protected function securityEmailClass(string $notification): string
     {
-        return class_exists($notification) ? $notification : AuthConfiguration::notificationClass($notification);
+        return class_exists($notification) ? $notification : AuthConfig::notificationClass($notification);
     }
 
     protected function securityLogType(string $type): string

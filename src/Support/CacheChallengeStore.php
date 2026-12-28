@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Support;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Contracts\ChallengeStore;
 use Haztakki\Auth\Enums\TokenKeyUse;
 use Illuminate\Support\Facades\Cache;
@@ -37,14 +37,14 @@ class CacheChallengeStore implements ChallengeStore
     {
         $key = $this->key($challenge).'.failures';
 
-        Cache::add($key, 0, AuthConfiguration::integer('sign_in.challenge_expiry_in_minutes') * 60);
+        Cache::add($key, 0, AuthConfig::integer('sign_in.challenge_expiry_in_minutes') * 60);
 
         return (int) Cache::increment($key);
     }
 
     public function claim(#[SensitiveParameter] string $challenge): bool
     {
-        return Cache::add($this->key($challenge).'.claimed', true, AuthConfiguration::integer('sign_in.challenge_expiry_in_minutes') * 60);
+        return Cache::add($this->key($challenge).'.claimed', true, AuthConfig::integer('sign_in.challenge_expiry_in_minutes') * 60);
     }
 
     public function forget(#[SensitiveParameter] string $challenge): void
@@ -56,6 +56,6 @@ class CacheChallengeStore implements ChallengeStore
 
     protected function key(#[SensitiveParameter] string $challenge): string
     {
-        return AuthConfiguration::string('sign_in.cache_prefix').'.client-challenge.'.TokenKeys::hash($challenge, TokenKeyUse::Challenges);
+        return AuthConfig::string('sign_in.cache_prefix').'.client-challenge.'.TokenKeys::hash($challenge, TokenKeyUse::Challenges);
     }
 }

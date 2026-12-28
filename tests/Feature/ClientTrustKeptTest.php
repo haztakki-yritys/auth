@@ -141,8 +141,10 @@ it('does not renew another user\'s or an ended trust key', function (): void {
 
 it('renews nothing while impersonating', function (): void {
     $this->mock(ImpersonationService::class)
-        ->shouldReceive('isImpersonating')
-        ->andReturnTrue();
+        ->shouldReceive([
+            'isImpersonating' => true,
+            'impersonator' => User::factory()->create(),
+        ]);
 
     postKeepingTrust('/api/password', $this->token, $this->key, $this->trustKey)
         ->assertOk()

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Support;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -15,7 +15,7 @@ class PhoneNumber
 {
     public static function isValid(mixed $phone): bool
     {
-        return is_string($phone) && preg_match(AuthConfiguration::string('phone.pattern'), $phone) === 1;
+        return is_string($phone) && preg_match(AuthConfig::string('phone.pattern'), $phone) === 1;
     }
 
     public static function ensureValid(string $phone): void
@@ -27,7 +27,7 @@ class PhoneNumber
 
     public static function belongsToAnotherUser(string $phone, ?User $user = null): bool
     {
-        return AuthConfiguration::userModel()::query()
+        return AuthConfig::userModel()::query()
             ->withPhone($phone)
             ->when($user !== null, fn (Builder $query): Builder => $query->whereKeyNot($user?->getKey()))
             ->exists();

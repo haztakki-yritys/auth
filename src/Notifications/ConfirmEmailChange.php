@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Notifications;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Notifications\Messages\UnbrandedMailMessage;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Lang;
@@ -21,7 +21,7 @@ class ConfirmEmailChange extends QueuedMailNotification
                 'email' => $this->email,
             ]))
             ->action(Lang::get('haztakki-auth::emails.confirm_email_change.action'), $this->url)
-            ->linkExpiresIn(AuthConfiguration::integer('email_changes.expiry_in_minutes'))
+            ->linkExpiresIn(AuthConfig::integer('email_changes.expiry_in_minutes'))
             ->line(Lang::get('haztakki-auth::emails.ignore'));
     }
 }

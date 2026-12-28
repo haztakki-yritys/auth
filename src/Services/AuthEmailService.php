@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Notifications\Messages\UnbrandedMailMessage;
 use Haztakki\Auth\Support\EmailUrl;
@@ -28,7 +28,7 @@ class AuthEmailService
 
     public function verificationHash(User $user): string
     {
-        return sha1($user->getEmailForVerification());
+        return sha1((string) $user->getEmailForVerification());
     }
 
     public function verifyEmailMessage(User $notifiable, string $url): MailMessage
@@ -37,7 +37,7 @@ class AuthEmailService
             ->subject(Lang::get('haztakki-auth::emails.verify_email.subject'))
             ->line(Lang::get('haztakki-auth::emails.verify_email.introduction'))
             ->action(Lang::get('haztakki-auth::emails.verify_email.action'), $url)
-            ->linkExpiresIn(AuthConfiguration::integer('email_verification.expiry_in_minutes'))
+            ->linkExpiresIn(AuthConfig::integer('email_verification.expiry_in_minutes'))
             ->line(Lang::get('haztakki-auth::emails.verify_email.ignore'));
     }
 
@@ -61,12 +61,12 @@ class AuthEmailService
 
     protected function verificationExpiresAt(): CarbonInterface
     {
-        return Date::now()->addMinutes(AuthConfiguration::integer('email_verification.expiry_in_minutes'));
+        return Date::now()->addMinutes(AuthConfig::integer('email_verification.expiry_in_minutes'));
     }
 
     protected function resetLinkLifetimeInMinutes(): int
     {
-        $broker = AuthConfiguration::passwordBroker() ?? Config::string('auth.defaults.passwords');
+        $broker = AuthConfig::passwordBroker() ?? Config::string('auth.defaults.passwords');
 
         return Config::integer('auth.passwords.'.$broker.'.expire');
     }

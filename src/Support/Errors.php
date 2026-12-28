@@ -37,6 +37,11 @@ class Errors
         ]);
     }
 
+    public static function accountChanged(string $field): ValidationException
+    {
+        return static::on($field, 'haztakki-auth::profile.account_changed');
+    }
+
     public static function emailInUse(): ValidationException
     {
         return static::on('email', 'haztakki-auth::profile.email_taken');

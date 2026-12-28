@@ -987,7 +987,7 @@ it('counts the signed-in person too with NotTakenByAnotherUser::ignoringNobody',
         ->toBeTrue();
 });
 
-it('never lets a profile save loaded before a reclaim put its own address back on the account', function (): void {
+it('refuses a profile save loaded before a reclaim, so it can\'t ask for another address', function (): void {
     $user = User::factory()->create(['email' => 'old@example.com']);
 
     changeEmailAndGetReclaimUrl($user);
@@ -998,11 +998,11 @@ it('never lets a profile save loaded before a reclaim put its own address back o
 
     $this->confirmIdentity($stale, ConfirmationMethod::Password);
 
-    App::make(ProfileService::class)->update($stale, ['name' => $stale->name, 'email' => 'attacker@example.com']);
-
-    expect($user->fresh())
+    expect(fn (): mixed => App::make(ProfileService::class)->update($stale, ['name' => $stale->name, 'email' => 'attacker@example.com']))
+        ->toThrow(ValidationException::class, 'Your account has just changed. Please try again.')
+        ->and($user->fresh())
         ->email->toBe('old@example.com')
-        ->pending_email->toBe('attacker@example.com');
+        ->pending_email->toBeNull();
 });
 
 it('changes nothing when an email change is confirmed on a copy loaded before a reclaim', function (): void {

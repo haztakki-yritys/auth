@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\DeviceSessionEndReason;
 use Haztakki\Auth\Enums\DpopMode;
 use Haztakki\Auth\Enums\Feature;
@@ -35,6 +35,7 @@ class TokenAuthenticationService
         protected DeviceSessionService $deviceSessionService,
         protected SignOutNoticeService $signOutNoticeService,
         protected ThrottleService $throttleService,
+        protected ImpersonationService $impersonationService,
     ) {}
 
     public function authenticate(Request $request): ?DeviceSession
@@ -85,7 +86,7 @@ class TokenAuthenticationService
 
     protected function checkedDevice(Request $request, string $scheme, #[SensitiveParameter] string $token, string $address, bool $count): ?DeviceSession
     {
-        if (AuthConfiguration::boolean('tokens.require_https') && ! $request->isSecure() && ! App::environment('local')) {
+        if (AuthConfig::boolean('tokens.require_https') && ! $request->isSecure() && ! App::environment('local')) {
             return $this->fail($request, TokenFailure::insecure());
         }
 
@@ -145,6 +146,12 @@ class TokenAuthenticationService
             return $this->fail($request, TokenFailure::invalidToken());
         }
 
+        if ($device->isImpersonation() && ! $this->impersonationService->canContinue($device)) {
+            $this->deviceTokenService->revoke($device, DeviceSessionEndReason::SignedOutRemotely);
+
+            return $this->fail($request, TokenFailure::invalidToken());
+        }
+
         return $device;
     }
 
@@ -194,7 +201,7 @@ class TokenAuthenticationService
 
     protected function cacheKey(string $name, string $key): string
     {
-        return AuthConfiguration::string('tokens.cache_prefix').'.'.$name.'.'.hash('sha256', $key);
+        return AuthConfig::string('tokens.cache_prefix').'.'.$name.'.'.hash('sha256', $key);
     }
 
     // A bound token needs a proof from its own key, whatever tokens.dpop says now. An

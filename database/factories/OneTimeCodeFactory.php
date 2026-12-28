@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Database\Factories;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\OneTimeCodePurpose;
 use Haztakki\Auth\Models\OneTimeCode;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -22,7 +22,7 @@ class OneTimeCodeFactory extends Factory
     public function definition(): array
     {
         return [
-            'user_id' => AuthConfiguration::userModel()::factory(),
+            'user_id' => AuthConfig::userModel()::factory(),
             'purpose' => OneTimeCodePurpose::SmsSignIn,
             'phone' => '+358401234567',
             'code_hash' => hash('sha256', Str::random(6)),
@@ -33,6 +33,6 @@ class OneTimeCodeFactory extends Factory
 
     public function modelName(): string
     {
-        return AuthConfiguration::oneTimeCodeModel();
+        return AuthConfig::oneTimeCodeModel();
     }
 }

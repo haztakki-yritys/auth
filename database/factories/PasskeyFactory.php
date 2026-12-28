@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Database\Factories;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\Passkey;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
@@ -20,7 +20,7 @@ class PasskeyFactory extends Factory
     public function definition(): array
     {
         return [
-            'user_id' => AuthConfiguration::userModel()::factory(),
+            'user_id' => AuthConfig::userModel()::factory(),
             'name' => 'Laptop',
             'credential_id' => Str::random(32),
             'credential' => [],
@@ -29,6 +29,6 @@ class PasskeyFactory extends Factory
 
     public function modelName(): string
     {
-        return AuthConfiguration::passkeyModel();
+        return AuthConfig::passkeyModel();
     }
 }

@@ -21,6 +21,7 @@ use Haztakki\Auth\Tests\Fixtures\User;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Request;
@@ -95,7 +96,7 @@ it('doesn\'t register passkey routes', function (): void {
 });
 
 it('still publishes every migration', function (): void {
-    expect(ServiceProvider::pathsToPublish(AuthServiceProvider::class, 'haztakki-auth-migrations'))->toHaveKey(dirname(__DIR__, 2).'/database/migrations');
+    expect(ServiceProvider::pathsToPublish(AuthServiceProvider::class, 'haztakki-auth-migrations'))->toHaveKeys(File::glob(dirname(__DIR__, 2).'/database/migrations/*.php'));
 });
 
 it('lets requests through the device middleware when device sessions are off', function (): void {

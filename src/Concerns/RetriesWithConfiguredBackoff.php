@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Concerns;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 
 /**
  * @internal
@@ -18,6 +18,6 @@ trait RetriesWithConfiguredBackoff
      */
     public function backoff(): array
     {
-        return AuthConfiguration::retryDelays();
+        return AuthConfig::retryDelays();
     }
 }

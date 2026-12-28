@@ -2,15 +2,20 @@
 
 declare(strict_types=1);
 
+use Haztakki\Auth\AuthServiceProvider;
 use Haztakki\Auth\Identifiers\KeyIdentifier;
 use Haztakki\Auth\Identifiers\SqidIdentifier;
 use Haztakki\Auth\Identifiers\UlidIdentifier;
 use Haztakki\Auth\Identifiers\UuidIdentifier;
 use Haztakki\Auth\Tests\Fixtures\PublicIdIdentifier;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
 
 // These tests build tables under other names, which MySQL commits at once, so
 // the transaction around each test can't remove them. They're dropped here,
@@ -97,7 +102,7 @@ it('builds the same tables with the split migrations as the ones they replaced',
 
             (require dirname(__DIR__).'/Fixtures/upgrade/database/migrations/add_tokens_to_device_sessions_table.php')->up();
         } else {
-            runMigrations('*_column_to_users_table.php');
+            runMigrations('2026_11_*_column_to_users_table.php');
 
             runMigrations('2026_12_01_*.php');
         }
@@ -140,3 +145,44 @@ function tableShape(string $table, string $prefix): array
     // Index names and defaults hold the table's name, so it's taken out to compare two tables.
     return json_decode(str_replace($prefix.'_', '', (string) json_encode($shape)), true);
 }
+
+it('publishes only the migrations the application doesn\'t have, whatever their dates', function (): void {
+    // A folder of its own, as tests running at the same time share the application's.
+    $directory = sys_get_temp_dir().'/publishing-'.Str::random();
+
+    File::makeDirectory("{$directory}/migrations", recursive: true);
+
+    App::useDatabasePath($directory);
+
+    $published = fn (): array => File::glob("{$directory}/migrations/*.php");
+
+    $publish = function () use ($published): array {
+        // What earlier boots offered is kept for the whole process, which only a test boots twice in.
+        ServiceProvider::$publishes = [];
+        ServiceProvider::$publishGroups = [];
+
+        App::register(AuthServiceProvider::class, force: true);
+
+        Artisan::call('vendor:publish', ['--tag' => 'haztakki-auth-migrations']);
+
+        return $published();
+    };
+
+    $names = fn (array $paths): array => array_map(fn (string $path): string => (string) preg_replace('/^[\d_]+/', '', basename($path)), $paths);
+
+    try {
+        $first = $publish();
+        $second = $publish();
+
+        File::delete($first[0]);
+
+        $third = $publish();
+    } finally {
+        File::deleteDirectory($directory);
+    }
+
+    expect($names($first))
+        ->toBe($names(File::glob(dirname(__DIR__, 2).'/database/migrations/*.php')))
+        ->and($second)->toBe($first)
+        ->and($names($third))->toEqualCanonicalizing($names($first));
+});

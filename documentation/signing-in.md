@@ -187,7 +187,7 @@ public function store(Request $request, SignInService $signInService, SignInRedi
 
 ## New device checks
 
-With the `new_device_verification` [feature](configuration.md#features) on, signing in from a device the account hasn't used before returns `DeviceVerificationRequired`, and the person must enter a code sent to their email address. Ask for the code, then finish:
+With the `new_device_verification` [feature](configuration.md#features) on, signing in from a device the account hasn't used before returns `DeviceVerificationRequired`, and the person must enter a code sent to their email address. An account without an address signs in without one. Ask for the code, then finish:
 
 ```php
 public function store(Request $request, SignInService $signInService, SignInRedirectService $signInRedirectService): RedirectResponse

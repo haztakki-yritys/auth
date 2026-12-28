@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Http\Controllers;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Http\Controllers\Concerns\FindsUserByIdentifier;
 use Haztakki\Auth\Http\Controllers\Concerns\RequiresValidSignature;
 use Haztakki\Auth\Http\Requests\TwoFactorResetLinkRequest;
@@ -25,7 +25,7 @@ class CompleteTwoFactorResetController
 
         $completed = $twoFactorResetService->completeFromLink($this->findUser($user), $request->requestedAt());
 
-        return Redirect::to(AuthConfiguration::route('login', [
+        return Redirect::to(AuthConfig::route('login', [
             $completed ? 'two_factor_reset_completed' : 'two_factor_reset_complete_failed' => 1,
         ]));
     }

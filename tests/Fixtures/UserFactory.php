@@ -38,6 +38,14 @@ class UserFactory extends Factory
         ]);
     }
 
+    public function withoutEmail(): static
+    {
+        return $this->state(fn (): array => [
+            'email' => null,
+            'email_verified_at' => null,
+        ]);
+    }
+
     public function withPhone(string $phone = '+358401234567'): static
     {
         return $this->state(fn (): array => [

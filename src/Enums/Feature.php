@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Enums;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Exceptions\FeatureDisabledException;
 
 enum Feature: string
@@ -28,7 +28,7 @@ enum Feature: string
 
     public function isEnabled(): bool
     {
-        return AuthConfiguration::boolean('features.'.$this->value);
+        return AuthConfig::boolean('features.'.$this->value);
     }
 
     public function ensureEnabled(): void

@@ -4,6 +4,7 @@
 - [Reading the log](#reading-the-log)
 - [What's recorded](#whats-recorded)
 - [Recording your own entries](#recording-your-own-entries)
+- [Changes made by someone else](#changes-made-by-someone-else)
 - [Pruning](#pruning)
 
 ## Introduction
@@ -26,7 +27,8 @@ $entries = $user->securityEvents()
 - `ip_address` and `user_agent`, from the request that caused it,
 - `details`, an array of extra facts, such as which device was signed out,
 - `created_at`,
-- `impersonator_id`, when an administrator did it while [impersonating](impersonation.md) the person. `wasImpersonated()` and the `impersonator` relation tell you who.
+- `impersonator_id`, when an administrator did it while [impersonating](impersonation.md) the person. `wasImpersonated()` and the `impersonator` relation tell you who,
+- `actor_id`, when [someone else](#changes-made-by-someone-else) changed the account from their own. `wasMadeBySomeoneElse()` and the `actor` relation tell you who.
 
 To show a readable device name, use `Haztakki\Auth\Support\DeviceName::fromUserAgent($entry->user_agent)`. An application's entries name the application in `details.app`, as its user agent is only its HTTP library's.
 
@@ -43,7 +45,7 @@ To show a readable device name, use `Haztakki\Auth\Support\DeviceName::fromUserA
 **Passwords, email, and phone**
 
 - `password_changed`, `password_reset`
-- `email_verified`, `email_changed`, `account_reclaimed`
+- `email_verified`, `email_changed`, `account_reclaimed`, `stolen_account_returned`
 - `phone_changed`
 
 **Two-factor authentication**
@@ -91,6 +93,24 @@ public function store(#[CurrentUser] User $user, SecurityLogService $securityLog
 ```
 
 Never put secrets in `details`.
+
+## Changes made by someone else
+
+When an administrator changes someone's account from their own, wrap the change in `actingAs()`, and every entry logged meanwhile names them:
+
+```php
+$securityLogService->actingAs($administrator, function () use ($user, $profileService): void {
+    $profileService->startEmailChange($user, 'new@example.com');
+});
+```
+
+It returns what the callback returns. To cover a whole group of routes, call it in a middleware:
+
+```php
+return $this->securityLogService->actingAs($request->user(), fn (): Response => $next($request));
+```
+
+Entries on the administrator's own account name no actor. Jobs queued meanwhile keep the actor, as it's kept in Laravel's hidden [context](https://laravel.com/docs/context), and it's forgotten when the callback ends, even if it throws. If the administrator's account is deleted, their entries stay, with a null `actor_id`.
 
 ## Pruning
 

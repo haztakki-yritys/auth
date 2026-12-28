@@ -52,7 +52,14 @@ class StoredSession
             return;
         }
 
+        $device = $store->get(CurrentGuard::deviceSessionKey());
+
         $store->forget(CurrentGuard::sessionKeys());
+
+        // The device's next request finds its sign-out notice by this.
+        if ($device !== null) {
+            $store->put(CurrentGuard::deviceSessionKey(), $device);
+        }
 
         // Nor is one destroyed since, so its ID never comes back.
         if ($store->getHandler()->read($sessionId) === '') {

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Identifiers\KeyIdentifier;
 use Haztakki\Auth\Identifiers\SqidIdentifier;
 use Haztakki\Auth\Identifiers\UlidIdentifier;
@@ -16,6 +16,7 @@ use Haztakki\Auth\Testing\DpopKey;
 use Haztakki\Auth\Tests\EmailAndPasswordTestCase;
 use Haztakki\Auth\Tests\Fixtures\User as FixtureUser;
 use Haztakki\Auth\Tests\TestCase;
+use Haztakki\Auth\Tests\UlidKeyTestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
@@ -46,6 +47,10 @@ pest()
         Http::preventStrayRequests();
     })
     ->in('EmailAndPassword');
+
+pest()
+    ->extend(UlidKeyTestCase::class)
+    ->in('UlidKeys');
 
 function useIdentifier(string $name): void
 {
@@ -94,7 +99,7 @@ function currentOtp(): string
 
 function emailChangeUrl(User $user, string $email): string
 {
-    return URL::temporarySignedRoute(AuthConfiguration::routeName('email_change_confirm'), Date::now()->addHour(), [
+    return URL::temporarySignedRoute(AuthConfig::routeName('email_change_confirm'), Date::now()->addHour(), [
         'user' => $user->identifier(),
         'email' => $email,
     ]);

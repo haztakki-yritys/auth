@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Rules;
 
 use Closure;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\CurrentGuard;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -46,7 +46,7 @@ readonly class NotTakenByAnotherUser implements ValidationRule
     {
         $ignored = $this->ignoredKey();
 
-        $model = AuthConfiguration::userModel();
+        $model = AuthConfig::userModel();
 
         if (in_array('email', $this->columns, true) && $model::emailIsInUse($value, $ignored)) {
             return 'email';

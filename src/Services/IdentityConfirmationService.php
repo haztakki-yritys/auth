@@ -92,9 +92,17 @@ class IdentityConfirmationService
         return $this->confirmationSessionService->isConfirmed($user);
     }
 
-    public function isConfirmedWithSecondFactor(User $user): bool
+    public function isConfirmedWithSecondFactor(User $user, bool $allowsTrustedDevice = true): bool
     {
-        return $this->confirmationSessionService->isConfirmedWithSecondFactor($user);
+        return $this->confirmationSessionService->isConfirmedWithSecondFactor($user, $allowsTrustedDevice);
+    }
+
+    // Whether RequireSecondFactor asks this person for a second factor, rather than for a password. A trusted device
+    // changes that only for someone with a password to give.
+    public function needsSecondFactor(User $user, bool $allowsTrustedDevice = true): bool
+    {
+        return $this->twoFactorService->isEnabledFor($user)
+            && ! ($allowsTrustedDevice && $user->hasPassword() && $this->confirmationSessionService->trustedDeviceCounts($user));
     }
 
     public function markConfirmed(User $user, ConfirmationMethod $method): void

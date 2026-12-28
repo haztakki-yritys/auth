@@ -4,6 +4,9 @@
 - [Protecting routes](#protecting-routes)
 - [Building the confirmation page](#building-the-confirmation-page)
 - [Requiring a second factor](#requiring-a-second-factor)
+- [Requiring two-factor authentication](#requiring-two-factor-authentication)
+- [Counting a trusted device](#counting-a-trusted-device)
+- [When signing in counts](#when-signing-in-counts)
 
 ## Introduction
 
@@ -65,7 +68,7 @@ A wrong password or code throws a `ValidationException`, and attempts are [rate 
 
 For passkeys, use laravel/passkeys' `/passkeys/confirm` route with its JavaScript. Auth records those confirmations too. An application confirms with a passkey through `passkeyOptions()` and `confirmPasskey()`, as [Applications and API tokens](api-clients.md#confirming-its-them-with-a-passkey) shows.
 
-`isConfirmed($user)` tells you whether the person has confirmed recently, for pages that want to show a prompt rather than redirect. A confirmation only counts for the person who made it, and signing in forgets it.
+`isConfirmed($user)` tells you whether the person has confirmed recently, for pages that want to show a prompt rather than redirect. A confirmation only counts for the person who made it, and signing in forgets it, unless an application's [sign-in counts as one](#when-signing-in-counts).
 
 Each confirmation fires `IdentityConfirmed`, with the `method` used, and is [logged](security-log.md).
 
@@ -102,3 +105,65 @@ Someone with two-factor on who hasn't confirmed with a two-factor code, a recove
 Auth puts laravel/passkeys' management routes behind `RequireSecondFactor`, unless you've set `management_middleware` in laravel/passkeys' configuration.
 
 `IdentityConfirmationService::isConfirmedWithSecondFactor($user)` tells you the same thing. Only confirmations with a two-factor code, a recovery code, or a passkey count. Confirmations made before signing in, or before impersonation started, don't.
+
+`needsSecondFactor($user)` tells you which of the two pages `RequireSecondFactor` sends the person to. It's true for the second factor, and false for the password.
+
+## Requiring two-factor authentication
+
+`RequireSecondFactor` asks someone without two-factor on for their password only. For pages that nobody should reach on a password alone, such as an administration area, require two-factor to be on:
+
+```php
+Route::middleware(['auth', RequireSecondFactor::using(requiresTwoFactor: true)])->group(function (): void {
+    Route::get('/admin', AdminController::class);
+});
+```
+
+Someone without it is sent to your `routes.security` page to turn it on, and a JSON request or an application gets a `403` with `"code": "two_factor_needed"`. A passkey doesn't replace it, as anyone with the password could add one to an account without two-factor. Keep the page where they turn it on outside these routes. With the `two_factor` feature off, nobody gets in.
+
+## Counting a trusted device
+
+A [trusted device](two-factor-authentication.md#trusted-devices) skips the code when signing in, but `RequireSecondFactor` still asks for one. To let the device stand in for the code there too, turn on `trusted_devices.counts_as_second_factor`, which is off by default:
+
+```php
+'trusted_devices' => [
+    'counts_as_second_factor' => true,
+],
+```
+
+The person still confirms, but with their password or anything else they have, so `RequireSecondFactor` sends them to `password.confirm`. An account without a password is still asked for its second factor. It ends whenever the device stops being trusted, and never counts while impersonating. After a password reset by email it doesn't count either, until the person uses a two-factor code, a recovery code, or a passkey again, as someone holding the device may have its inbox open too.
+
+A route can refuse it, whatever the setting:
+
+```php
+Route::middleware(['auth', RequireSecondFactor::using(allowsTrustedDevice: false)])->group(function (): void {
+    Route::delete('/two-factor', [TwoFactorController::class, 'destroy']);
+});
+```
+
+Both options can be used together. In your own code, pass `allowsTrustedDevice: false` to `isConfirmedWithSecondFactor()` or `needsSecondFactor()`.
+
+An application's token remembers whether the device was trusted when it signed in. One that signed in before you added the columns for this asks for a code until it signs in again.
+
+> [!WARNING]
+> With this on, someone with the password and the trusted device can turn off two-factor authentication or make new recovery codes without a code. Refuse it on routes where that matters. `TwoFactorService` follows the setting too, so the route is where to refuse it.
+
+## When signing in counts
+
+An application that signs in with a two-factor code is asked for another on the first page that needs a second factor. As a code works once, the person has to wait for the next. To count the sign-in itself, turn on `sign_in.counts_as_confirmation`, which is off by default:
+
+```php
+'sign_in' => [
+    'counts_as_confirmation' => true,
+],
+```
+
+| Signed in with | Counts as |
+|---|---|
+| A two-factor code or a recovery code | `ConfirmationMethod::TwoFactor` |
+| A passkey | `ConfirmationMethod::Passkey` |
+| Anything else, including a [trusted device](two-factor-authentication.md#trusted-devices) that skipped the code | Nothing |
+
+It counts for the token that sign-in made, for as long as any other confirmation. `IdentityConfirmed` isn't fired, as the sign-in is logged already. A browser's sign-in never counts.
+
+> [!WARNING]
+> It counts for everything that asks for a confirmation. Until it runs out, whoever holds the unlocked device can turn off two-factor authentication or add a passkey without being asked again.

@@ -4,6 +4,9 @@
 - [Updating the profile](#updating-the-profile)
 - [Email changes](#email-changes)
 - [Reclaiming an account](#reclaiming-an-account)
+- [Changes by an administrator](#changes-by-an-administrator)
+    - [Changing someone's email address](#changing-someones-email-address)
+    - [Giving a stolen account back](#giving-a-stolen-account-back)
 - [Phone numbers](#phone-numbers)
 - [Email verification](#email-verification)
 
@@ -38,6 +41,8 @@ The name is saved straight away. A new email address or phone number waits until
 ```php
 return new UserResource($profileService->update($user, $input));
 ```
+
+A profile save sent before the account was [secured](devices.md#signing-devices-out), reclaimed, or given a new password changes nothing. It throws a `ValidationException` on `email`.
 
 ## Email changes
 
@@ -79,6 +84,46 @@ The link works until it expires, even after later email changes or a password ch
 Following a link again once its address is back changes nothing, and sends the person to your home page, or the sign-in page when signed out. If the address is no longer held for the account, nothing changes and the person is sent to your sign-in page with `?account_reclaim_failed=1`.
 
 An expired or altered link shows Laravel's 403 page, so give that page a friendly message. See [Package controllers](routes.md#package-controllers) for why this needs a page with a button.
+
+## Changes by an administrator
+
+`ProfileService` has two methods for an administrator to use on someone else's account. Neither asks for an identity confirmation, as an administrator can't confirm it's them for someone else, so check that whoever calls them is allowed to. Both throw a `ValidationException` on `email` when another account has the address, or is keeping it to reclaim, and return the user.
+
+### Changing someone's email address
+
+```php
+$profileService->startEmailChange($user, $email);
+```
+
+The new address gets the same link as any other [email change](#email-changes), and the current one stays in place until it's followed. The link needs the person to sign in, as when they ask themselves. The email comes in the person's language, never the administrator's. It counts towards the `email_changes` [limit](rate-limiting.md).
+
+The old address can then reclaim the account as usual. To prevent that, such as when the old address belongs to someone who shouldn't have it, pass `allowReclaim: false`:
+
+```php
+$profileService->startEmailChange($user, $email, allowReclaim: false);
+```
+
+Once the change is confirmed, neither the old address nor any before it can take the account back. The old address isn't told either, as that email would name the new one. The choice waits in `pending_email_reclaimable`, and the person asking for another change themselves sets it back to `true`.
+
+### Giving a stolen account back
+
+When someone else has taken an account and its owner can't sign in, move it to an address the owner has:
+
+```php
+$profileService->returnStolenAccount($user, $email);
+```
+
+This, all at once:
+
+- puts the new address in place, unconfirmed,
+- cancels a password reset link sent to the old address,
+- stops every earlier address from reclaiming the account,
+- [secures the account](devices.md#signing-devices-out), which signs it out everywhere, replaces its password, and removes its phone number, two-factor authentication, passkeys, and providers,
+- emails the new address a link to choose a password, which also verifies the address.
+
+The old address isn't told. `EmailChanged` is fired when the address is different, and `StolenAccountReturned` lists what was `removed`. The owner's current address works too, if only the password was taken.
+
+Your `password.reset` [route](routes.md) opens the link.
 
 ## Phone numbers
 

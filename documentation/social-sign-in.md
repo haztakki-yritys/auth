@@ -205,7 +205,7 @@ When nobody has linked the provider's ID yet:
 
 - With no account for its email address, Auth makes one, with the provider's name for the person, or else the part of the address before the `@`. The address is verified if the provider says it is. The new account has no password. Set `social.registration` to `false` to make no accounts this way.
 - With an account that already has the address, Auth refuses, and asks the person to sign in their usual way and add the provider from their account. Otherwise anyone who could get a provider to show someone else's address could take over their account. Set `social.link_verified_emails` to `true` to link the provider to that account instead, when both the provider and the account say the address is verified. Only do so if you trust every provider you've registered to verify addresses.
-- With no email address at all, Auth refuses, as every account needs one.
+- With no email address at all, Auth refuses, as an account made this way needs one.
 
 A sign-in skips the [new device check](signing-in.md#new-device-checks) only when the provider verified the account's own email address, as an emailed code would.
 

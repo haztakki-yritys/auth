@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Support;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
@@ -74,7 +74,7 @@ class CurrentDevice
             return null;
         }
 
-        return AuthConfiguration::deviceSessionModel()::query()
+        return AuthConfig::deviceSessionModel()::query()
             ->belongingTo($user)
             ->withSessionId($sessionId)
             ->first();

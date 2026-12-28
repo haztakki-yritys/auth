@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\Errors;
 use Haztakki\Auth\Support\SignInRequest;
@@ -19,7 +19,7 @@ class RememberService
 {
     public static function isChoice(mixed $value): bool
     {
-        return is_string($value) && array_key_exists($value, AuthConfiguration::rememberChoices());
+        return is_string($value) && array_key_exists($value, AuthConfig::rememberChoices());
     }
 
     /**
@@ -31,7 +31,7 @@ class RememberService
             return null;
         }
 
-        $choice = $remember === true ? AuthConfiguration::string('remember.default') : $remember;
+        $choice = $remember === true ? AuthConfig::string('remember.default') : $remember;
 
         if (! static::isChoice($choice)) {
             throw Errors::on('remember', 'validation.in', ['attribute' => 'remember']);
@@ -55,7 +55,7 @@ class RememberService
     {
         $choice = SignInRequest::takeRememberChoice() ?? $this->resolve(true);
 
-        $minutes = AuthConfiguration::rememberChoices()[$choice] ?? null;
+        $minutes = AuthConfig::rememberChoices()[$choice] ?? null;
 
         $until = $minutes === null
             ? null
@@ -169,7 +169,7 @@ class RememberService
 
     protected function cookieName(): string
     {
-        return AuthConfiguration::string('remember.cookie');
+        return AuthConfig::string('remember.cookie');
     }
 
     protected function sessionKey(): string

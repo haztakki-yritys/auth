@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\AuthServiceProvider;
 use Haztakki\Auth\Contracts\Identifier;
 use Haztakki\Auth\Contracts\RedirectAfterSignIn;
@@ -62,7 +62,7 @@ it('uses the configured views and route names in security emails', function (): 
 it('refuses a user model that does not extend the package one', function (): void {
     Config::set('haztakki-auth.models.user', stdClass::class);
 
-    AuthConfiguration::userModel();
+    AuthConfig::userModel();
 })
     ->throws(LogicException::class);
 
@@ -208,7 +208,7 @@ it('finds a user by the configured identifier and nothing else', function (strin
 it('refuses an identifier that does not implement the contract', function (): void {
     Config::set('haztakki-auth.identifier', 'sqid');
 
-    AuthConfiguration::identifier();
+    AuthConfig::identifier();
 })
     ->throws(LogicException::class);
 
@@ -331,7 +331,7 @@ it('takes the identifier from the container, so it can be swapped', function ():
 
     App::instance(EmailIdentifier::class, $swapped);
 
-    expect(AuthConfiguration::identifier())->toBe($swapped);
+    expect(AuthConfig::identifier())->toBe($swapped);
 });
 
 it('only follows an intended URL on the application after signing in', function (string $intended, bool $followed): void {

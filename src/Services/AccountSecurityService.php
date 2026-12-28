@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\DeviceSessionEndReason;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\SignOutReason;
@@ -46,7 +46,7 @@ class AccountSecurityService
 
         $this->endOtherSessions($user, $current, $reason);
 
-        $user->notify(AuthConfiguration::notification('password_changed', $reason));
+        $user->notify(AuthConfig::notification('password_changed', $reason));
     }
 
     /**
@@ -222,7 +222,7 @@ class AccountSecurityService
             $this->signOutOtherDevices($user, $current, $reason);
         } else {
             // Device sessions are off, but tokens issued while they were on must not come back when they're switched on again.
-            AuthConfiguration::deviceSessionModel()::query()
+            AuthConfig::deviceSessionModel()::query()
                 ->belongingTo($user)
                 ->whereNotNull('token_hash')
                 ->delete();
@@ -252,6 +252,10 @@ class AccountSecurityService
         }
 
         $this->signOutNoticeService->record((string) $device->session_id, $reason, $note);
+
+        if (CurrentGuard::sharesSession()) {
+            $this->signOutNoticeService->recordForDevice($device, $reason, $note);
+        }
 
         $this->deviceSessionService->forget((string) $device->session_id);
 

@@ -2,6 +2,58 @@
 
 All notable changes to this package are listed here. Versions before 1.0 may include breaking changes.
 
+## 0.8 (2026-12-28)
+
+### Added
+
+- [ULID keys](documentation/identifiers.md#ulid-keys). `HasUlidKey`, in `Haztakki\Auth\Models\Concerns`, gives a model a ULID for its `id`, and `KeyIdentifier` finds ULID and UUID keys in either case.
+- `models.reclaimable_email`, and the `ReclaimableEmail` model for the addresses kept for a reclaim, so that table can have ULID keys too.
+- `sign_in.counts_as_confirmation`, off by default. With it on, an application that signs in with a two-factor code, a recovery code, or a passkey has [confirmed it's them](documentation/confirming-identity.md#when-signing-in-counts) already.
+- `ProfileService::startEmailChange()` [changes someone's email address](documentation/profile.md#changing-someones-email-address) for an administrator, with a choice of whether earlier addresses can take the account back.
+- `ProfileService::returnStolenAccount()` [gives a stolen account back](documentation/profile.md#giving-a-stolen-account-back) to its owner, and fires `StolenAccountReturned`.
+- [Impersonating in an application](documentation/impersonation.md#impersonating-in-an-application). `ImpersonationService::prepareForClient()` gives an administrator a handover that works once, and `startForClient()` swaps it for a short-lived token. `isImpersonating()`, `impersonator()`, and `stop()` work with that token, and the security log names the administrator.
+- `RefuseWhileImpersonating`, a middleware for [what an administrator must not do](documentation/impersonation.md#refusing-what-an-administrator-must-not-do) as someone else.
+- `SecurityLogService::actingAs()` names [whoever changed an account for its owner](documentation/security-log.md#changes-made-by-someone-else), in a new `actor_id` column, with `SecurityEvent::actor()` and `wasMadeBySomeoneElse()`.
+- `PasswordService::sendResetLinkTo()` [sends a reset link for an administrator](documentation/passwords.md#sending-one-for-someone-else), and says whether it was sent.
+- `RequireSecondFactor::using()`, with `requiresTwoFactor` to [turn away accounts without two-factor](documentation/confirming-identity.md#requiring-two-factor-authentication), and `allowsTrustedDevice` to refuse a trusted device.
+- `trusted_devices.counts_as_second_factor`, off by default. With it on, a password is enough on a [trusted device](documentation/confirming-identity.md#counting-a-trusted-device) wherever a second factor is asked for.
+- `IdentityConfirmationService::needsSecondFactor()` says whether `RequireSecondFactor` asks for a second factor or a password.
+- Accounts without an email address, for an application that makes the `email` column nullable. They can be given one, change their profile, use two-factor authentication and passkeys, and be deleted. A new device check is skipped for them, as there's nowhere to send the code. `User::hasEmail()` says whether there is one.
+
+### Changed
+
+- **Breaking.** `AuthConfiguration` is `AuthConfig` again, as it was before 0.7. There's no alias.
+- Changing or resetting a password, saving a profile, and adding a passkey or provider are refused when the account was secured or its password changed after the request loaded it. They throw a `ValidationException`, "Your account has just changed. Please try again."
+- `ProfileService::sendEmailChangeConfirmation()` takes a third `?string $locale` argument, for a subclass that overrides it.
+- `AuthenticationEventService` takes a `SignOutNoticeService` as its last constructor argument, and `TokenAuthenticationService` an `ImpersonationService`.
+- `TrustedDeviceService::isTrusted()` answers for an application's token too, where it was always `false`.
+- `isConfirmedWithSecondFactor()` takes a second `bool $allowsTrustedDevice` argument, for a subclass that overrides it, and `RequireSecondFactor::handle()` takes its options last.
+- `EmailChanged::$oldEmail`, on the event and the notification, and `AccountDeleted::$email` can be `null`.
+- `SecurityLogService::record()` takes a fourth `?User $impersonator` argument, for a subclass that overrides it.
+
+### Fixed
+
+- An application can finish setting up two-factor authentication. Its setup was kept in the session, which an application doesn't have, so every code was refused.
+- Emails to an address that isn't the account's own, such as the link to a new address, are in the account's language.
+- Changing the password after resetting it by email no longer lets an account with two-factor on start a [two-factor reset](documentation/two-factor-authentication.md#two-factor-reset). Only a two-factor code, a recovery code, or a passkey does.
+- When `guard` isn't the default guard, the login page says why a device was signed out from elsewhere, and a device is signed out however many times its session's ID changes in the meantime.
+- `vendor:publish` offers only the migrations your application doesn't have yet, whatever date its own copies were given. It used to publish the older ones a second time.
+- A passkey for an account without an email address is labelled with the person's name on their device, rather than their `id`.
+- An application's own version of `DeviceSession`, `OneTimeCode`, or `Passkey` keeps the package's factory in tests.
+
+### Upgrading
+
+Publish and run the eight new migrations, which add `pending_email_reclaimable` to `users`, `two_factor_setup`, `two_factor_setup_at`, `impersonator_id`, `impersonator_device_id`, `trusted_until`, and `trust_signature` to `device_sessions`, and `actor_id` to `security_events`:
+
+```bash
+php artisan vendor:publish --tag=haztakki-auth-migrations
+php artisan migrate
+```
+
+Change `AuthConfiguration` to `AuthConfig` wherever your application uses it, including in the migrations you published from 0.7. Migrations published before 0.7 already use `AuthConfig`. Remove any alias you added from `AuthConfig` to `AuthConfiguration`, as it points to a class that's gone.
+
+A subclass of `ProfileService` with its own `startEmailChange()` or `returnStolenAccount()` must match the new methods, or be removed.
+
 ## 0.7 (2026-12-24)
 
 ### Added

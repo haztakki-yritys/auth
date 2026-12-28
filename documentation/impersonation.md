@@ -2,6 +2,8 @@
 
 - [Introduction](#introduction)
 - [Starting and stopping](#starting-and-stopping)
+- [Impersonating in an application](#impersonating-in-an-application)
+- [Refusing what an administrator must not do](#refusing-what-an-administrator-must-not-do)
 - [Showing it in your application](#showing-it-in-your-application)
 - [What changes while impersonating](#what-changes-while-impersonating)
 
@@ -64,6 +66,65 @@ Nobody can impersonate themselves, or start a second impersonation without stopp
 
 Check `isImpersonating()` first to tell these apart.
 
+## Impersonating in an application
+
+An [application](api-clients.md) that signs in with a token can impersonate too. It starts in two steps, as the application an administrator uses may not be the one they'll act in.
+
+First, the administrator's application or browser asks for a handover. Check who's asking, as for a browser:
+
+```php
+Route::post('/api/users/{user}/impersonation', function (#[CurrentUser] User $administrator, User $user, ImpersonationService $impersonationService): array {
+    return ['handover' => $impersonationService->prepareForClient($administrator, $user)];
+})
+    ->middleware(['auth:token', 'can:impersonate,user']);
+```
+
+Then the other application swaps the handover for a token. It has no token yet, so the route has no `auth` middleware. Give it a `throttle`:
+
+```php
+Route::post('/api/impersonation', function (Request $request, ImpersonationService $impersonationService): array {
+    $request->validate(['handover' => ['required', 'string'], ...Client::rules()]);
+
+    $token = $impersonationService->startForClient($request->string('handover')->toString(), Client::fromRequest($request), $request);
+
+    return ['token' => $token->token];
+})
+    ->middleware('throttle:10,1');
+```
+
+A handover works once, for 60 seconds. Anyone who has it can use it in that time, so never put it in a web address, where histories and logs keep it. One that's used up, has run out, or was asked for by someone who has since signed out or changed their password throws a `ValidationException` on `handover`. An application that's refused for another reason, such as still impersonating someone else, can use the same handover once that's put right.
+
+The token acts as the person, and `impersonator()` returns the administrator. It lasts an hour at most and is never renewed. It ends sooner when:
+
+- the application calls `stop()`, or signs out,
+- the administrator signs out of the device they started from, or that device is signed out or expires,
+- the person's devices are signed out, such as by a password change, or
+- the `impersonation` feature is switched off.
+
+The administrator stays signed in where they started. `stop()` returns them, but there's nobody to switch back to in the other application, so forget the token there.
+
+Pass `$abilities` as the third argument of `prepareForClient()` to limit what the token can do. See [Abilities](api-clients.md#abilities).
+
+Requires the `api_tokens` and `device_sessions` [features](configuration.md#features) as well as `impersonation`.
+
+| Option | Default | What it does |
+|---|---|---|
+| `impersonation.handover_expiry_in_seconds` | `60` | How long a handover can be swapped for a token |
+| `impersonation.expiry_in_minutes` | `60` | How long the token lasts at most |
+
+## Refusing what an administrator must not do
+
+Impersonating lets an administrator do anything the person can, unless you refuse it. Add the `RefuseWhileImpersonating` middleware to routes that should stay the person's own, such as changing their password or deleting their account:
+
+```php
+use Haztakki\Auth\Http\Middleware\RefuseWhileImpersonating;
+
+Route::delete('/account', [AccountController::class, 'destroy'])
+    ->middleware(['auth', RefuseWhileImpersonating::class]);
+```
+
+It works for browsers and tokens. An application gets a `403` with the `code` `not_while_impersonating`, and a browser gets a 403 page.
+
 ## Showing it in your application
 
 ```php
@@ -78,5 +139,5 @@ Use these to show a banner with a way back.
 - **It isn't a sign-in.** The person gets no sign-in alert, no device is recorded for them, and no remember cookie is set. The administrator's device stays in the administrator's [device list](devices.md), so signing it out from there still works.
 - **The [security log](security-log.md) names the administrator.** Starting and stopping are logged, and so is everything done meanwhile, with `impersonator_id` set.
 - **Security emails still go out.** If the administrator changes the person's password, the person is told.
-- **It needs a browser.** Impersonation can't start from a request made with an [application token](api-clients.md), and no token is issued from a session that is impersonating.
-- **Signing out ends the impersonation first**, then signs the administrator out. The person's other devices stay signed in.
+- **`start()` needs a browser.** An application uses a [handover](#impersonating-in-an-application) instead. Nobody can sign in to an application or get another token while impersonating.
+- **Signing out of a browser ends the impersonation first**, then signs the administrator out. The person's other devices stay signed in.

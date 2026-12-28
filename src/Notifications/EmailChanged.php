@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Notifications;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Notifications\Messages\UnbrandedMailMessage;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Lang;
@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Lang;
 class EmailChanged extends QueuedMailNotification
 {
     public function __construct(
-        public string $oldEmail,
+        public ?string $oldEmail,
         public string $newEmail,
         public ?string $reclaimUrl = null,
     ) {}
@@ -22,7 +22,7 @@ class EmailChanged extends QueuedMailNotification
         return (new UnbrandedMailMessage)
             ->notice(Lang::get('haztakki-auth::emails.email_changed.subject'))
             ->details([
-                Lang::get('haztakki-auth::emails.email_changed.old_address') => $this->oldEmail,
+                ...$this->oldEmail === null ? [] : [Lang::get('haztakki-auth::emails.email_changed.old_address') => $this->oldEmail],
                 Lang::get('haztakki-auth::emails.email_changed.new_address') => $this->newEmail,
             ])
             ->when($this->reclaimUrl, $this->reclaimAction(...));
@@ -32,6 +32,6 @@ class EmailChanged extends QueuedMailNotification
     {
         return $message->line(Lang::get('haztakki-auth::emails.email_changed.warning'))
             ->action(Lang::get('haztakki-auth::emails.email_changed.action'), $url)
-            ->linkExpiresIn(AuthConfiguration::integer('email_changes.reclaim_expiry_in_minutes'));
+            ->linkExpiresIn(AuthConfig::integer('email_changes.reclaim_expiry_in_minutes'));
     }
 }

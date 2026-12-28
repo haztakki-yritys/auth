@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\InvitationMethod;
 use Haztakki\Auth\Events\InvitationAccepted;
@@ -49,16 +49,16 @@ class InvitationService
             Feature::Phone->ensureEnabled();
         }
 
-        AuthConfiguration::userModel()::ensureEmailAvailable($attributes['email']);
+        AuthConfig::userModel()::ensureEmailAvailable($attributes['email']);
 
         $this->ensurePhoneUsable($phone, $via);
 
         $this->throttle($attributes['email'], $phone, $via);
 
-        return AuthConfiguration::userModel()::query()
+        return AuthConfig::userModel()::query()
             ->getConnection()
             ->transaction(function () use ($attributes, $phone, $invitedBy, $via): User {
-                $user = AuthConfiguration::userModel()::query()->make([
+                $user = AuthConfig::userModel()::query()->make([
                     'name' => $attributes['name'],
                     'email' => $attributes['email'],
                 ]);
@@ -97,7 +97,7 @@ class InvitationService
             $this->ensurePhoneUsable($phone, $via, $user);
         }
 
-        $this->throttle($user->email, $phone, $via);
+        $this->throttle($user->email ?? (string) $user->getKey(), $phone, $via);
 
         $user->getConnection()->transaction(function () use ($user, $via): void {
             $user->forceFill([
@@ -236,7 +236,7 @@ class InvitationService
     {
         $bySms = $via === InvitationMethod::Sms;
 
-        $this->throttleService->hit('invitations', AuthConfiguration::userModel()::normaliseEmail($email), $bySms ? 'phone' : 'email');
+        $this->throttleService->hit('invitations', AuthConfig::userModel()::normaliseEmail($email), $bySms ? 'phone' : 'email');
 
         if ($bySms && $phone !== null) {
             $this->throttleService->hitSmsFromThisAddress();
@@ -258,7 +258,7 @@ class InvitationService
             return;
         }
 
-        $user->notify(AuthConfiguration::notification('invitation', $this->url($user))->locale(RecipientLocale::forSomeoneElse($user)));
+        $user->notify(AuthConfig::notification('invitation', $this->url($user))->locale(RecipientLocale::forSomeoneElse($user)));
     }
 
     protected function ensurePhoneUsable(?string $phone, InvitationMethod $via, ?User $user = null): void
@@ -280,6 +280,6 @@ class InvitationService
 
     protected function linkExpiresAt(User $user): CarbonInterface
     {
-        return ($user->invited_at ?? Date::now())->copy()->addDays(AuthConfiguration::integer('invitations.expiry_in_days'));
+        return ($user->invited_at ?? Date::now())->copy()->addDays(AuthConfig::integer('invitations.expiry_in_days'));
     }
 }

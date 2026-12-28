@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\SignInResult;
 use Haztakki\Auth\Enums\SignOutReason;
 use Haztakki\Auth\Http\Middleware\HandleRemoteSignOut;
@@ -45,6 +45,7 @@ use Illuminate\Support\Facades\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
 // As in a game whose default guard is for its players, while the package's users sign in on "web".
@@ -121,7 +122,7 @@ it('keeps device sessions for the configured guard, and lets players pass throug
 
     Auth::guard('web')->setUser($user);
 
-    $this->get('/play')->assertRedirect(AuthConfiguration::route('password_confirm'));
+    $this->get('/play')->assertRedirect(AuthConfig::route('password_confirm'));
 
     $this->assertDatabaseCount('device_sessions', 1);
 });
@@ -143,7 +144,7 @@ it('takes the user model from the configured guard\'s provider', function (): vo
         'auth.guards.web.provider' => 'admins',
     ]);
 
-    expect(AuthConfiguration::userModel())->toBe(User::class);
+    expect(AuthConfig::userModel())->toBe(User::class);
 });
 
 it('sends password reset links from the configured broker', function (): void {
@@ -193,7 +194,7 @@ it('sends reset links from a broker for the guard\'s provider when no broker is 
 
     App::make(PasswordService::class)->sendResetLink($user->email, Request::instance());
 
-    expect(AuthConfiguration::passwordBroker())->toBe('users');
+    expect(AuthConfig::passwordBroker())->toBe('users');
 
     Notification::assertSentTo($user, QueuedResetPassword::class);
 });
@@ -204,7 +205,7 @@ it('says so when asked for a reset link with no broker for the guard\'s provider
         'auth.passwords' => ['players' => Config::get('auth.passwords.players')],
     ]);
 
-    expect(fn (): mixed => AuthConfiguration::passwordBroker())->toThrow(LogicException::class, 'No password broker in config/auth.php uses the [users] provider of the [web] guard.');
+    expect(fn (): mixed => AuthConfig::passwordBroker())->toThrow(LogicException::class, 'No password broker in config/auth.php uses the [users] provider of the [web] guard.');
 });
 
 it('still takes the user model from the users provider when no guard is configured', function (): void {
@@ -213,9 +214,9 @@ it('still takes the user model from the users provider when no guard is configur
         'haztakki-auth.password_broker' => null,
     ]);
 
-    expect(AuthConfiguration::userModel())
+    expect(AuthConfig::userModel())
         ->toBe(User::class)
-        ->and(AuthConfiguration::passwordBroker())
+        ->and(AuthConfig::passwordBroker())
         ->toBeNull();
 });
 
@@ -230,7 +231,7 @@ it('uses the default guard when none is configured', function (): void {
 
     expect(Auth::id())
         ->toBe($user->getKey())
-        ->and(AuthConfiguration::guard())
+        ->and(AuthConfig::guard())
         ->toBe('web');
 });
 
@@ -245,7 +246,7 @@ it('checks the guard a route\'s auth middleware chooses when no guard is configu
 
     $this->actingAs(User::factory()->create(), 'admin');
 
-    $this->get('/admin')->assertRedirect(AuthConfiguration::route('password_confirm'));
+    $this->get('/admin')->assertRedirect(AuthConfig::route('password_confirm'));
 
     $this->assertDatabaseCount('device_sessions', 1);
 });
@@ -964,4 +965,129 @@ it('keeps a sign-out notice for as long as the session lasts, however short its 
     $this->travel(2)->minutes();
 
     expect($signOutNoticeService->forSession('shared-session'))->toBeNull();
+});
+
+/**
+ * @return array{0: User, 1: DeviceSession}
+ */
+function staffWithDevice(): array
+{
+    $user = User::factory()->create();
+
+    $request = Illuminate\Http\Request::create('/admin');
+
+    $request->setLaravelSession(Session::driver());
+
+    Session::start();
+
+    Auth::guard('web')->login($user);
+
+    Auth::guard('player')->login(test()->player);
+
+    App::make(TrackDeviceSession::class)->handle($request, fn (): Response => new Response('ok'));
+
+    Session::save();
+
+    return [$user, DeviceSession::query()->sole()];
+}
+
+it('says on the sign-in page that the device was signed out remotely, and only once', function (): void {
+    bootAsTheGame();
+
+    Route::middleware(['web', HandleRemoteSignOut::class, 'auth:web'])->get('/admin', fn (): string => 'admin');
+
+    Route::middleware(['web', HandleRemoteSignOut::class])->get('/login', fn (): string => 'login')->name('login');
+
+    [$user, $device] = staffWithDevice();
+
+    $sessionId = Session::getId();
+
+    // Signed out from elsewhere, which takes the sign-in out of this device's stored session.
+    Session::setId(Str::random(40));
+
+    App::make(AccountSecurityService::class)->signOutDevice($user, $device->identifier());
+
+    Auth::forgetGuards();
+
+    $response = $this->withCookie(Config::string('session.cookie'), $sessionId)->get('/login');
+
+    $response->assertRedirect(URL::route('login', ['signed_out' => SignOutReason::SignedOut->value]));
+
+    Auth::forgetGuards();
+
+    Auth::setDefaultDriver('player');
+
+    $this->withCookie(Config::string('session.cookie'), Session::getId())
+        ->get('/login?signed_out=signed_out')
+        ->assertOk()
+        ->assertSee('login');
+
+    expect(Session::get(playerSessionKey()))->toBe($this->player->getKey());
+});
+
+it('signs the device out however many times its session\'s ID changed during the sign-out', function (): void {
+    bootAsTheGame();
+
+    [$user, $device] = staffWithDevice();
+
+    $attributes = Session::all();
+
+    Session::setId(Str::random(40));
+
+    App::make(AccountSecurityService::class)->signOutDevice($user, $device->identifier());
+
+    // Saved by a request already under way, under an ID the sign-out never saw.
+    $movedTwice = Str::random(40);
+
+    storeSession($movedTwice, $attributes);
+
+    Session::setId($movedTwice);
+
+    Session::start();
+
+    Auth::forgetGuards();
+
+    expect(Auth::guard('web')->check())->toBeTrue();
+
+    $request = Illuminate\Http\Request::create('/play');
+
+    $request->setLaravelSession(Session::driver());
+
+    App::make(HandleRemoteSignOut::class)->handle($request, fn (): Response => new Response('through'));
+
+    expect(Auth::guard('web')->guest())
+        ->toBeTrue()
+        ->and(Session::has(webSessionKey()))
+        ->toBeFalse()
+        ->and(Session::get(playerSessionKey()))
+        ->toBe($this->player->getKey());
+});
+
+it('leaves a new sign-in alone on a device that was signed out remotely', function (): void {
+    bootAsTheGame();
+
+    [$user, $device] = staffWithDevice();
+
+    $sessionId = Session::getId();
+
+    Session::setId(Str::random(40));
+
+    App::make(AccountSecurityService::class)->signOutDevice($user, $device->identifier());
+
+    Session::setId($sessionId);
+
+    Session::start();
+
+    Auth::forgetGuards();
+
+    // On a route without HandleRemoteSignOut, so nothing read the notice first.
+    Auth::guard('web')->login($user);
+
+    $request = Illuminate\Http\Request::create('/admin');
+
+    $request->setLaravelSession(Session::driver());
+
+    App::make(HandleRemoteSignOut::class)->handle($request, fn (): Response => new Response('through'));
+
+    expect(Auth::guard('web')->check())->toBeTrue();
 });

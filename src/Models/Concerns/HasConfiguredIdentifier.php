@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Models\Concerns;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Illuminate\Database\Eloquent\Attributes\Boot;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
@@ -20,7 +20,7 @@ trait HasConfiguredIdentifier
     public static function assignIdentifierWhenCreating(): void
     {
         static::creating(function (Model $model): void {
-            AuthConfiguration::identifier()->assign($model);
+            AuthConfig::identifier()->assign($model);
         });
     }
 
@@ -33,12 +33,12 @@ trait HasConfiguredIdentifier
 
     public function identifier(): string
     {
-        return AuthConfiguration::identifier()->for($this);
+        return AuthConfig::identifier()->for($this);
     }
 
     public function getRouteKeyName(): string
     {
-        return AuthConfiguration::identifier()->name();
+        return AuthConfig::identifier()->name();
     }
 
     public function getRouteKey(): string
@@ -77,6 +77,6 @@ trait HasConfiguredIdentifier
     #[Scope]
     protected function whereIdentifier(Builder $query, mixed $identifier): void
     {
-        AuthConfiguration::identifier()->scope($query, $identifier);
+        AuthConfig::identifier()->scope($query, $identifier);
     }
 }

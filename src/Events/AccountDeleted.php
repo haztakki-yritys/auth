@@ -12,6 +12,6 @@ class AccountDeleted
 
     public function __construct(
         public int|string $userKey,
-        public string $email,
+        public ?string $email,
     ) {}
 }

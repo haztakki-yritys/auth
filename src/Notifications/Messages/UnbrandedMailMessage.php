@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Notifications\Messages;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Support\EmailUrl;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Lang;
@@ -65,6 +65,6 @@ class UnbrandedMailMessage extends MailMessage
         /**
          * @var view-string
          */
-        return AuthConfiguration::string('mail.views.'.$format);
+        return AuthConfig::string('mail.views.'.$format);
     }
 }

@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Contracts\ChallengeStore;
 use Haztakki\Auth\Contracts\SocialProvider;
 use Haztakki\Auth\Enums\ChallengeType;
+use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Enums\DpopMode;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\FirstFactor;
@@ -153,7 +154,7 @@ class ClientSignInService
 
         $this->abilities = $this->storedAbilities($ceremony);
 
-        $signIn = $this->finish($user, $remember, $request);
+        $signIn = $this->finish($user, $remember, $request, confirmedWith: ConfirmationMethod::Passkey);
 
         $this->twoFactorService->secondFactorProven($user);
 
@@ -194,7 +195,8 @@ class ClientSignInService
             return $this->challenge($user, $remember, ChallengeType::TwoFactor, $firstFactor);
         }
 
-        if (! $firstFactor->provesMailbox() && Feature::NewDeviceVerification->isEnabled() && ! $this->signInHistoryService->isRecognisedClient($user, $this->client->deviceKey)) {
+        // An account without an address has nowhere to send the code.
+        if (! $firstFactor->provesMailbox() && Feature::NewDeviceVerification->isEnabled() && $user->hasEmail() && ! $this->signInHistoryService->isRecognisedClient($user, $this->client->deviceKey)) {
             $challenge = $this->challenge($user, $remember, ChallengeType::Device, $firstFactor);
 
             $this->sendDeviceCode($user);
@@ -219,13 +221,13 @@ class ClientSignInService
             throw Errors::codeIncorrect();
         }
 
-        $signIn = $this->finishChallenge($challenge, $user, $stored, $request);
+        $signIn = $this->finishChallenge($challenge, $user, $stored, $request, ConfirmationMethod::TwoFactor);
 
         if (! $trustDevice || ! Feature::TrustedDevices->isEnabled()) {
             return $signIn;
         }
 
-        return new ClientSignIn($signIn->result, token: $signIn->token, deviceKey: $signIn->deviceKey, trustKey: $this->trustedDeviceService->trustClient($user, $this->client->dpopJkt));
+        return new ClientSignIn($signIn->result, token: $signIn->token, deviceKey: $signIn->deviceKey, trustKey: $this->trustedDeviceService->trustClient($user, $this->client->dpopJkt, $signIn->token?->device));
     }
 
     public function completeDeviceVerification(#[SensitiveParameter] string $challenge, #[SensitiveParameter] string $code, Request $request): ClientSignIn
@@ -234,7 +236,7 @@ class ClientSignInService
 
         [$user, $stored] = $this->pendingOrFail($challenge, ChallengeType::Device);
 
-        if ($this->oneTimeCodeService->verifyEmail($user->email, OneTimeCodePurpose::NewDevice, $code, $user) === null) {
+        if ($this->oneTimeCodeService->verifyEmail((string) $user->email, OneTimeCodePurpose::NewDevice, $code, $user) === null) {
             $this->countFailure($challenge);
 
             throw Errors::codeIncorrectOrExpired();
@@ -300,7 +302,7 @@ class ClientSignInService
         Feature::DeviceSessions->ensureEnabled();
 
         if ($this->impersonationService->isImpersonating()) {
-            throw ImpersonationException::notWithTokens();
+            throw ImpersonationException::stopFirst();
         }
 
         if ($this->client->dpopJkt === null && DpopMode::configured() === DpopMode::Required) {
@@ -308,7 +310,7 @@ class ClientSignInService
         }
 
         // A token sent over plain HTTP could be read on the way, so the sign-in stops before a code is used up or a password is changed.
-        if ($request instanceof Request && AuthConfiguration::boolean('tokens.require_https') && ! $request->isSecure() && ! App::environment('local')) {
+        if ($request instanceof Request && AuthConfig::boolean('tokens.require_https') && ! $request->isSecure() && ! App::environment('local')) {
             throw new InsecureRequestException;
         }
 
@@ -318,7 +320,7 @@ class ClientSignInService
 
     protected function challenge(User $user, ?string $remember, ChallengeType $type, FirstFactor $firstFactor): ClientSignIn
     {
-        $expiresAt = Date::now()->addMinutes(AuthConfiguration::integer('sign_in.challenge_expiry_in_minutes'));
+        $expiresAt = Date::now()->addMinutes(AuthConfig::integer('sign_in.challenge_expiry_in_minutes'));
 
         $challenge = $this->challengeStore->start([
             'challenge' => $type->value,
@@ -330,7 +332,7 @@ class ClientSignInService
             'expires_at' => $expiresAt->getTimestamp(),
             'dpop_jkt' => $this->client->dpopJkt,
             'abilities' => $this->abilities === null ? null : json_encode($this->abilities),
-        ], AuthConfiguration::integer('sign_in.challenge_expiry_in_minutes') * 60);
+        ], AuthConfig::integer('sign_in.challenge_expiry_in_minutes') * 60);
 
         return new ClientSignIn(
             $type === ChallengeType::TwoFactor ? SignInResult::TwoFactorRequired : SignInResult::DeviceVerificationRequired,
@@ -362,7 +364,7 @@ class ClientSignInService
             return null;
         }
 
-        $user = AuthConfiguration::userModel()::query()
+        $user = AuthConfig::userModel()::query()
             ->whereKey($id)
             ->first();
 
@@ -409,7 +411,7 @@ class ClientSignInService
 
     protected function countFailure(#[SensitiveParameter] string $challenge): void
     {
-        if ($this->challengeStore->failed($challenge) >= AuthConfiguration::integer('sign_in.challenge_max_attempts')) {
+        if ($this->challengeStore->failed($challenge) >= AuthConfig::integer('sign_in.challenge_max_attempts')) {
             $this->challengeStore->forget($challenge);
         }
     }
@@ -417,7 +419,7 @@ class ClientSignInService
     /**
      * @param  array<string, scalar|null>  $stored
      */
-    protected function finishChallenge(#[SensitiveParameter] string $challenge, User $user, array $stored, Request $request): ClientSignIn
+    protected function finishChallenge(#[SensitiveParameter] string $challenge, User $user, array $stored, Request $request, ?ConfirmationMethod $confirmedWith = null): ClientSignIn
     {
         if (! $this->challengeStore->claim($challenge)) {
             throw $this->challengeExpired();
@@ -432,7 +434,7 @@ class ClientSignInService
         // The token gets the abilities chosen when the sign-in started, whichever endpoint finishes it.
         $this->abilities = $this->storedAbilities($stored);
 
-        return $this->finish($user, is_string($remember) && RememberService::isChoice($remember) ? $remember : null, $request);
+        return $this->finish($user, is_string($remember) && RememberService::isChoice($remember) ? $remember : null, $request, confirmedWith: $confirmedWith);
     }
 
     // A password changed since it was checked, such as by a reset in another request, ends this sign-in. The row
@@ -449,9 +451,12 @@ class ClientSignInService
         }
     }
 
-    protected function finish(User $user, ?string $remember, Request $request, bool $alert = true): ClientSignIn
+    // $confirmedWith is the second factor this sign-in proved, if any.
+    protected function finish(User $user, ?string $remember, Request $request, bool $alert = true, ?ConfirmationMethod $confirmedWith = null): ClientSignIn
     {
         $fingerprint = PasswordFingerprint::of($user);
+
+        $confirmedWith = AuthConfig::boolean('sign_in.counts_as_confirmation') ? $confirmedWith : null;
 
         // Looked up now, as the lookup may call another server, and the account stays locked until the token is saved.
         App::make(CountryService::class)->countryCode(RequestDetails::ip($request->ip()));
@@ -459,10 +464,12 @@ class ClientSignInService
         // All or nothing, so a failure part-way leaves no token that no
         // application received. Its events and alert email wait until
         // it's saved, so a sign-in that fails part-way tells no one.
-        return $user->getConnection()->transaction(function () use ($user, $remember, $request, $alert, $fingerprint): ClientSignIn {
+        return $user->getConnection()->transaction(function () use ($user, $remember, $request, $alert, $fingerprint, $confirmedWith): ClientSignIn {
             $this->ensurePasswordUnchanged($user, $fingerprint);
 
-            $token = $this->deviceTokenService->issue($user, $request, $this->client, $this->abilities, expiresAt: $this->expiresAt($remember), rememberChoice: $remember);
+            $token = $this->deviceTokenService->issue($user, $request, $this->client, $this->abilities, expiresAt: $this->expiresAt($remember), rememberChoice: $remember, confirmedWith: $confirmedWith);
+
+            $this->trustedDeviceService->rememberClientTrust($user, $token->device, $this->client->trustKey, $this->client->dpopJkt);
 
             $deviceKey = $this->signInHistoryService->recordClient($user, $request, $this->client->deviceKey, $alert);
 
@@ -481,7 +488,7 @@ class ClientSignInService
 
     protected function expiresAt(?string $remember): ?CarbonInterface
     {
-        $minutes = $remember === null ? null : (AuthConfiguration::rememberChoices()[$remember] ?? null);
+        $minutes = $remember === null ? null : (AuthConfig::rememberChoices()[$remember] ?? null);
 
         return $minutes === null ? null : Date::now()->addMinutes($minutes);
     }

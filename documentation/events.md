@@ -54,9 +54,10 @@ Some things the log records come from Laravel's or laravel/passkeys' own events 
 | Event | When | Properties |
 |---|---|---|
 | `PasswordChanged` | The person changed their password while signed in | |
-| `EmailChanged` | A new email address was confirmed | `oldEmail`, `newEmail` |
+| `EmailChanged` | A new email address was confirmed | `oldEmail`, which is `null` for an account's first address, and `newEmail` |
 | `AccountReclaimed` | The old address [reclaimed the account](profile.md#reclaiming-an-account) | `email`, `removed` |
 | `PhoneChanged` | A phone number was added, replaced, or removed | `change` |
+| `StolenAccountReturned` | An administrator [gave the account back](profile.md#giving-a-stolen-account-back) to its owner | `email`, `removed` |
 | `TwoFactorEnabled` | Two-factor authentication was turned on | |
 | `TwoFactorDisabled` | Two-factor authentication was turned off | |
 | `TwoFactorRecoveryCodesRegenerated` | New recovery codes replaced the old ones | |

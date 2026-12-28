@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth;
 
+use Haztakki\Auth\Actions\StorePasskey;
 use Haztakki\Auth\Console\DeleteAccountsCommand;
 use Haztakki\Auth\Console\PruneCommand;
 use Haztakki\Auth\Console\RevokeTokensCommand;
@@ -52,14 +53,17 @@ use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
+use Laravel\Passkeys\Actions\StorePasskey as BaseStorePasskey;
 use Laravel\Passkeys\Contracts\PasskeyConfirmationResponse as PasskeyConfirmationResponseContract;
 use Laravel\Passkeys\Contracts\PasskeyLoginResponse;
 use Laravel\Passkeys\Contracts\PasskeyUser;
@@ -79,11 +83,13 @@ class AuthServiceProvider extends ServiceProvider
 
         $this->app->bind(ChallengeStore::class, CacheChallengeStore::class);
 
-        $this->app->bind(SmsTransport::class, fn (): SmsTransport => App::make(AuthConfiguration::subclass('sms.transport', SmsTransport::class)));
+        $this->app->bind(SmsTransport::class, fn (): SmsTransport => App::make(AuthConfig::subclass('sms.transport', SmsTransport::class)));
 
         $this->app->singleton(ApplicationGuard::class, fn (): ApplicationGuard => new ApplicationGuard(Config::string('auth.defaults.guard')));
 
         $this->app->singleton(SocialProviderFactory::class);
+
+        $this->app->bindIf(BaseStorePasskey::class, StorePasskey::class);
 
         $this->configurePasskeyRoutes();
     }
@@ -163,9 +169,7 @@ class AuthServiceProvider extends ServiceProvider
             $this->packagePath('config/haztakki-auth.php') => $this->app->configPath('haztakki-auth.php'),
         ], 'haztakki-auth-config');
 
-        $this->publishesMigrations([
-            $this->packagePath('database/migrations') => $this->app->databasePath('migrations'),
-        ], 'haztakki-auth-migrations');
+        $this->publishesMigrations($this->unpublishedMigrations(), 'haztakki-auth-migrations');
 
         $this->publishes([
             $this->packagePath('resources/views') => $this->app->resourcePath('views/vendor/haztakki-auth'),
@@ -174,6 +178,28 @@ class AuthServiceProvider extends ServiceProvider
         $this->publishes([
             $this->packagePath('lang') => $this->app->langPath('vendor/haztakki-auth'),
         ], 'haztakki-auth-lang');
+    }
+
+    // Laravel gives each published migration a new date, so publishing again would copy those the
+    // application already has a second time. Only the ones it doesn't have are offered.
+    /**
+     * @return array<string, string>
+     */
+    protected function unpublishedMigrations(): array
+    {
+        $directory = $this->app->databasePath('migrations');
+
+        $published = array_map($this->migrationName(...), File::glob($directory.'/*.php'));
+
+        return Collection::make(File::glob($this->packagePath('database/migrations/*.php')))
+            ->reject(fn (string $path): bool => in_array($this->migrationName($path), $published, true))
+            ->mapWithKeys(fn (string $path): array => [$path => $directory.'/'.basename($path)])
+            ->all();
+    }
+
+    protected function migrationName(string $path): string
+    {
+        return (string) preg_replace('/^[\d_]+/', '', basename($path));
     }
 
     protected function configurePasskeyRoutes(): void
@@ -192,7 +218,7 @@ class AuthServiceProvider extends ServiceProvider
             // laravel/passkeys signs in on its own guard setting, which its routes read as they load. Left
             // at its "web" default, it follows the package's guard, or else the application's default
             // guard, read from the configuration as the ApplicationGuard isn't made until boot ends.
-            $configured = AuthConfiguration::configuredGuard();
+            $configured = AuthConfig::configuredGuard();
 
             if ($configured !== null || Config::get('passkeys.guard', 'web') === 'web') {
                 Config::set('passkeys.guard', $configured ?? Config::string('auth.defaults.guard'));
@@ -202,7 +228,7 @@ class AuthServiceProvider extends ServiceProvider
 
     protected function home(): RedirectAfterSignIn
     {
-        $home = AuthConfiguration::string('home');
+        $home = AuthConfig::string('home');
 
         return is_a($home, RedirectAfterSignIn::class, true) ? App::make($home) : new RedirectToRoute($home);
     }
@@ -219,7 +245,7 @@ class AuthServiceProvider extends ServiceProvider
 
     protected function configureMorphMap(): void
     {
-        $morphMap = AuthConfiguration::value('morph_map') ?? $this->defaultMorphMap();
+        $morphMap = AuthConfig::value('morph_map') ?? $this->defaultMorphMap();
 
         if (is_array($morphMap) && $morphMap !== []) {
             Relation::morphMap($morphMap);
@@ -232,12 +258,13 @@ class AuthServiceProvider extends ServiceProvider
     protected function defaultMorphMap(): array
     {
         return [
-            'device_session' => AuthConfiguration::deviceSessionModel(),
-            'one_time_code' => AuthConfiguration::oneTimeCodeModel(),
-            'passkey' => AuthConfiguration::passkeyModel(),
-            'recognised_device' => AuthConfiguration::recognisedDeviceModel(),
-            'security_event' => AuthConfiguration::securityEventModel(),
-            'social_account' => AuthConfiguration::socialAccountModel(),
+            'device_session' => AuthConfig::deviceSessionModel(),
+            'one_time_code' => AuthConfig::oneTimeCodeModel(),
+            'passkey' => AuthConfig::passkeyModel(),
+            'reclaimable_email' => AuthConfig::reclaimableEmailModel(),
+            'recognised_device' => AuthConfig::recognisedDeviceModel(),
+            'security_event' => AuthConfig::securityEventModel(),
+            'social_account' => AuthConfig::socialAccountModel(),
         ];
     }
 
@@ -247,24 +274,24 @@ class AuthServiceProvider extends ServiceProvider
 
         ResetPassword::createUrlUsing(fn (User $notifiable, string $token): string => App::make(AuthEmailService::class)->resetUrl($notifiable, $token));
 
-        if (AuthConfiguration::boolean('mail.customise_verify_email')) {
+        if (AuthConfig::boolean('mail.customise_verify_email')) {
             VerifyEmail::toMailUsing($this->verifyEmailMessage(...));
         }
 
-        if (AuthConfiguration::boolean('mail.customise_reset_password')) {
+        if (AuthConfig::boolean('mail.customise_reset_password')) {
             ResetPassword::toMailUsing($this->resetPasswordMessage(...));
         }
     }
 
     protected function configurePasskeys(): void
     {
-        $userModel = AuthConfiguration::configuredUserModel();
+        $userModel = AuthConfig::configuredUserModel();
 
         if ($userModel !== null && is_a($userModel, PasskeyUser::class, true)) {
             Passkeys::useUserModel($userModel);
         }
 
-        Passkeys::usePasskeyModel(AuthConfiguration::passkeyModel());
+        Passkeys::usePasskeyModel(AuthConfig::passkeyModel());
 
         if (! Feature::Passkeys->isEnabled()) {
             return;
@@ -272,11 +299,11 @@ class AuthServiceProvider extends ServiceProvider
 
         $this->allowAndroidOrigins();
 
-        $this->app->singleton(PasskeyLoginResponse::class, AuthConfiguration::subclass('passkeys.login_response', PasskeyLoginResponse::class));
+        $this->app->singleton(PasskeyLoginResponse::class, AuthConfig::subclass('passkeys.login_response', PasskeyLoginResponse::class));
 
-        $this->app->singleton(PasskeyConfirmationResponseContract::class, AuthConfiguration::subclass('passkeys.confirmation_response', PasskeyConfirmationResponseContract::class));
+        $this->app->singleton(PasskeyConfirmationResponseContract::class, AuthConfig::subclass('passkeys.confirmation_response', PasskeyConfirmationResponseContract::class));
 
-        if (AuthConfiguration::boolean('passkeys.notify_changes')) {
+        if (AuthConfig::boolean('passkeys.notify_changes')) {
             Event::listen([PasskeyRegistered::class, PasskeyDeleted::class], NotifyPasskeyChanged::class);
         }
     }
@@ -286,7 +313,7 @@ class AuthServiceProvider extends ServiceProvider
     // is logged and skipped, so only passkeys from that one application stop working.
     protected function allowAndroidOrigins(): void
     {
-        $fingerprints = AuthConfiguration::value('passkeys.android_certificate_fingerprints');
+        $fingerprints = AuthConfig::value('passkeys.android_certificate_fingerprints');
 
         $fingerprints = is_string($fingerprints) ? explode(',', $fingerprints) : (is_array($fingerprints) ? $fingerprints : []);
 

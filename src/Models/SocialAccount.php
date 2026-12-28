@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Models;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\Concerns\HasConfiguredIdentifier;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\Unguarded;
@@ -13,8 +13,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * @property int $id
- * @property int $user_id
+ * @property int|string $id
+ * @property int|string $user_id
  * @property string $provider
  * @property string $provider_user_id
  * @property string|null $email
@@ -47,7 +47,7 @@ class SocialAccount extends Model
 
     public function getTable(): string
     {
-        return $this->table ?? AuthConfiguration::table('social_accounts');
+        return $this->table ?? AuthConfig::table('social_accounts');
     }
 
     /**
@@ -55,7 +55,7 @@ class SocialAccount extends Model
      */
     public function user(): BelongsTo
     {
-        return $this->belongsTo(AuthConfiguration::userModel(), 'user_id');
+        return $this->belongsTo(AuthConfig::userModel(), 'user_id');
     }
 
     // Keys compare as strings, as a driver may return the column as either.

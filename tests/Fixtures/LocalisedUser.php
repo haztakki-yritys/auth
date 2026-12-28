@@ -15,6 +15,12 @@ class LocalisedUser extends User implements HasLocalePreference, HasTimezonePref
 
     public static ?string $timezone = null;
 
+    // laravel/passkeys names the column after the class.
+    public function getForeignKey(): string
+    {
+        return 'user_id';
+    }
+
     public function preferredLocale(): ?string
     {
         return static::$locale;

@@ -4,16 +4,16 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Models;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Database\Factories\DeviceSessionFactory;
 use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Models\Concerns\HasConfiguredIdentifier;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\Scope;
-use Illuminate\Database\Eloquent\Attributes\UseFactory;
 use Illuminate\Database\Eloquent\Attributes\WithoutTimestamps;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -21,8 +21,8 @@ use Illuminate\Support\Carbon;
 use LogicException;
 
 /**
- * @property int $id
- * @property int $user_id
+ * @property int|string $id
+ * @property int|string $user_id
  * @property string|null $session_id
  * @property string|null $token_hash
  * @property string|null $token_key_id
@@ -35,6 +35,12 @@ use LogicException;
  * @property Carbon|null $expires_at
  * @property Carbon|null $confirmed_at
  * @property ConfirmationMethod|null $confirmed_method
+ * @property int|string|null $impersonator_id
+ * @property int|string|null $impersonator_device_id
+ * @property Carbon|null $trusted_until
+ * @property string|null $trust_signature
+ * @property string|null $two_factor_setup
+ * @property Carbon|null $two_factor_setup_at
  * @property Carbon|null $created_at
  * @property string|null $ip_address
  * @property string|null $user_agent
@@ -42,6 +48,7 @@ use LogicException;
  * @property string|null $remember_choice
  * @property Carbon|null $remembered_until
  * @property-read User|null $user
+ * @property-read User|null $impersonator
  */
 #[Fillable([
     'user_id',
@@ -64,8 +71,13 @@ use LogicException;
     'dpop_jkt',
     'confirmed_at',
     'confirmed_method',
+    'trusted_until',
+    'trust_signature',
+    'two_factor_setup',
+    'two_factor_setup_at',
+    'impersonator_id',
+    'impersonator_device_id',
 ])]
-#[UseFactory(DeviceSessionFactory::class)]
 #[WithoutTimestamps]
 class DeviceSession extends Model
 {
@@ -88,6 +100,8 @@ class DeviceSession extends Model
             'expires_at' => 'datetime',
             'confirmed_at' => 'datetime',
             'confirmed_method' => ConfirmationMethod::class,
+            'trusted_until' => 'datetime',
+            'two_factor_setup_at' => 'datetime',
             'created_at' => 'datetime',
         ];
     }
@@ -112,6 +126,12 @@ class DeviceSession extends Model
     public function hasSession(): bool
     {
         return $this->session_id !== null;
+    }
+
+    // A token for someone acting as the user, who never sees it among their devices.
+    public function isImpersonation(): bool
+    {
+        return $this->impersonator_id !== null;
     }
 
     public function hasPassedExpiry(): bool
@@ -157,7 +177,7 @@ class DeviceSession extends Model
 
     public function getTable(): string
     {
-        return $this->table ?? AuthConfiguration::table('device_sessions');
+        return $this->table ?? AuthConfig::table('device_sessions');
     }
 
     /**
@@ -165,12 +185,29 @@ class DeviceSession extends Model
      */
     public function user(): BelongsTo
     {
-        return $this->belongsTo(AuthConfiguration::userModel(), 'user_id');
+        return $this->belongsTo(AuthConfig::userModel(), 'user_id');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function impersonator(): BelongsTo
+    {
+        return $this->belongsTo(AuthConfig::userModel(), 'impersonator_id');
     }
 
     public function isFor(User $user): bool
     {
         return $this->user_id === $user->getKey();
+    }
+
+    // Laravel reads UseFactory from the class itself, never its parent, so an application's own version would have no factory.
+    /**
+     * @return DeviceSessionFactory
+     */
+    protected static function newFactory(): Factory
+    {
+        return static::getUseFactoryAttribute() ?? DeviceSessionFactory::new();
     }
 
     /**

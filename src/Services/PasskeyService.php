@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Contracts\ChallengeStore;
 use Haztakki\Auth\Enums\ChallengeType;
 use Haztakki\Auth\Enums\Feature;
@@ -112,7 +112,7 @@ class PasskeyService
      */
     public function startCeremony(ChallengeType $type, PublicKeyCredentialOptions $options, array $checks = []): PasskeyOptions
     {
-        $lifetime = AuthConfiguration::integer('sign_in.challenge_expiry_in_minutes') * 60;
+        $lifetime = AuthConfig::integer('sign_in.challenge_expiry_in_minutes') * 60;
 
         $challenge = $this->challengeStore->start([
             ...$checks,
@@ -212,7 +212,7 @@ class PasskeyService
     // The service provider points laravel/passkeys at the configured model, so this is always one.
     protected function ownModel(BasePasskey $passkey): Passkey
     {
-        return $passkey instanceof Passkey ? $passkey : throw new LogicException('laravel/passkeys is not using '.AuthConfiguration::passkeyModel().'.');
+        return $passkey instanceof Passkey ? $passkey : throw new LogicException('laravel/passkeys is not using '.AuthConfig::passkeyModel().'.');
     }
 
     protected function key(User $user): int|string|null

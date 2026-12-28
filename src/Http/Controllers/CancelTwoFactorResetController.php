@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Http\Controllers;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Http\Controllers\Concerns\FindsUserByIdentifier;
 use Haztakki\Auth\Http\Controllers\Concerns\RequiresValidSignature;
 use Haztakki\Auth\Http\Requests\TwoFactorResetLinkRequest;
@@ -25,7 +25,7 @@ class CancelTwoFactorResetController
 
         $cancelled = $twoFactorResetService->cancelFromLink($this->findUser($user), $request->requestedAt());
 
-        return Redirect::to(AuthConfiguration::route('password_request', [
+        return Redirect::to(AuthConfig::route('password_request', [
             $cancelled ? 'two_factor_reset_cancelled' : 'two_factor_reset_cancel_failed' => 1,
         ]));
     }

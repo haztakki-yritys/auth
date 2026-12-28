@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\DpopMode;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\TokenKeyUse;
 use Haztakki\Auth\Events\DeviceTrusted;
+use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\CurrentDevice;
 use Haztakki\Auth\Support\Strings;
@@ -32,7 +33,7 @@ class TrustedDeviceService
     {
         Feature::TrustedDevices->ensureEnabled();
 
-        $days = AuthConfiguration::integer('trusted_devices.trust_duration_in_days');
+        $days = AuthConfig::integer('trusted_devices.trust_duration_in_days');
 
         $this->queueCookie(
             $user,
@@ -51,19 +52,21 @@ class TrustedDeviceService
     /**
      * @internal
      */
-    public function trustClient(User $user, ?string $dpopJkt = null): string
+    public function trustClient(User $user, ?string $dpopJkt = null, ?DeviceSession $device = null): string
     {
         Feature::TrustedDevices->ensureEnabled();
 
-        $days = AuthConfiguration::integer('trusted_devices.trust_duration_in_days');
+        $days = AuthConfig::integer('trusted_devices.trust_duration_in_days');
 
-        $trustKey = $this->clientTrustKey(
-            $user,
-            Date::now()
-                ->addDays($days)
-                ->getTimestamp(),
-            $dpopJkt,
-        );
+        $until = Date::now()
+            ->addDays($days)
+            ->getTimestamp();
+
+        $trustKey = $this->clientTrustKey($user, $until, $dpopJkt);
+
+        if ($device instanceof DeviceSession) {
+            $this->keepTrustOnToken($user, $device, $until);
+        }
 
         DeviceTrusted::dispatch($user, $days);
 
@@ -88,9 +91,30 @@ class TrustedDeviceService
         return $this->clientTrust($user, $trustKey, $dpopJkt) !== null;
     }
 
+    // An application only sends its trust key as it signs in, so its token remembers that it was trusted.
+    /**
+     * @internal
+     */
+    public function rememberClientTrust(User $user, DeviceSession $device, #[SensitiveParameter] ?string $trustKey, ?string $dpopJkt = null): void
+    {
+        $client = $this->clientTrust($user, $trustKey, $dpopJkt);
+
+        if ($client !== null) {
+            $this->keepTrustOnToken($user, $device, $client['until']);
+        }
+    }
+
     public function isTrusted(User $user, Request $request): bool
     {
-        return Feature::TrustedDevices->isEnabled() && $this->trustedUntil($user, $request) !== null;
+        if (! Feature::TrustedDevices->isEnabled()) {
+            return false;
+        }
+
+        $device = CurrentDevice::isToken($request) ? CurrentDevice::token($request) : null;
+
+        return $device instanceof DeviceSession
+            ? $this->isTrustedToken($user, $device)
+            : $this->trustedUntil($user, $request) !== null;
     }
 
     /**
@@ -120,6 +144,12 @@ class TrustedDeviceService
         // An application keeps its trust the same way, with a new key for the same time and DPoP key.
         if ($client !== null) {
             $request->attributes->set($this->renewedTrustKeyAttribute(), $this->clientTrustKey($user, $client['until'], $client['jkt']));
+
+            $device = CurrentDevice::token($request);
+
+            if ($device instanceof DeviceSession) {
+                $this->keepTrustOnToken($user, $device, $client['until']);
+            }
         }
     }
 
@@ -220,6 +250,26 @@ class TrustedDeviceService
         return is_string($trustKey) ? $this->clientTrust($user, $trustKey, $device->dpop_jkt) : null;
     }
 
+    // Signed as the trust key is, so whatever ends the key ends this too.
+    protected function keepTrustOnToken(User $user, DeviceSession $device, int $until): void
+    {
+        $device->forceFill([
+            'trusted_until' => Date::createFromTimestamp($until, Date::now()->getTimezone()),
+            'trust_signature' => $this->signature($user, $until, $this->token($user)),
+        ])->save();
+    }
+
+    protected function isTrustedToken(User $user, DeviceSession $device): bool
+    {
+        $token = Strings::filled($user->trusted_devices_token);
+
+        if ($token === null || $device->trust_signature === null || $device->trusted_until?->isFuture() !== true || ! $device->isFor($user) || $device->isImpersonation()) {
+            return false;
+        }
+
+        return hash_equals($this->signature($user, $device->trusted_until->getTimestamp(), $token), $device->trust_signature);
+    }
+
     protected function clientTrustKey(User $user, int $until, ?string $dpopJkt): string
     {
         return $this->encrypter(TokenKeys::current())->encryptString((string) json_encode([
@@ -305,7 +355,7 @@ class TrustedDeviceService
 
     protected function cookieName(): string
     {
-        return AuthConfiguration::string('trusted_devices.cookie');
+        return AuthConfig::string('trusted_devices.cookie');
     }
 
     protected function renewedTrustKeyAttribute(): string

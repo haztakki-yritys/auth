@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 return [
+    'needed' => 'Turn on two-factor authentication first.',
     'reset' => [
         'not_requested' => 'Ask to turn off two-factor authentication first.',
         'not_yet_available' => 'You can turn off two-factor authentication after :time.',

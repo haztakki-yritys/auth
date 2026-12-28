@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Http\Controllers\Concerns;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\User;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 
@@ -12,7 +12,7 @@ trait FindsUserByIdentifier
 {
     protected function findUser(string $identifier): User
     {
-        $model = AuthConfiguration::userModel();
+        $model = AuthConfig::userModel();
 
         $user = $model::findByIdentifier($identifier);
 

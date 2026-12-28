@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Notifications;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\OneTimeCodePurpose;
 use Haztakki\Auth\Notifications\Messages\UnbrandedMailMessage;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -23,7 +23,7 @@ class SignInCode extends QueuedMailNotification
             ->notice(Lang::get($this->purpose === OneTimeCodePurpose::NewDevice
                 ? 'haztakki-auth::emails.sign_in_code.subjects.new_device'
                 : 'haztakki-auth::emails.sign_in_code.subjects.sign_in'))
-            ->line(Lang::choice('haztakki-auth::emails.sign_in_code.code', AuthConfiguration::integer('one_time_codes.expiry_in_minutes'), [
+            ->line(Lang::choice('haztakki-auth::emails.sign_in_code.code', AuthConfig::integer('one_time_codes.expiry_in_minutes'), [
                 'code' => $this->code,
             ]));
 

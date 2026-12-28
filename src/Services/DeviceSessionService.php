@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\DeviceSessionEndReason;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Events\DeviceSessionEnded;
+use Haztakki\Auth\Events\ImpersonationEnded;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\CurrentDevice;
@@ -186,6 +187,7 @@ class DeviceSessionService
 
         return $this->query()
             ->belongingTo($user)
+            ->whereNull('impersonator_id')
             ->whereNot(fn (Builder $query): Builder => $this->whereExpired($query))
             ->orderByDesc('last_activity')
             ->get();
@@ -233,7 +235,7 @@ class DeviceSessionService
 
     public function refreshIntervalInSeconds(): int
     {
-        return AuthConfiguration::integer('device_sessions.refresh_interval_in_seconds');
+        return AuthConfig::integer('device_sessions.refresh_interval_in_seconds');
     }
 
     /**
@@ -259,7 +261,7 @@ class DeviceSessionService
      */
     protected function query(): Builder
     {
-        return AuthConfiguration::deviceSessionModel()::query();
+        return AuthConfig::deviceSessionModel()::query();
     }
 
     /**
@@ -286,11 +288,34 @@ class DeviceSessionService
             if ($deleted > 0) {
                 DeviceSessionEnded::dispatch($deviceSession, $reason);
 
+                $this->announceImpersonationEnd($deviceSession);
+
+                $this->endImpersonationsFrom($deviceSession);
+
                 $ended++;
             }
         }
 
         return $ended;
+    }
+
+    protected function announceImpersonationEnd(DeviceSession $deviceSession): void
+    {
+        $user = $deviceSession->isImpersonation() ? $deviceSession->user : null;
+
+        if ($user instanceof User && $deviceSession->impersonator instanceof User) {
+            ImpersonationEnded::dispatch($user, $deviceSession->impersonator);
+        }
+    }
+
+    // An administrator's impersonation in an application lasts no longer than the device they started it from.
+    protected function endImpersonationsFrom(DeviceSession $deviceSession): void
+    {
+        if ($deviceSession->isImpersonation()) {
+            return;
+        }
+
+        $this->end($this->query()->where('impersonator_device_id', $deviceSession->getKey()), DeviceSessionEndReason::SignedOutRemotely);
     }
 
     /**
@@ -315,7 +340,7 @@ class DeviceSessionService
     {
         $key = Session::get($this->sessionKey());
 
-        if (! CurrentGuard::sharesSession() || $key === null || $sessionId === '') {
+        if ($key === null || $sessionId === '') {
             return;
         }
 
@@ -381,13 +406,13 @@ class DeviceSessionService
     protected function expiredBefore(): int
     {
         return Date::now()
-            ->subMinutes(AuthConfiguration::sessionLifetimeInMinutes())
+            ->subMinutes(AuthConfig::sessionLifetimeInMinutes())
             ->getTimestamp();
     }
 
     protected function tokenIdleBefore(): ?int
     {
-        $days = AuthConfiguration::nullableInteger('tokens.idle_expiry_in_days');
+        $days = AuthConfig::nullableInteger('tokens.idle_expiry_in_days');
 
         return $days === null ? null : Date::now()
             ->subDays($days)
@@ -396,7 +421,7 @@ class DeviceSessionService
 
     protected function sessionKey(): string
     {
-        return 'haztakki-auth.device_session';
+        return CurrentGuard::deviceSessionKey();
     }
 
     protected function pruneBatchSize(): int

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Exceptions\TooManyAttemptsException;
 use Haztakki\Auth\Support\RequestDetails;
 use Illuminate\Support\Facades\Lang;
@@ -82,21 +82,21 @@ class ThrottleService
 
     protected function enabled(): bool
     {
-        return AuthConfiguration::boolean('throttle.enabled');
+        return AuthConfig::boolean('throttle.enabled');
     }
 
     protected function maxAttempts(string $limiter): int
     {
-        return AuthConfiguration::integer('throttle.limiters.'.$limiter.'.max_attempts');
+        return AuthConfig::integer('throttle.limiters.'.$limiter.'.max_attempts');
     }
 
     protected function decayInSeconds(string $limiter): int
     {
-        return AuthConfiguration::integer('throttle.limiters.'.$limiter.'.decay_in_seconds');
+        return AuthConfig::integer('throttle.limiters.'.$limiter.'.decay_in_seconds');
     }
 
     protected function cacheKey(string $limiter, string $key): string
     {
-        return AuthConfiguration::string('throttle.cache_prefix').'.'.$limiter.'.'.hash('sha256', $key);
+        return AuthConfig::string('throttle.cache_prefix').'.'.$limiter.'.'.hash('sha256', $key);
     }
 }

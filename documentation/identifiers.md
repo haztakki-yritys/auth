@@ -4,6 +4,7 @@
 - [Choosing an identifier](#choosing-an-identifier)
     - [Your users table](#your-users-table)
     - [Sqids](#sqids)
+- [ULID keys](#ulid-keys)
 - [Using identifiers](#using-identifiers)
 - [Route model binding](#route-model-binding)
 - [Switching after you've migrated](#switching-after-youve-migrated)
@@ -19,7 +20,7 @@ use Haztakki\Auth\Identifiers\UlidIdentifier;
 'identifier' => UlidIdentifier::class,
 ```
 
-The numeric `id` always stays the primary key. Only what appears outside the application changes.
+The `id` always stays the primary key. Only what appears outside the application changes. The `id` is a number unless you give your tables [ULID keys](#ulid-keys).
 
 > [!WARNING]
 > Changing the identifier changes every link already sent, such as verification and email change links.
@@ -32,8 +33,8 @@ Auth includes four identifiers. You can also [write your own](#writing-your-own-
 |---|---|---|
 | `UlidIdentifier` | `01JFX3…` | A `ulid` column. It's the default. |
 | `UuidIdentifier` | `019ae4d2-…` | A `uuid` column, with a time-ordered UUID |
-| `KeyIdentifier` | `42` | Nothing. It shows how many rows there are. |
-| `SqidIdentifier` | `usr_Lk3x9vQp` | Nothing. It's a short code made from the `id`. |
+| `KeyIdentifier` | `42`, or the ULID or UUID your keys are | Nothing. A number shows how many rows there are. |
+| `SqidIdentifier` | `usr_Lk3x9vQp` | Nothing. It's a short code made from the `id`, which must be a number. |
 
 All four are in `Haztakki\Auth\Identifiers`.
 
@@ -87,6 +88,45 @@ composer require red-explosion/laravel-sqids
 ```
 
 Its configuration, published with `php artisan vendor:publish --tag=sqids-config`, sets the alphabet, length, and prefixes.
+
+## ULID keys
+
+To make every `id` a ULID, publish the migrations and change them before you migrate. Replace `$table->id()` with `$table->ulid('id')->primary()` in your `users` migration and in each of Auth's `create_…_table` migrations.
+
+Then add `HasUlidKey` to your user model, and to a subclass of each of Auth's other models:
+
+```php
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use Haztakki\Auth\Models\Concerns\HasUlidKey;
+use Haztakki\Auth\Models\DeviceSession as AuthDeviceSession;
+
+final class DeviceSession extends AuthDeviceSession
+{
+    use HasUlidKey;
+}
+```
+
+Name each one under `models` in the configuration, as [Models and tables](configuration.md#models-and-tables) shows. There are seven besides the user model, which are `device_session`, `one_time_code`, `passkey`, `reclaimable_email`, `recognised_device`, `security_event`, and `social_account`.
+
+Auth's migrations make each `user_id` to match your user model's key, so those follow without a change, as long as the model has `HasUlidKey` before you migrate. `HasUlidKey` writes ULIDs in lower case.
+
+> [!WARNING]
+> Don't add Laravel's own `HasUlids` to Auth's models, as PHP stops with an error. Both say how a model is found from a route, and `HasUlidKey` is `HasUlids` with that settled.
+
+With ULID keys, `KeyIdentifier` shows the key itself, so no table needs a second column for its identifier:
+
+```php
+use Haztakki\Auth\Identifiers\KeyIdentifier;
+
+'identifier' => KeyIdentifier::class,
+```
+
+It finds a ULID or UUID key whatever case it's given in. `SqidIdentifier` needs numbers, so it can't be used with ULID keys.
 
 ## Using identifiers
 

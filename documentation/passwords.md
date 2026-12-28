@@ -31,6 +31,8 @@ An account made by a [provider](social-sign-in.md#accounts-without-a-password) h
 
 Changing a password signs out every other device, and emails the person. With the `device_sessions` feature [off](devices.md#without-device-sessions), that needs Laravel's `AuthenticateSession` middleware.
 
+A change sent before the account was [secured](devices.md#signing-devices-out), or before its password was changed by another request, saves nothing. It throws a `ValidationException` on `password`. The same goes for a new [passkey](passkeys.md) or [provider](social-sign-in.md), and a reset link is refused as if it had expired.
+
 ## Sending a reset link
 
 ```php
@@ -49,6 +51,18 @@ public function store(Request $request, PasswordService $passwordService): Redir
 `sendResetLink()` behaves the same whether or not the address has an account, so show the same message either way.
 
 The link points at your `password.reset` route. See [Routes](routes.md).
+
+### Sending one for someone else
+
+An administrator uses `sendResetLinkTo()`, which says what happened:
+
+```php
+$status = $passwordService->sendResetLinkTo($user);
+
+$wasSent = $status === Password::RESET_LINK_SENT;
+```
+
+`Password::RESET_THROTTLED` means the person was sent a link moments ago, within the `throttle` of your password broker. `Password::INVALID_USER` means the account has no email address to send it to. The limit on visitors doesn't apply, so check who's asking first, and never show the status on a form anyone can use.
 
 ## Resetting a password
 

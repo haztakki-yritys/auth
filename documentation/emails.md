@@ -57,6 +57,8 @@ Alerts then cover new devices only.
 
 An email is written in the recipient's language when your user model implements Laravel's `HasLocalePreference`, or in the locale given to the notification with `locale()`. Otherwise it's written in the queue worker's `app.locale`, never in the language of the request that sent it.
 
+Three emails go to an address that isn't the account's own, which are the link to a new address, the notice to an old one, and the notice after an account is reclaimed. They're written in the account's language too, or without one, in the language of the request, as the person made it. One that an [administrator](profile.md#changes-by-an-administrator) starts is in `app.locale` instead.
+
 Every line comes from the package's [language files](customising.md#language-files), most of them from `emails.php`, under keys named for the email, such as `haztakki-auth::emails.invitation.subject`. To send emails in another language, or to change their English, publish the files and add or change the strings there.
 
 ## Times in emails
@@ -139,7 +141,7 @@ A class of your own that doesn't extend the package's must take the same constru
 | `account_reclaimed` | `AccountReclaimed` | `string $email` |
 | `confirm_email_change` | `ConfirmEmailChange` | `string $email, string $url` |
 | `email_change_cancelled` | `EmailChangeCancelled` | `string $email` |
-| `email_changed` | `EmailChanged` | `string $oldEmail, string $newEmail, ?string $reclaimUrl = null` |
+| `email_changed` | `EmailChanged` | `?string $oldEmail, string $newEmail, ?string $reclaimUrl = null` |
 | `invitation` | `Invitation` | `string $url` |
 | `passkey_changed` | `PasskeyChanged` | `PasskeyChange $change, string $name` |
 | `password_changed` | `PasswordChanged` | `SignOutReason $reason` |
@@ -160,4 +162,4 @@ Each `$email` is a different address:
 - For `EmailChangeCancelled`, it's the address that was waiting to be confirmed.
 - For `AccountReclaimed`, it's the address now on the account. The email goes to the address it replaced.
 
-`EmailChanged` is sent to both the old and the new address. `$reclaimUrl` is only set on the copy to the old address, and is `null` on the copy to the new one.
+`EmailChanged` is sent to both the old and the new address. `$reclaimUrl` is only set on the copy to the old address, and is `null` on the copy to the new one. An account that had no address only gets the copy to the new one, and `$oldEmail` is `null`.

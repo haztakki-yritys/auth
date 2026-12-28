@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\FirstFactor;
 use Haztakki\Auth\Events\TwoFactorResetCompleted;
@@ -188,7 +188,7 @@ class TwoFactorResetService
 
         $availableAt = $this->availableAt($user);
 
-        $user->notify(AuthConfiguration::notification('two_factor_reset_requested', $availableAt, $this->cancelUrl($user)));
+        $user->notify(AuthConfig::notification('two_factor_reset_requested', $availableAt, $this->cancelUrl($user)));
 
         TwoFactorResetRequested::dispatch($user, $availableAt);
 
@@ -203,7 +203,7 @@ class TwoFactorResetService
 
         $this->throttleService->hit('two_factor_reset', (string) $user->getKey(), 'code');
 
-        $user->notify(AuthConfiguration::notification('two_factor_reset_ready', $this->lapsesAt($user), $this->completeUrl($user)));
+        $user->notify(AuthConfig::notification('two_factor_reset_ready', $this->lapsesAt($user), $this->completeUrl($user)));
     }
 
     protected function ensureIsPending(User $user): void

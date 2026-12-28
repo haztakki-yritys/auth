@@ -72,9 +72,9 @@ public function confirm(Request $request, #[CurrentUser] User $user): RedirectRe
 
 Two-factor authentication isn't on until `confirmTwoFactor()` gets a valid code. A wrong code throws a `ValidationException`. Once it's on, the person gets an email, and the code they entered counts as confirming with a second factor, so the recovery codes page opens straight away. Until then, codes from the new secret don't count anywhere else, such as for [confirming identity](confirming-identity.md).
 
-`enableTwoFactor()` keeps an unconfirmed secret if there is one, so reloading the page doesn't change the QR code. Calling it from another session replaces the unconfirmed secret, since the secret only works from the session that created it. Pass `force: true` to start again with a new secret. Once two-factor is on, `enableTwoFactor()` throws a `LogicException`, so call `disableTwoFactor()` first.
+`enableTwoFactor()` keeps an unconfirmed secret if there is one, so reloading the page doesn't change the QR code. Calling it from another session replaces the unconfirmed secret, since the secret only works from the session that created it. An [application](api-clients.md) has no session, so its setup is kept with its token instead, and lasts as long as a session would (`session.lifetime`). Only the application that started a setup can finish it. Pass `force: true` to start again with a new secret. Once two-factor is on, `enableTwoFactor()` throws a `LogicException`, so call `disableTwoFactor()` first.
 
-To draw your own QR code, use `twoFactorQrCodeUrl()` for the `otpauth://` address, or `twoFactorSecret()` for the secret on its own. `twoFactorQrCodeSvg()`, `twoFactorQrCodeUrl()`, and `twoFactorSecret()` only work during setup, from the session that started it. Once two-factor is on, the secret is never shown again.
+To draw your own QR code, use `twoFactorQrCodeUrl()` for the `otpauth://` address, or `twoFactorSecret()` for the secret on its own. `twoFactorQrCodeSvg()`, `twoFactorQrCodeUrl()`, and `twoFactorSecret()` only work during setup, from the session or application that started it. Once two-factor is on, the secret is never shown again.
 
 ## Recovery codes
 
@@ -108,7 +108,9 @@ With the `trusted_devices` [feature](configuration.md#features) on, a person can
 $signInService->completeTwoFactorChallenge($request->string('code')->toString(), $request, trustDevice: $request->boolean('trust_device'));
 ```
 
-With the feature off, `trustDevice` is ignored. `TrustedDeviceService::isTrusted($user, $request)` says whether the device in use is trusted.
+With the feature off, `trustDevice` is ignored. `TrustedDeviceService::isTrusted($user, $request)` says whether the device in use is trusted, in a browser or an application.
+
+A trusted device only skips the code when signing in. To have it count when you ask for a second factor later, see [Counting a trusted device](confirming-identity.md#counting-a-trusted-device).
 
 Other devices stop being trusted when the password changes, two-factor authentication is turned on again, or devices are signed out. The device in use stays trusted. An application gets a new trust key for that, as [Keeping a trust key](api-clients.md#keeping-a-trust-key) shows. Turning two-factor authentication off forgets every device, including the one in use. To ask every device for a code again:
 
@@ -131,7 +133,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Auth;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Services\TwoFactorResetService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Redirect;
@@ -142,7 +144,7 @@ final class TwoFactorResetController
     {
         $availableAt = $twoFactorResetService->request();
 
-        $when = $availableAt->setTimezone(AuthConfiguration::mailTimezone())->toDayDateTimeString();
+        $when = $availableAt->setTimezone(AuthConfig::mailTimezone())->toDayDateTimeString();
 
         return Redirect::back()->with('status', "You can turn off two-factor authentication after {$when}.");
     }

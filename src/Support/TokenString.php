@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Support;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use LogicException;
 use SensitiveParameter;
 
@@ -65,7 +65,7 @@ class TokenString
 
     protected static function prefix(?string $kind): string
     {
-        $prefix = AuthConfiguration::string('tokens.prefix');
+        $prefix = AuthConfig::string('tokens.prefix');
 
         if (preg_match('/^[a-z][a-z0-9]{1,9}$/', $prefix) !== 1) {
             throw new LogicException('[haztakki-auth.tokens.prefix] must be 2 to 10 lowercase letters and digits, starting with a letter.');

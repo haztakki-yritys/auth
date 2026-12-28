@@ -8,6 +8,7 @@ use Haztakki\Auth\Contracts\Identifier;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\OneTimeCode;
 use Haztakki\Auth\Models\Passkey;
+use Haztakki\Auth\Models\ReclaimableEmail;
 use Haztakki\Auth\Models\RecognisedDevice;
 use Haztakki\Auth\Models\SecurityEvent;
 use Haztakki\Auth\Models\SocialAccount;
@@ -21,7 +22,7 @@ use Illuminate\Support\Facades\URL;
 use LogicException;
 use ReflectionClass;
 
-class AuthConfiguration
+class AuthConfig
 {
     /**
      * @return class-string<User>
@@ -109,6 +110,15 @@ class AuthConfiguration
     public static function socialAccountModel(): string
     {
         return static::subclass('models.social_account', SocialAccount::class);
+    }
+
+    /**
+     * @return class-string<ReclaimableEmail>
+     */
+    public static function reclaimableEmailModel(): string
+    {
+        // A configuration published before this setting existed has no value for it.
+        return static::ensureSubclass(Config::get('haztakki-auth.models.reclaimable_email') ?? ReclaimableEmail::class, ReclaimableEmail::class, 'models.reclaimable_email');
     }
 
     /**

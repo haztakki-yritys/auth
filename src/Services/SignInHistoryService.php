@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\TokenKeyUse;
 use Haztakki\Auth\Enums\UnrecognisedSignInReason;
@@ -108,8 +108,8 @@ class SignInHistoryService
      */
     public function prune(): int
     {
-        return AuthConfiguration::recognisedDeviceModel()::query()
-            ->where('last_seen_at', '<', Date::now()->subDays(AuthConfiguration::integer('recognised_devices.retention_in_days')))
+        return AuthConfig::recognisedDeviceModel()::query()
+            ->where('last_seen_at', '<', Date::now()->subDays(AuthConfig::integer('recognised_devices.retention_in_days')))
             ->delete();
     }
 
@@ -132,7 +132,7 @@ class SignInHistoryService
 
     protected function cookieName(): string
     {
-        return AuthConfiguration::string('recognised_devices.cookie');
+        return AuthConfig::string('recognised_devices.cookie');
     }
 
     protected function recordsDevices(): bool
@@ -157,7 +157,7 @@ class SignInHistoryService
 
     protected function deviceCookieLifetimeInMinutes(): int
     {
-        return min(AuthConfiguration::integer('recognised_devices.cookie_lifetime_in_minutes'), UserCookie::browserCookieLimitInMinutes());
+        return min(AuthConfig::integer('recognised_devices.cookie_lifetime_in_minutes'), UserCookie::browserCookieLimitInMinutes());
     }
 
     protected function recognisedDevice(User $user, string $deviceId): ?RecognisedDevice
@@ -170,10 +170,10 @@ class SignInHistoryService
     protected function alertReason(?RecognisedDevice $device, Request $request): ?UnrecognisedSignInReason
     {
         if (! $device instanceof RecognisedDevice) {
-            return AuthConfiguration::boolean('recognised_devices.alert_on_new_device') ? UnrecognisedSignInReason::Device : null;
+            return AuthConfig::boolean('recognised_devices.alert_on_new_device') ? UnrecognisedSignInReason::Device : null;
         }
 
-        return AuthConfiguration::boolean('recognised_devices.alert_on_new_country') && $this->changedCountry($device, $this->country($request))
+        return AuthConfig::boolean('recognised_devices.alert_on_new_country') && $this->changedCountry($device, $this->country($request))
             ? UnrecognisedSignInReason::Location
             : null;
     }
@@ -226,7 +226,7 @@ class SignInHistoryService
 
     protected function sendAlert(User $user, Request $request, UnrecognisedSignInReason $reason): void
     {
-        $notification = AuthConfiguration::notification(
+        $notification = AuthConfig::notification(
             'unrecognised_sign_in',
             $reason,
             Date::now(),

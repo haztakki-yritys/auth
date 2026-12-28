@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\MySqlConnection;
 use Illuminate\Database\Schema\Blueprint;
@@ -13,7 +13,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table(AuthConfiguration::table('device_sessions'), function (Blueprint $table): void {
+        Schema::table(AuthConfig::table('device_sessions'), function (Blueprint $table): void {
             $table->string('session_id')->nullable()->change();
             $table->char('token_hash', 64)->nullable()->unique();
             $table->string('token_key_id', 16)->nullable()->index();
@@ -33,7 +33,7 @@ return new class extends Migration
         if (in_array(DB::getDriverName(), ['mysql', 'mariadb', 'pgsql'], true)) {
             DB::statement(sprintf(
                 'alter table %s add constraint %s check ((session_id is null) <> (token_hash is null))',
-                DB::getQueryGrammar()->wrapTable(AuthConfiguration::table('device_sessions')),
+                DB::getQueryGrammar()->wrapTable(AuthConfig::table('device_sessions')),
                 $this->constraintName(),
             ));
         }
@@ -45,17 +45,17 @@ return new class extends Migration
             DB::statement(sprintf(
                 // MySQL drops a check by its own words. MariaDB and Postgres drop any constraint.
                 $this->isMySql() ? 'alter table %s drop check %s' : 'alter table %s drop constraint %s',
-                DB::getQueryGrammar()->wrapTable(AuthConfiguration::table('device_sessions')),
+                DB::getQueryGrammar()->wrapTable(AuthConfig::table('device_sessions')),
                 $this->constraintName(),
             ));
         }
 
         // Tokens have no session, so they can't be kept once the column needs one again.
-        DB::table(AuthConfiguration::table('device_sessions'))
+        DB::table(AuthConfig::table('device_sessions'))
             ->whereNull('session_id')
             ->delete();
 
-        Schema::table(AuthConfiguration::table('device_sessions'), function (Blueprint $table): void {
+        Schema::table(AuthConfig::table('device_sessions'), function (Blueprint $table): void {
             $table->dropUnique(['token_hash']);
             $table->dropIndex(['token_key_id']);
             $table->dropColumn([
@@ -74,14 +74,14 @@ return new class extends Migration
             ]);
         });
 
-        Schema::table(AuthConfiguration::table('device_sessions'), function (Blueprint $table): void {
+        Schema::table(AuthConfig::table('device_sessions'), function (Blueprint $table): void {
             $table->string('session_id')->nullable(false)->change();
         });
     }
 
     protected function constraintName(): string
     {
-        return DB::getTablePrefix().AuthConfiguration::table('device_sessions').'_one_kind_check';
+        return DB::getTablePrefix().AuthConfig::table('device_sessions').'_one_kind_check';
     }
 
     protected function isMySql(): bool

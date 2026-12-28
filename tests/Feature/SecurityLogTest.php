@@ -192,3 +192,65 @@ it('doesn\'t log a failed sign-in with another guard', function (): void {
 
     $this->assertSecurityNotLogged($user, 'sign_in_failed');
 });
+
+it('names whoever changed an account for its owner, until they are done', function (): void {
+    $administrator = User::factory()->create();
+
+    $user = User::factory()->create();
+
+    $service = App::make(SecurityLogService::class);
+
+    $result = $service->actingAs($administrator, function () use ($service, $user, $administrator): string {
+        $user->changePassword('a-new-password-123');
+
+        $service->record($administrator, 'something_of_their_own');
+
+        return 'done';
+    });
+
+    $service->record($user, 'something_later');
+
+    $entries = $user->securityEvents()->get()->keyBy('type');
+
+    expect($result)
+        ->toBe('done')
+        ->and($entries['password_changed']->actor?->is($administrator))
+        ->toBeTrue()
+        ->and($entries['password_changed']->wasMadeBySomeoneElse())
+        ->toBeTrue()
+        ->and($entries['password_changed']->wasImpersonated())
+        ->toBeFalse()
+        ->and($entries['something_later']->wasMadeBySomeoneElse())
+        ->toBeFalse()
+        ->and($administrator->securityEvents()->sole()->actor_id)
+        ->toBeNull();
+});
+
+it('forgets who was acting when their change fails', function (): void {
+    $user = User::factory()->create();
+
+    $service = App::make(SecurityLogService::class);
+
+    try {
+        $service->actingAs(User::factory()->create(), fn () => throw new RuntimeException);
+    } catch (RuntimeException) {
+    }
+
+    $service->record($user, 'something_later');
+
+    expect($user->securityEvents()->sole()->actor_id)->toBeNull();
+});
+
+it('keeps an entry whose actor has been deleted', function (): void {
+    $administrator = User::factory()->create();
+
+    $user = User::factory()->create();
+
+    $service = App::make(SecurityLogService::class);
+
+    $service->actingAs($administrator, fn () => $service->record($user, 'changed'));
+
+    $administrator->delete();
+
+    expect($user->securityEvents()->sole()->actor_id)->toBeNull();
+});

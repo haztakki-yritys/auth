@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Http\Controllers;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\ReclaimResult;
 use Haztakki\Auth\Http\Controllers\Concerns\FindsUserByIdentifier;
 use Haztakki\Auth\Http\Controllers\Concerns\RequiresValidSignature;
@@ -36,7 +36,7 @@ class ReclaimAccountController
         }
 
         if (! $result->reclaimed()) {
-            return Redirect::to(AuthConfiguration::route('login', [
+            return Redirect::to(AuthConfig::route('login', [
                 'account_reclaim_failed' => 1,
             ]));
         }
@@ -45,7 +45,7 @@ class ReclaimAccountController
             $signInService->signOut();
         }
 
-        return Redirect::to(AuthConfiguration::route('password_request', array_filter([
+        return Redirect::to(AuthConfig::route('password_request', array_filter([
             'account_reclaimed' => 1,
             'two_factor_kept' => $result === ReclaimResult::ReclaimedTwoFactorKept ? 1 : null,
             'two_factor_removed' => $result === ReclaimResult::ReclaimedTwoFactorRemoved ? 1 : null,

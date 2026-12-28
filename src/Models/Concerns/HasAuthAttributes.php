@@ -128,6 +128,7 @@ trait HasAuthAttributes
         $this->mergeCasts([
             'email_verified_at' => 'datetime',
             'phone_verified_at' => 'datetime',
+            'pending_email_reclaimable' => 'boolean',
             'pending_phone_removal' => 'boolean',
             'password' => 'hashed',
             'two_factor_confirmed_at' => 'datetime',
@@ -151,12 +152,12 @@ trait HasAuthAttributes
     }
 
     /**
-     * @return Attribute<string, string>
+     * @return Attribute<string|null, string|null>
      */
     protected function email(): Attribute
     {
         return Attribute::make(
-            set: fn (string $email): string => static::normaliseEmail($email),
+            set: fn (?string $email): ?string => $email === null ? null : static::normaliseEmail($email),
         );
     }
 

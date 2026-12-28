@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Models\ReclaimableEmail;
 use Haztakki\Auth\Models\User;
-use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Date;
 
 /**
@@ -19,47 +20,46 @@ class ReclaimableEmailService
     {
         $expiresAt = Date::now()
             ->startOfSecond()
-            ->addMinutes(AuthConfiguration::integer('email_changes.reclaim_expiry_in_minutes'));
+            ->addMinutes(AuthConfig::integer('email_changes.reclaim_expiry_in_minutes'));
 
-        $this->query()->insert([
+        $this->query()->create([
             'user_id' => $user->getKey(),
             'email' => $email,
             'expires_at' => $expiresAt,
             'had_two_factor' => $user->hasConfirmedTwoFactor(),
-            'created_at' => Date::now(),
         ]);
 
         return $expiresAt;
     }
 
     /**
-     * @return array{id: int, since: CarbonInterface, had_two_factor: bool}|null
+     * @return array{id: int|string, since: CarbonInterface, had_two_factor: bool}|null
      */
     public function heldFor(User $user, string $email): ?array
     {
-        $row = $this->query()
+        $held = $this->query()
             ->where('user_id', $user->getKey())
             ->where('email', $email)
             ->where('expires_at', '>', Date::now())
             ->orderBy('id')
-            ->first(['id', 'created_at', 'had_two_factor']);
+            ->first();
 
-        if ($row === null) {
+        if ($held === null) {
             return null;
         }
 
         return [
-            'id' => (int) $row->id,
-            'since' => is_string($row->created_at) ? Date::parse($row->created_at) : Date::createFromTimestamp(0),
+            'id' => $held->id,
+            'since' => $held->created_at ?? Date::createFromTimestamp(0),
             'had_two_factor' => $this->query()
                 ->where('user_id', $user->getKey())
-                ->where('id', '>=', $row->id)
+                ->where('id', '>=', $held->id)
                 ->where('had_two_factor', true)
                 ->exists(),
         ];
     }
 
-    public function releaseFrom(User $user, int $id): void
+    public function releaseFrom(User $user, int|string $id): void
     {
         $this->query()
             ->where('user_id', $user->getKey())
@@ -67,6 +67,16 @@ class ReclaimableEmailService
             ->delete();
     }
 
+    public function releaseAll(User $user): void
+    {
+        $this->query()
+            ->where('user_id', $user->getKey())
+            ->delete();
+    }
+
+    /**
+     * @return Builder<ReclaimableEmail>
+     */
     public function holders(string $email): Builder
     {
         return $this->query()
@@ -77,15 +87,17 @@ class ReclaimableEmailService
 
     public function prune(): int
     {
-        return $this->query()
+        return (int) $this->query()
             ->where('expires_at', '<=', Date::now())
             ->delete();
     }
 
+    /**
+     * @return Builder<ReclaimableEmail>
+     */
     protected function query(): Builder
     {
-        return AuthConfiguration::userModel()::query()
-            ->getConnection()
-            ->table(AuthConfiguration::table('reclaimable_emails'));
+        // On the users' connection, as holders() is used inside queries for users.
+        return AuthConfig::reclaimableEmailModel()::on(AuthConfig::userModel()::query()->getModel()->getConnectionName());
     }
 }

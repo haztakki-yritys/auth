@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Support;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\TokenKeyUse;
 use Haztakki\Auth\Exceptions\DpopException;
 use Illuminate\Http\Request;
@@ -352,7 +352,7 @@ class Dpop
      */
     protected static function checkReplay(string $thumbprint, array $claims): void
     {
-        $key = AuthConfiguration::string('tokens.cache_prefix').'.dpop-jti.'.hash('sha256', $thumbprint.'|'.(string) $claims['jti']);
+        $key = AuthConfig::string('tokens.cache_prefix').'.dpop-jti.'.hash('sha256', $thumbprint.'|'.(string) $claims['jti']);
 
         // A proof lives until its iat is out of the window, plus the skew allowed for clocks that run ahead.
         if (! Cache::add($key, true, static::proofLifetime() + static::clockSkewInSeconds() * 2)) {
@@ -407,12 +407,12 @@ class Dpop
 
     protected static function currentStep(): int
     {
-        return intdiv(Date::now()->getTimestamp(), max(static::minimumLifetimeInSeconds(), AuthConfiguration::integer('tokens.dpop_nonce_lifetime_in_seconds')));
+        return intdiv(Date::now()->getTimestamp(), max(static::minimumLifetimeInSeconds(), AuthConfig::integer('tokens.dpop_nonce_lifetime_in_seconds')));
     }
 
     protected static function proofLifetime(): int
     {
-        return max(static::minimumLifetimeInSeconds(), AuthConfiguration::integer('tokens.dpop_proof_lifetime_in_seconds'));
+        return max(static::minimumLifetimeInSeconds(), AuthConfig::integer('tokens.dpop_proof_lifetime_in_seconds'));
     }
 
     protected static function normaliseUri(string $uri): ?string

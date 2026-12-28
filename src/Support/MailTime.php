@@ -6,7 +6,7 @@ namespace Haztakki\Auth\Support;
 
 use Carbon\CarbonInterface;
 use DateTimeZone;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Contracts\HasTimezonePreference;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Config;
@@ -19,12 +19,12 @@ class MailTime
 {
     public static function format(CarbonInterface $time, ?object $recipient = null): string
     {
-        return static::write($time, AuthConfiguration::mailTimeFormat(), $recipient);
+        return static::write($time, AuthConfig::mailTimeFormat(), $recipient);
     }
 
     public static function date(CarbonInterface $time, ?object $recipient = null): string
     {
-        return static::write($time, AuthConfiguration::mailDateFormat(), $recipient);
+        return static::write($time, AuthConfig::mailDateFormat(), $recipient);
     }
 
     public static function timezone(?object $recipient): string
@@ -39,7 +39,7 @@ class MailTime
             }
         }
 
-        return AuthConfiguration::mailTimezone();
+        return AuthConfig::mailTimezone();
     }
 
     protected static function write(CarbonInterface $time, string $format, ?object $recipient): string

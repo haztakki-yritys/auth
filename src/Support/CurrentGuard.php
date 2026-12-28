@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Support;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Guards\TokenGuard;
 use Haztakki\Auth\Models\User;
 use Illuminate\Auth\SessionGuard;
@@ -33,7 +33,7 @@ class CurrentGuard
             return $default;
         }
 
-        return AuthConfiguration::configuredGuard() ?? $default;
+        return AuthConfig::configuredGuard() ?? $default;
     }
 
     public static function get(): Guard
@@ -103,7 +103,7 @@ class CurrentGuard
     // the configured guard uses, as a game's players do while staff use "web".
     public static function sharesSession(): bool
     {
-        $configured = AuthConfiguration::configuredGuard();
+        $configured = AuthConfig::configuredGuard();
 
         $default = App::make(ApplicationGuard::class)->name;
 
@@ -115,14 +115,21 @@ class CurrentGuard
      */
     public static function sessionKeys(): array
     {
-        $guard = Auth::guard(AuthConfiguration::guard());
+        $guard = Auth::guard(AuthConfig::guard());
 
         return [
             ...$guard instanceof SessionGuard ? [$guard->getName()] : [],
-            'password_hash_'.AuthConfiguration::guard(),
+            'password_hash_'.AuthConfig::guard(),
             'auth.password_confirmed_at',
             'haztakki-auth',
         ];
+    }
+
+    // Where a session keeps the key of its device's row, which stays the same when the session's ID changes.
+    // Only a shared session, and one that impersonation in an application started from, keep it.
+    public static function deviceSessionKey(): string
+    {
+        return 'haztakki-auth.device_session';
     }
 
     public static function session(): ?SessionGuard

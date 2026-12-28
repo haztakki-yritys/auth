@@ -56,4 +56,4 @@ Event::listen(function (AccountDeleting $event): void {
 
 `AccountDeleting` fires inside the transaction that deletes the account, after Auth checks the deletion is still due, so a deletion cancelled moments earlier fires nothing. If a listener throws, or your model refuses to be deleted, the account is kept and everything in the transaction is rolled back. The exception is reported, and the command carries on with the next account. Files and other things outside the database aren't rolled back, so queue that work from `AccountDeleted` instead when it can't be undone.
 
-`AccountDeleted` follows, with the account's `userKey` and `email`.
+`AccountDeleted` follows, with the account's `userKey` and `email`. `email` is `null` for an account that had no address.

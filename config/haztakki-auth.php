@@ -8,6 +8,7 @@ use Haztakki\Auth\Identifiers\UlidIdentifier;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\OneTimeCode;
 use Haztakki\Auth\Models\Passkey;
+use Haztakki\Auth\Models\ReclaimableEmail;
 use Haztakki\Auth\Models\RecognisedDevice;
 use Haztakki\Auth\Models\SecurityEvent;
 use Haztakki\Auth\Models\SocialAccount;
@@ -100,6 +101,7 @@ return [
         'device_session' => DeviceSession::class,
         'one_time_code' => OneTimeCode::class,
         'passkey' => Passkey::class,
+        'reclaimable_email' => ReclaimableEmail::class,
         'recognised_device' => RecognisedDevice::class,
         'security_event' => SecurityEvent::class,
         'social_account' => SocialAccount::class,
@@ -310,6 +312,11 @@ return [
     | exists. A two-factor or new device challenge started by
     | the first factor lasts "challenge_expiry_in_minutes".
     |
+    | With "counts_as_confirmation" on, an application that signs in with a
+    | two-factor code or a passkey has confirmed it's them already, so it
+    | isn't asked again until "auth.password_timeout" runs out. It's
+    | for applications only, as a browser always confirms afresh.
+    |
     */
 
     'sign_in' => [
@@ -317,6 +324,7 @@ return [
         'challenge_expiry_in_minutes' => 10,
         'challenge_max_attempts' => 5,
         'cache_prefix' => 'sign-in',
+        'counts_as_confirmation' => false,
     ],
 
     /*
@@ -384,6 +392,23 @@ return [
     'two_factor_reset' => [
         'wait_in_hours' => 72,
         'completion_window_in_hours' => 24,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Impersonation
+    |--------------------------------------------------------------------------
+    |
+    | An administrator who impersonates someone in an application gets a
+    | handover, which the application swaps for a token before it runs
+    | out. The token then lasts "expiry_in_minutes" at the longest.
+    | Impersonation in a browser lasts as long as its session.
+    |
+    */
+
+    'impersonation' => [
+        'handover_expiry_in_seconds' => 60,
+        'expiry_in_minutes' => 60,
     ],
 
     /*
@@ -530,11 +555,16 @@ return [
     | two-factor code on a device for "trust_duration_in_days",
     | remembered by an encrypted cookie named by "cookie".
     |
+    | With "counts_as_second_factor" on, a password is enough on a trusted
+    | device wherever a second factor is asked for. A route can refuse
+    | it with RequireSecondFactor::using(), whatever this is set to.
+    |
     */
 
     'trusted_devices' => [
         'trust_duration_in_days' => 30,
         'cookie' => 'trusted_device',
+        'counts_as_second_factor' => false,
     ],
 
     /*

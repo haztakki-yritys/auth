@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Contracts\SocialProvider;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\FirstFactor;
@@ -121,21 +121,21 @@ class SocialSignInService
             ]);
         }
 
-        $existing = AuthConfiguration::userModel()::findByEmail($email);
+        $existing = AuthConfig::userModel()::findByEmail($email);
 
-        if ($existing instanceof User && $identity->emailVerified && $existing->hasVerifiedEmail() && AuthConfiguration::boolean('social.link_verified_emails')) {
+        if ($existing instanceof User && $identity->emailVerified && $existing->hasVerifiedEmail() && AuthConfig::boolean('social.link_verified_emails')) {
             $this->createAccount($existing, $identity);
 
             return [$existing, false];
         }
 
-        if ($existing instanceof User || AuthConfiguration::userModel()::emailIsInUse($email)) {
+        if ($existing instanceof User || AuthConfig::userModel()::emailIsInUse($email)) {
             throw Errors::on('provider', 'haztakki-auth::social.email_taken', [
                 'provider' => $this->socialProviderFactory->displayName($identity->provider),
             ]);
         }
 
-        if (! AuthConfiguration::boolean('social.registration')) {
+        if (! AuthConfig::boolean('social.registration')) {
             throw Errors::on('provider', 'haztakki-auth::social.not_linked', [
                 'provider' => $this->socialProviderFactory->displayName($identity->provider),
             ]);
@@ -151,7 +151,7 @@ class SocialSignInService
     {
         $email = Strings::filled($identity->email);
 
-        return $identity->emailVerified && $email !== null && AuthConfiguration::userModel()::normaliseEmail($email) === $user->email
+        return $identity->emailVerified && $email !== null && AuthConfig::userModel()::normaliseEmail($email) === $user->email
             ? FirstFactor::SocialWithVerifiedEmail
             : FirstFactor::Social;
     }
@@ -161,7 +161,7 @@ class SocialSignInService
      */
     public function linkedAccount(SocialIdentity $identity): ?SocialAccount
     {
-        return AuthConfiguration::socialAccountModel()::query()
+        return AuthConfig::socialAccountModel()::query()
             ->where('provider', $identity->provider)
             ->where('provider_user_id', $identity->id)
             ->first();
@@ -177,7 +177,7 @@ class SocialSignInService
         $account = $user->socialAccounts()->create([
             'provider' => $identity->provider,
             'provider_user_id' => $identity->id,
-            'email' => $email === null ? null : AuthConfiguration::userModel()::normaliseEmail($email),
+            'email' => $email === null ? null : AuthConfig::userModel()::normaliseEmail($email),
             'email_verified_at' => $identity->emailVerified && $email !== null ? Date::now() : null,
             'last_used_at' => Date::now(),
         ]);
@@ -189,12 +189,12 @@ class SocialSignInService
 
     protected function register(SocialIdentity $identity, string $email): User
     {
-        return AuthConfiguration::userModel()::query()
+        return AuthConfig::userModel()::query()
             ->getConnection()
             ->transaction(function () use ($identity, $email): User {
-                AuthConfiguration::userModel()::ensureEmailAvailable($email);
+                AuthConfig::userModel()::ensureEmailAvailable($email);
 
-                $user = AuthConfiguration::userModel()::query()
+                $user = AuthConfig::userModel()::query()
                     ->create([
                         'name' => Strings::filled($identity->name) ?? Str::before($email, '@'),
                         'email' => $email,

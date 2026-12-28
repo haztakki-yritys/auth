@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Models;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\Unguarded;
 use Illuminate\Database\Eloquent\Model;
@@ -12,8 +12,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * @property int $id
- * @property int $user_id
+ * @property int|string $id
+ * @property int|string $user_id
  * @property string $device_id
  * @property string|null $ip_address
  * @property string|null $user_agent
@@ -41,7 +41,7 @@ class RecognisedDevice extends Model
 
     public function getTable(): string
     {
-        return $this->table ?? AuthConfiguration::table('recognised_devices');
+        return $this->table ?? AuthConfig::table('recognised_devices');
     }
 
     /**
@@ -49,6 +49,6 @@ class RecognisedDevice extends Model
      */
     public function user(): BelongsTo
     {
-        return $this->belongsTo(AuthConfiguration::userModel(), 'user_id');
+        return $this->belongsTo(AuthConfig::userModel(), 'user_id');
     }
 }

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Events;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\User;
 use Illuminate\Broadcasting\PrivateChannel;
 use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
@@ -30,7 +30,7 @@ class SignOutBroadcast implements ShouldBroadcastNow
      */
     public static function announce(User $user, array $devices): void
     {
-        if (! AuthConfiguration::boolean('broadcasting.enabled') || $devices === []) {
+        if (! AuthConfig::boolean('broadcasting.enabled') || $devices === []) {
             return;
         }
 
@@ -50,7 +50,7 @@ class SignOutBroadcast implements ShouldBroadcastNow
     public function broadcastOn(): array
     {
         return [
-            new PrivateChannel(AuthConfiguration::string('broadcasting.channel').'.'.$this->userIdentifier),
+            new PrivateChannel(AuthConfig::string('broadcasting.channel').'.'.$this->userIdentifier),
         ];
     }
 
@@ -66,7 +66,7 @@ class SignOutBroadcast implements ShouldBroadcastNow
 
     public function broadcastAs(): string
     {
-        return AuthConfiguration::string('broadcasting.event');
+        return AuthConfig::string('broadcasting.event');
     }
 
     protected static function deliver(self $event): void

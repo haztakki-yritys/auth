@@ -8,6 +8,7 @@ parameters:
         - config/
         - database/
         - tests/TestCase.php
+        - tests/Fixtures/Ulid/
 
     level: 7
 

@@ -52,7 +52,7 @@ class TrackDeviceSession
 
         $this->deviceSessionService->follow($user, $request);
 
-        $signOut = $this->signOutNoticeService->forSession($previousId);
+        $signOut = $this->signOutNoticeService->forSession($previousId) ?? $this->signOutNoticeService->forCurrentSession($request->session());
 
         if ($signOut === null) {
             return;

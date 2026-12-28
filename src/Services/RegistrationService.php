@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\Client;
 use Haztakki\Auth\Support\ClientSignIn;
@@ -27,7 +27,7 @@ class RegistrationService
     {
         $this->rememberService->resolve($remember);
 
-        $user = AuthConfiguration::userModel()::query()
+        $user = AuthConfig::userModel()::query()
             ->getConnection()
             ->transaction(fn (): User => $this->createAccount($input));
 
@@ -48,7 +48,7 @@ class RegistrationService
 
         $this->rememberService->resolve($remember);
 
-        $user = AuthConfiguration::userModel()::query()
+        $user = AuthConfig::userModel()::query()
             ->getConnection()
             ->transaction(fn (): User => $this->createAccount($input));
 
@@ -60,9 +60,9 @@ class RegistrationService
      */
     protected function createAccount(#[SensitiveParameter] array $input): User
     {
-        AuthConfiguration::userModel()::ensureEmailAvailable($input['email']);
+        AuthConfig::userModel()::ensureEmailAvailable($input['email']);
 
-        $user = AuthConfiguration::userModel()::query()
+        $user = AuthConfig::userModel()::query()
             ->create([
                 'name' => $input['name'],
                 'email' => $input['email'],

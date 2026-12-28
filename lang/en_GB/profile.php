@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 return [
+    'account_changed' => 'Your account has just changed. Please try again.',
     'email_taken' => 'That email address already has an account.',
     'phone_taken' => 'That phone number is already in use.',
     'phone_format' => 'Enter a phone number in international format, such as +358401234567.',

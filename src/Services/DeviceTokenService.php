@@ -5,7 +5,8 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Services;
 
 use Carbon\CarbonInterface;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
+use Haztakki\Auth\Enums\ConfirmationMethod;
 use Haztakki\Auth\Enums\DeviceSessionEndReason;
 use Haztakki\Auth\Enums\DpopMode;
 use Haztakki\Auth\Enums\Feature;
@@ -16,18 +17,21 @@ use Haztakki\Auth\Events\DeviceTokenRevoked;
 use Haztakki\Auth\Exceptions\DpopException;
 use Haztakki\Auth\Exceptions\ImpersonationException;
 use Haztakki\Auth\Exceptions\InsecureRequestException;
+use Haztakki\Auth\Guards\TokenGuard;
 use Haztakki\Auth\Models\DeviceSession;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\Client;
 use Haztakki\Auth\Support\CurrentDevice;
 use Haztakki\Auth\Support\NewDeviceToken;
 use Haztakki\Auth\Support\RequestDetails;
+use Haztakki\Auth\Support\TokenGuards;
 use Haztakki\Auth\Support\TokenKeys;
 use Haztakki\Auth\Support\TokenString;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\App;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Date;
 use InvalidArgumentException;
 use SensitiveParameter;
@@ -43,45 +47,32 @@ class DeviceTokenService
     /**
      * @param  list<string>|null  $abilities
      */
-    public function issue(User $user, Request $request, Client $client, ?array $abilities = null, ?CarbonInterface $expiresAt = null, ?string $rememberChoice = null): NewDeviceToken
+    public function issue(User $user, Request $request, Client $client, ?array $abilities = null, ?CarbonInterface $expiresAt = null, ?string $rememberChoice = null, ?ConfirmationMethod $confirmedWith = null): NewDeviceToken
     {
-        $this->ensureEnabled();
-
-        $this->ensureNotImpersonating();
-
-        $this->ensureBoundWhenRequired($client);
-
-        $this->ensureSecure($request);
-
-        $token = TokenString::generate();
-
-        $key = TokenKeys::current();
-
-        $now = Date::now();
-
-        // Forced, as the token's columns are never mass assignable.
-        $device = AuthConfiguration::deviceSessionModel()::query()->forceCreate([
-            'user_id' => $user->getKey(),
-            'token_hash' => TokenKeys::hash($token, TokenKeyUse::Tokens, $key),
-            'token_key_id' => TokenKeys::id($key),
-            'dpop_jkt' => $client->dpopJkt,
-            'abilities' => $this->abilities($abilities),
-            'client_name' => $client->name,
-            'client_platform' => $client->platform,
-            'client_version' => $client->version,
-            'device_name' => $client->deviceName,
-            'ip_address' => RequestDetails::ip($request->ip()),
-            'user_agent' => RequestDetails::userAgent($request->userAgent()),
-            'last_activity' => $now->getTimestamp(),
+        $newToken = $this->create($user, $request, $client, $abilities, $expiresAt, [
             'remember_choice' => $rememberChoice,
             'remembered_until' => $expiresAt === null ? null : $this->expiresAt($expiresAt),
-            'expires_at' => $this->expiresAt($expiresAt),
-            'created_at' => $now,
+            'confirmed_at' => $confirmedWith === null ? null : Date::now(),
+            'confirmed_method' => $confirmedWith,
         ]);
 
-        DeviceTokenIssued::dispatch($user, $device);
+        DeviceTokenIssued::dispatch($user, $newToken->device);
 
-        return new NewDeviceToken($token, $device);
+        return $newToken;
+    }
+
+    // It's no sign-in of the user's, so it isn't announced as one.
+    /**
+     * @internal
+     *
+     * @param  list<string>|null  $abilities
+     */
+    public function issueForImpersonation(User $user, DeviceSession $impersonatorDevice, Request $request, Client $client, ?array $abilities, CarbonInterface $expiresAt): NewDeviceToken
+    {
+        return $this->create($user, $request, $client, $abilities, $expiresAt, [
+            'impersonator_id' => $impersonatorDevice->user_id,
+            'impersonator_device_id' => $impersonatorDevice->getKey(),
+        ]);
     }
 
     /**
@@ -157,6 +148,14 @@ class DeviceTokenService
 
         CurrentDevice::forgetToken();
 
+        foreach (TokenGuards::names() as $guard) {
+            $tokenGuard = Auth::guard($guard);
+
+            if ($tokenGuard instanceof TokenGuard) {
+                $tokenGuard->signedOut();
+            }
+        }
+
         return true;
     }
 
@@ -216,9 +215,73 @@ class DeviceTokenService
             return;
         }
 
-        if ($user instanceof User && $reason !== DeviceSessionEndReason::Expired) {
+        if ($user instanceof User && $reason !== DeviceSessionEndReason::Expired && ! $device->isImpersonation()) {
             DeviceTokenRevoked::dispatch($user, $device, $reason);
         }
+    }
+
+    /**
+     * @internal
+     *
+     * @param  list<string>|null  $abilities
+     */
+    public function ensureCanIssue(Request $request, Client $client, ?array $abilities = null): void
+    {
+        $this->ensureEnabled();
+
+        $this->ensureNotImpersonating();
+
+        $this->ensureBoundWhenRequired($client);
+
+        $this->ensureSecure($request);
+
+        $this->ensureAbilitiesAreValid($abilities);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  list<string>|null  $abilities
+     */
+    public function ensureAbilitiesAreValid(?array $abilities): void
+    {
+        $this->abilities($abilities);
+    }
+
+    /**
+     * @param  list<string>|null  $abilities
+     * @param  array<string, mixed>  $columns
+     */
+    protected function create(User $user, Request $request, Client $client, ?array $abilities, ?CarbonInterface $expiresAt, array $columns): NewDeviceToken
+    {
+        $this->ensureCanIssue($request, $client, $abilities);
+
+        $token = TokenString::generate();
+
+        $key = TokenKeys::current();
+
+        $now = Date::now();
+
+        // Forced, as the token's columns are never mass assignable.
+        $device = AuthConfig::deviceSessionModel()::query()->forceCreate([
+            'user_id' => $user->getKey(),
+            'token_hash' => TokenKeys::hash($token, TokenKeyUse::Tokens, $key),
+            'token_key_id' => TokenKeys::id($key),
+            'dpop_jkt' => $client->dpopJkt,
+            'abilities' => $this->abilities($abilities),
+            'client_name' => $client->name,
+            'client_platform' => $client->platform,
+            'client_version' => $client->version,
+            'device_name' => $client->deviceName,
+            'ip_address' => RequestDetails::ip($request->ip()),
+            'user_agent' => RequestDetails::userAgent($request->userAgent()),
+            'last_activity' => $now->getTimestamp(),
+            'expires_at' => $this->expiresAt($expiresAt),
+            'created_at' => $now,
+            ...$columns,
+        ]);
+
+        return new NewDeviceToken($token, $device);
     }
 
     protected function ensureEnabled(): void
@@ -233,7 +296,7 @@ class DeviceTokenService
     protected function ensureNotImpersonating(): void
     {
         if ($this->impersonationService->isImpersonating()) {
-            throw ImpersonationException::notWithTokens();
+            throw ImpersonationException::stopFirst();
         }
     }
 
@@ -247,7 +310,7 @@ class DeviceTokenService
     // A token sent over plain HTTP could be read on the way, even though it's refused there later.
     protected function ensureSecure(Request $request): void
     {
-        if (AuthConfiguration::boolean('tokens.require_https') && ! $request->isSecure() && ! App::environment('local')) {
+        if (AuthConfig::boolean('tokens.require_https') && ! $request->isSecure() && ! App::environment('local')) {
             throw new InsecureRequestException;
         }
     }
@@ -268,7 +331,7 @@ class DeviceTokenService
      */
     protected function abilities(?array $abilities): array
     {
-        $abilities ??= AuthConfiguration::array('tokens.abilities');
+        $abilities ??= AuthConfig::array('tokens.abilities');
 
         foreach ($abilities as $ability) {
             if (! is_string($ability) || preg_match('/^(\*|[a-z0-9][a-z0-9:._-]{0,99})$/', $ability) !== 1) {
@@ -281,7 +344,7 @@ class DeviceTokenService
 
     protected function expiresAt(?CarbonInterface $expiresAt): ?CarbonInterface
     {
-        $maxLifetime = AuthConfiguration::nullableInteger('tokens.max_lifetime_in_days');
+        $maxLifetime = AuthConfig::nullableInteger('tokens.max_lifetime_in_days');
 
         if ($maxLifetime === null || $maxLifetime <= 0) {
             return $expiresAt;
@@ -297,7 +360,7 @@ class DeviceTokenService
      */
     protected function query(): Builder
     {
-        return AuthConfiguration::deviceSessionModel()::query();
+        return AuthConfig::deviceSessionModel()::query();
     }
 
     protected function revokeBatchSize(): int

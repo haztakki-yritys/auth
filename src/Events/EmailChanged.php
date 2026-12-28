@@ -10,7 +10,7 @@ class EmailChanged extends SecurityActivityEvent
 {
     public function __construct(
         User $user,
-        public string $oldEmail,
+        public ?string $oldEmail,
         public string $newEmail,
     ) {
         parent::__construct($user);

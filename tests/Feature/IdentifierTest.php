@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Events\SignOutBroadcast;
 use Haztakki\Auth\Http\Controllers\VerifyEmailController;
 use Haztakki\Auth\Identifiers\KeyIdentifier;
@@ -169,7 +169,7 @@ it('sends the sign-out broadcast to a channel named by the user\'s ULID', functi
     $event = new SignOutBroadcast($user->identifier(), [$device->identifier()]);
 
     expect($event->broadcastOn()[0]->name)
-        ->toBe('private-'.AuthConfiguration::string('broadcasting.channel').'.'.$user->ulid)
+        ->toBe('private-'.AuthConfig::string('broadcasting.channel').'.'.$user->ulid)
         ->and($event->broadcastWith())
         ->toBe(['devices' => [$device->ulid]]);
 });

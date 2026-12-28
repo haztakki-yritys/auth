@@ -224,3 +224,17 @@ it('treats an application URL without a scheme as https, never as the request ho
 
     expect(App::make(AuthEmailService::class)->resetUrl($user, 'token'))->toStartWith('https://app.example.com/');
 });
+
+it('tells an administrator whether a reset link was sent', function (): void {
+    Notification::fake();
+
+    $service = App::make(PasswordService::class);
+
+    $users = User::factory()->count(6)->create();
+
+    $users->each(fn (User $user) => expect($service->sendResetLinkTo($user))->toBe(Password::RESET_LINK_SENT));
+
+    expect($service->sendResetLinkTo($users->first()))->toBe(Password::RESET_THROTTLED);
+
+    Notification::assertCount(6);
+});

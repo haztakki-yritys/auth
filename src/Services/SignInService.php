@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Services;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\ChallengeType;
 use Haztakki\Auth\Enums\Feature;
 use Haztakki\Auth\Enums\FirstFactor;
@@ -13,7 +13,6 @@ use Haztakki\Auth\Enums\SignInResult;
 use Haztakki\Auth\Events\TwoFactorChallengeFailed;
 use Haztakki\Auth\Exceptions\CodeRecentlySentException;
 use Haztakki\Auth\Exceptions\ImpersonationException;
-use Haztakki\Auth\Guards\TokenGuard;
 use Haztakki\Auth\Models\OneTimeCode;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Support\Client;
@@ -193,7 +192,7 @@ class SignInService
     {
         $user = $this->deviceChallengedUserOrFail();
 
-        if ($this->oneTimeCodeService->verifyEmail($user->email, OneTimeCodePurpose::NewDevice, $code, $user) === null) {
+        if ($this->oneTimeCodeService->verifyEmail((string) $user->email, OneTimeCodePurpose::NewDevice, $code, $user) === null) {
             throw Errors::codeIncorrectOrExpired();
         }
 
@@ -291,23 +290,13 @@ class SignInService
             return false;
         }
 
-        App::make(DeviceTokenService::class)->signOutCurrent();
-
-        foreach (TokenGuards::names() as $guard) {
-            $tokenGuard = Auth::guard($guard);
-
-            if ($tokenGuard instanceof TokenGuard) {
-                $tokenGuard->signedOut();
-            }
-        }
-
-        return true;
+        return App::make(DeviceTokenService::class)->signOutCurrent();
     }
 
     protected function ensureNotImpersonating(): void
     {
         if ($this->impersonationService->isImpersonating()) {
-            throw ImpersonationException::notWithTokens();
+            throw ImpersonationException::stopFirst();
         }
     }
 
@@ -428,7 +417,9 @@ class SignInService
 
     protected function needsDeviceVerification(User $user, Request $request): bool
     {
+        // An account without an address has nowhere to send the code.
         return Feature::NewDeviceVerification->isEnabled()
+            && $user->hasEmail()
             && ! $this->signInHistoryService->isRecognised($user, $request);
     }
 
@@ -454,7 +445,7 @@ class SignInService
             return null;
         }
 
-        $user = AuthConfiguration::userModel()::query()
+        $user = AuthConfig::userModel()::query()
             ->whereKey($id)
             ->first();
 
@@ -492,7 +483,7 @@ class SignInService
 
         $user = $record instanceof OneTimeCode ? $record->user : null;
 
-        return $user instanceof User && $user->email === AuthConfiguration::userModel()::normaliseEmail($email) && $user->hasVerifiedEmail() ? $user : null;
+        return $user instanceof User && $user->email === AuthConfig::userModel()::normaliseEmail($email) && $user->hasVerifiedEmail() ? $user : null;
     }
 
     protected function hasPassword(User $user, string $password): bool
@@ -523,7 +514,7 @@ class SignInService
             $this->sessionPrefix().'password' => PasswordFingerprint::of($user),
             $this->sessionPrefix().'remember' => $remember,
             $this->sessionPrefix().'expires_at' => Date::now()
-                ->addMinutes(AuthConfiguration::integer('sign_in.challenge_expiry_in_minutes'))
+                ->addMinutes(AuthConfig::integer('sign_in.challenge_expiry_in_minutes'))
                 ->getTimestamp(),
         ]);
     }
@@ -546,7 +537,7 @@ class SignInService
 
     protected function userForCredentials(string $email, string $password): User
     {
-        $user = App::make(Timebox::class)->call(fn (Timebox $timebox): ?User => $this->validUser($timebox, $email, $password), AuthConfiguration::integer('sign_in.timebox_in_microseconds'));
+        $user = App::make(Timebox::class)->call(fn (Timebox $timebox): ?User => $this->validUser($timebox, $email, $password), AuthConfig::integer('sign_in.timebox_in_microseconds'));
 
         if (! $user instanceof User) {
             throw Errors::on('email', 'haztakki-auth::sign_in.credentials_incorrect');
@@ -557,7 +548,7 @@ class SignInService
 
     protected function validUser(Timebox $timebox, string $email, string $password): ?User
     {
-        $user = AuthConfiguration::userModel()::findByEmail($email);
+        $user = AuthConfig::userModel()::findByEmail($email);
 
         if (! $user instanceof User) {
             $this->hashAgainstDummy($password);
@@ -593,7 +584,7 @@ class SignInService
 
     protected function dummyHashKey(): string
     {
-        return AuthConfiguration::string('sign_in.cache_prefix').'.dummy-hash';
+        return AuthConfig::string('sign_in.cache_prefix').'.dummy-hash';
     }
 
     protected function challengeIsCurrent(): bool

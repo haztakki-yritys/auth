@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Haztakki\Auth\Social;
 
 use Closure;
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Contracts\SocialProvider;
 use Haztakki\Auth\Exceptions\UnknownSocialProviderException;
 use Illuminate\Contracts\Container\Container;
@@ -73,7 +73,7 @@ class SocialProviderFactory
      */
     protected function configured(): array
     {
-        $providers = AuthConfiguration::value('social.providers');
+        $providers = AuthConfig::value('social.providers');
 
         return is_array($providers) ? array_filter($providers, fn (mixed $value, mixed $key): bool => is_string($key), ARRAY_FILTER_USE_BOTH) : [];
     }

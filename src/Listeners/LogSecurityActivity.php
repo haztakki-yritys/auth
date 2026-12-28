@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Listeners;
 
+use Haztakki\Auth\Events\ImpersonationEvent;
 use Haztakki\Auth\Events\SecurityActivity;
 use Haztakki\Auth\Models\User;
 use Haztakki\Auth\Services\SecurityLogService;
@@ -36,7 +37,7 @@ class LogSecurityActivity
         };
 
         if ($user instanceof User) {
-            $this->securityLogService->record($user, $type, $details);
+            $this->securityLogService->record($user, $type, $details, $event instanceof ImpersonationEvent ? $event->impersonator : null);
         }
     }
 }

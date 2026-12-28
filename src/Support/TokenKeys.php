@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Haztakki\Auth\Support;
 
-use Haztakki\Auth\AuthConfiguration;
+use Haztakki\Auth\AuthConfig;
 use Haztakki\Auth\Enums\TokenKeyUse;
 use Haztakki\Auth\Exceptions\TokenKeyException;
 use Illuminate\Support\Facades\Config;
@@ -35,7 +35,7 @@ class TokenKeys
     // Checks both settings, so a mistake in either fails closed.
     public static function current(): string
     {
-        $key = static::decode(AuthConfiguration::value('tokens.key'), 'tokens.key')
+        $key = static::decode(AuthConfig::value('tokens.key'), 'tokens.key')
             ?? throw TokenKeyException::missing();
 
         if (static::isApplicationKey($key)) {
@@ -56,7 +56,7 @@ class TokenKeys
      */
     public static function previous(): array
     {
-        $configured = AuthConfiguration::value('tokens.previous_keys');
+        $configured = AuthConfig::value('tokens.previous_keys');
 
         $keys = is_array($configured) ? $configured : explode(',', is_string($configured) ? $configured : '');
 
